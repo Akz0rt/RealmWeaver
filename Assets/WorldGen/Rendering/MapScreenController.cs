@@ -1269,7 +1269,6 @@ namespace WorldGen.Rendering
                 case LandShapePreset.Islands:       mapRenderer.falloffPower = 1.5f; mapRenderer.innerRadius = 0.1f; mapRenderer.seaLevel = 0.55f; break;
             }
 
-            mapRenderer.numberOfRegions = uiParams.RegionCount;
         }
 
         GenerationParams BuildGenerationParams(WorldGen.Rendering.GenerationRequest uiParams)
@@ -1291,7 +1290,6 @@ namespace WorldGen.Rendering
                 OceanPadding = mapRenderer.oceanPadding,
                 MinPointDistance = mapRenderer.minPointDistance,
                 LloydRelaxIterations = mapRenderer.lloydIterations,
-                NumberOfRegions = mapRenderer.numberOfRegions,
                 FalloffPower = mapRenderer.falloffPower,
                 InnerRadius = mapRenderer.innerRadius,
                 CoastRoughness = (float)(new System.Random(mapRenderer.seed + 6000).NextDouble() * 0.5),

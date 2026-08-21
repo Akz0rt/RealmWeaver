@@ -5,9 +5,9 @@ using WorldGen.Generation;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// Превращает список клеток в геометрию границ: классифицирует общие рёбра соседних
-    /// клеток на границы регионов (суша/суша с разным RegionId) и береговую линию (суша/вода),
-    /// и строит из набора рёбер тонкий меш-ленту для рендера. Классификация (ClassifyBorderEdges)
+    /// Превращает список клеток в геометрию берега: находит общие рёбра, у которых по одну
+    /// сторону океан, а по другую нет, и строит из них тонкий меш-ленту для рендера. Раньше
+    /// отсюда же выходили границы политических регионов — они убраны вместе с регионами. Классификация (ClassifyBorderEdges)
     /// не зависит от UnityEngine - её можно проверять self-check'ом; построение меша (BuildRibbonMesh)
     /// использует UnityEngine.Mesh (типы UnityEngine указаны полным именем, т.к. System.Numerics.Vector2
     /// и UnityEngine.Vector2/Vector3 конфликтуют по короткому имени).
@@ -39,10 +39,8 @@ namespace WorldGen.Rendering
 
         public static void ClassifyBorderEdges(
             IReadOnlyList<VoronoiCell> cells,
-            out List<(Edge edge, int rA, Vector2 siteA, int rB, Vector2 siteB)> regionEdges,
             out List<Edge> coastEdges)
         {
-            regionEdges = new List<(Edge edge, int rA, Vector2 siteA, int rB, Vector2 siteB)>();
             coastEdges = new List<Edge>();
             if (cells == null) return;
 
@@ -87,15 +85,6 @@ namespace WorldGen.Rendering
                     // береговой линией - только океанский берег.
                     coastEdges.Add(edge);
                 }
-                else if (!aOcean && !bOcean && ca.RegionId != cb.RegionId)
-                {
-                    // Граница региона: обе клетки не-океан (суша или озеро) и принадлежат
-                    // разным регионам. Озёра входят в регион через RegionGrowing,
-                    // поэтому граница рисуется вокруг озера как части его региона.
-                    // Обе стороны сохраняются (id + Site) - каждый регион красит свою половину
-                    // границы собственным цветом (см. BuildRegionBorderMesh).
-                    regionEdges.Add((edge, ca.RegionId, ca.Site, cb.RegionId, cb.Site));
-                }
             }
         }
 
@@ -138,49 +127,6 @@ namespace WorldGen.Rendering
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
             return mesh;
-        }
-
-        /// <summary>Строит меш границ регионов, где на каждом общем ребре двух регионов рисуются
-        /// ДВА однонаправленных quad'а, прижатых к ребру и уходящих каждый в сторону "своего"
-        /// региона (по знаку проекции направления к Site клетки на перпендикуляр ребра) -
-        /// так видны оба цвета, и они соприкасаются вдоль общего ребра, а не перекрывают друг друга.
-        /// Материал должен быть белым (Color.white), чтобы vertex color не модулировался.</summary>
-        public static UnityEngine.Mesh BuildRegionBorderMesh(
-            IReadOnlyList<(Edge edge, int rA, Vector2 siteA, int rB, Vector2 siteB)> edges,
-            System.Func<int, UnityEngine.Color> colorOf, float width, float yHeight)
-        {
-            var verts = new List<UnityEngine.Vector3>();
-            var cols = new List<UnityEngine.Color>();
-            var tris = new List<int>();
-            if (edges != null)
-                foreach (var e in edges)
-                {
-                    var p0 = new UnityEngine.Vector3(e.edge.A.X, yHeight, e.edge.A.Y);
-                    var p1 = new UnityEngine.Vector3(e.edge.B.X, yHeight, e.edge.B.Y);
-                    var dir = p1 - p0; dir.y = 0f;
-                    if (dir.sqrMagnitude < 1e-8f) continue;
-                    dir.Normalize();
-                    var perp = new UnityEngine.Vector3(-dir.z, 0f, dir.x);      // unit perpendicular in XZ
-                    var mid = (p0 + p1) * 0.5f;
-                    var toA = new UnityEngine.Vector3(e.siteA.X, yHeight, e.siteA.Y) - mid;
-                    float sA = UnityEngine.Vector3.Dot(toA, perp) >= 0f ? 1f : -1f;
-                    AddSideQuad(verts, cols, tris, p0, p1, perp * (sA * width), colorOf(e.rA));   // A's side
-                    AddSideQuad(verts, cols, tris, p0, p1, perp * (-sA * width), colorOf(e.rB));  // B's side
-                }
-            var mesh = new UnityEngine.Mesh();
-            mesh.indexFormat = verts.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
-            mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0); mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        static void AddSideQuad(List<UnityEngine.Vector3> verts, List<UnityEngine.Color> cols, List<int> tris,
-                                UnityEngine.Vector3 p0, UnityEngine.Vector3 p1, UnityEngine.Vector3 offset, UnityEngine.Color c)
-        {
-            int bi = verts.Count;
-            verts.Add(p0); verts.Add(p1); verts.Add(p1 + offset); verts.Add(p0 + offset);
-            cols.Add(c); cols.Add(c); cols.Add(c); cols.Add(c);
-            tris.Add(bi + 0); tris.Add(bi + 2); tris.Add(bi + 1);
-            tris.Add(bi + 0); tris.Add(bi + 3); tris.Add(bi + 2);
         }
     }
 }

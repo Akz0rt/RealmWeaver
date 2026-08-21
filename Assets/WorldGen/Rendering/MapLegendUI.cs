@@ -38,7 +38,7 @@ namespace WorldGen.Rendering
     /// KNOWN IMPRECISION, left for the DM to rule on rather than silently designed around: in a pane too
     /// short to hold every entry, "Показать все N →" expands to as many rows as fit, which can be fewer than
     /// N. The string is DM-facing copy matched to the design handoff, so it is kept verbatim instead of being
-    /// reworded here. Only reachable in Region mode with many regions in a short pane.
+    /// reworded here. Only reachable when a long list meets a short pane.
     /// </summary>
     public class MapLegendUI : MonoBehaviour
     {
@@ -51,7 +51,7 @@ namespace WorldGen.Rendering
 
         const float PanelWidth = 232f;
         // Rows shown before "Показать все N →" (biome legend is ≤7 rows now: Ocean+Lake+top-5; only long
-        // Region lists collapse). ONE OF TWO GATES since the height cap: this is the DESIGN's short list, and
+        // long lists collapse). ONE OF TWO GATES since the height cap: this is the DESIGN's short list, and
         // MaxRowsForHeight is how many rows physically fit in the pane. Rebuild takes the smaller.
         const int CompactCount = 14;
 
@@ -129,7 +129,7 @@ namespace WorldGen.Rendering
 
             // The toggle row costs a row slot of its own, so it is only paid for when the card is ACTUALLY out
             // of room — `rows + 1 > cap`, not "the list was truncated". Without that condition a full-height
-            // pane in Region mode would silently drop its 14th region to make space for a toggle it had room
+            // pane with a long list would silently drop its 14th row to make space for a toggle it had room
             // for anyway, i.e. the cap would change the un-constrained layout it is supposed to leave alone.
             // And at cap 1 the ROW wins over the toggle: one readable entry beats one link to entries that
             // would not fit either — the "readable at any pane height" floor.
@@ -202,7 +202,6 @@ namespace WorldGen.Rendering
             switch (mapRenderer.displayMode)
             {
                 case MapDisplayMode.Height: return "ВЫСОТА";
-                case MapDisplayMode.Region: return "ОБЛАСТИ";
                 default: return "БИОМЫ";
             }
         }
@@ -246,20 +245,12 @@ namespace WorldGen.Rendering
                         entries.Add(new LegendEntry(new Color(0.10f, 0.25f, 0.50f), "Океан"));
                         entries.Add(new LegendEntry(new Color(0.30f, 0.55f, 0.65f), "Озеро"));
                     }
-                    if (mapRenderer.showRegionBordersLayer)
-                        entries.Add(new LegendEntry(mapRenderer.regionBorderColor, "Граница региона"));
                     if (mapRenderer.showCoastlineLayer)
                         entries.Add(new LegendEntry(mapRenderer.coastlineColor, "Берег"));
                     break;
 
-                case MapDisplayMode.Region:
                 default:
                     entries.Add(new LegendEntry(new Color(0.15f, 0.35f, 0.60f), "Океан"));
-                    // Пользовательские регионы (имя + цвет из RegionsPanel); без regionManager (старые
-                    // тестовые сцены) или без регионов на карте - список пуст, остаётся только "Океан".
-                    if (mapRenderer.regionManager != null)
-                        foreach (var r in mapRenderer.regionManager.Regions)
-                            entries.Add(new LegendEntry(r.Color, r.Name));
                     break;
             }
 

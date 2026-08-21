@@ -25,8 +25,6 @@ Shader "WorldGen/MapTerrain"
             float _AttrWidth;
             float _CellRows;
             float4 _Palette[24];   // индекс = Biome (0..20); вода красится отдельно, Beach+суша имеют цвет
-            float4 _RegionColor[128]; // индекс = RegionData.Id; плоская заливка режима "Регионы"
-            float _RegionFill;        // 1 = режим "Регионы" (плоская заливка вместо биома/рельефа), 0 = обычный
             float2 _MapSize;
             float _Mode;
 
@@ -84,12 +82,12 @@ Shader "WorldGen/MapTerrain"
                 return o;
             }
 
-            // тексел атрибутов клетки cid: slot 0 = A (biome,elev,temp,water), slot 1 = B (region)
-            float4 attr(int cid, int slot)
+            // тексел атрибутов клетки cid: biome, elevation, temperature, waterType
+            float4 attr(int cid)
             {
                 int x = cid % (int)_AttrWidth;
-                int y = cid / (int)_AttrWidth + slot * (int)_CellRows;
-                float2 uv = float2((x + 0.5) / _AttrWidth, (y + 0.5) / (_CellRows * 2.0));
+                int y = cid / (int)_AttrWidth;
+                float2 uv = float2((x + 0.5) / _AttrWidth, (y + 0.5) / _CellRows);
                 return tex2Dlod(_AttrTex, float4(uv, 0, 0));
             }
 
@@ -136,7 +134,7 @@ Shader "WorldGen/MapTerrain"
             {
                 int cid = cellAt(uv);
                 if (cid < 0) return 1; // за картой считаем водой
-                return (int)(attr(cid, 0).a + 0.5);
+                return (int)(attr(cid).a + 0.5);
             }
 
             fixed4 frag (v2f i) : SV_Target
@@ -145,7 +143,7 @@ Shader "WorldGen/MapTerrain"
                 int cid = cellAt(wuv);
                 if (cid < 0) return fixed4(0, 0, 0, 1);
 
-                float4 a = attr(cid, 0);
+                float4 a = attr(cid);
                 int family = (int)(a.r + 0.5);
                 int water = (int)(a.a + 0.5);   // 0=суша, 1=океан, 2=озеро
                 float elev = a.g;
@@ -180,13 +178,6 @@ Shader "WorldGen/MapTerrain"
                     int2 lab = labelAt(i.uv);
                     int famL = (lab.x == 255) ? family : lab.x;   // откат к attribute на клиньях
 
-                    if (_RegionFill > 0.5)
-                    {
-                        // слой "Регионы": плоская заливка цветом региона (slot B), без биома/рельефа/тонировки
-                        int rid = (int)round(attr(cid, 1).r);
-                        col = (rid >= 0) ? _RegionColor[clamp(rid, 0, 127)].rgb : float3(0.82, 0.78, 0.65);
-                    }
-                    else
                     {
                         col = (_ShowBiome > 0.5) ? _Palette[famL].rgb : float3(0.82, 0.78, 0.65);
 
@@ -212,10 +203,10 @@ Shader "WorldGen/MapTerrain"
                         if (_ShowRelief > 0.5)
                         {
                             float s = _ReliefStep;
-                            float eL = attr(cellAt(wuv - float2(s, 0)), 0).g;
-                            float eR = attr(cellAt(wuv + float2(s, 0)), 0).g;
-                            float eD = attr(cellAt(wuv - float2(0, s)), 0).g;
-                            float eU = attr(cellAt(wuv + float2(0, s)), 0).g;
+                            float eL = attr(cellAt(wuv - float2(s, 0))).g;
+                            float eR = attr(cellAt(wuv + float2(s, 0))).g;
+                            float eD = attr(cellAt(wuv - float2(0, s))).g;
+                            float eU = attr(cellAt(wuv + float2(0, s))).g;
                             float gx = (eL - eR) * 0.5, gy = (eD - eU) * 0.5;
                             float3 nrm = normalize(float3(-gx * _ReliefStrength, 1, -gy * _ReliefStrength));
                             float az = radians(_LightAzimuth);
@@ -241,8 +232,7 @@ Shader "WorldGen/MapTerrain"
                     }
 
                     // тёмная обводка берега (сторона суши) - всегда; по сглаженной маске суша/вода,
-                    // чтобы обводка следовала гладкому берегу, а не гранёным клеткам. Остаётся и в
-                    // режиме "Регионы" (_RegionFill) - береговая линия читается поверх плоской заливки.
+                    // чтобы обводка следовала гладкому берегу, а не гранёным клеткам.
                     float2 t = _CellIdTexel * 2.0;
                     int w = (!landAt(i.uv + float2(t.x, 0)) ? 1 : 0) + (!landAt(i.uv - float2(t.x, 0)) ? 1 : 0)
                           + (!landAt(i.uv + float2(0, t.y)) ? 1 : 0) + (!landAt(i.uv - float2(0, t.y)) ? 1 : 0);

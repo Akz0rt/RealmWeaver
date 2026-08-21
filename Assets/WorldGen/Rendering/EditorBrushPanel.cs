@@ -89,10 +89,9 @@ namespace WorldGen.Rendering
                 selectionController.OnSelectionChanged += HandleSelectionChanged;
             // Вкладка "Редактор" стала активной — восстановить liveness кисти/выделения по текущему режиму.
             // (headerTitle != null — значит Awake уже построил UI; на самом первом включении Awake идёт раньше OnEnable.)
-            // Re-assert our own selected brush target first: another tab (e.g. RegionsPanel, which
-            // owns the shared BrushToolController while active) may have left brushController.activeTool
-            // pointing at its own tool (BrushTool.Region). Without this, painting on "Редактор" could
-            // silently keep applying the Regions tab's tool instead of this panel's selected pill.
+            // Re-assert our own selected brush target first: another tab that owns the shared
+            // BrushToolController while active may have left brushController.activeTool pointing at
+            // its own tool — иначе рисование на «Редакторе» продолжало бы применять чужой инструмент.
             if (headerTitle != null)
             {
                 OnTargetChanged(currentTarget);

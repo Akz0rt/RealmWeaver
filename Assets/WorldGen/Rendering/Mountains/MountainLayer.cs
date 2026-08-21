@@ -41,7 +41,7 @@ namespace WorldGen.Rendering.Mountains
         public WorldMapRenderer mapRenderer;
 
         [Header("Слой")]
-        [Tooltip("Высота слоя над плоскостью карты. Берег 0.3, границы регионов 0.4, превью реки 0.45.")]
+        [Tooltip("Высота слоя над плоскостью карты. Берег 0.3, превью реки 0.45.")]
         public float layerY = 0.6f;
         [Tooltip("Показывать ли слой.")]
         public bool visible = true;

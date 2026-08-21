@@ -230,19 +230,5 @@ namespace WorldGen.Rendering
                          : $"Self-Test Poi Click Tracker: FAIL (a={a},b={b},c={c},d={d},e={e})");
         }
 
-        [ContextMenu("Self-Test: Poi Region Label")]
-        public void SelfTestPoiRegionLabel()
-        {
-            System.Func<int, int> regionIdByCell = cell => cell == 5 ? 2 : -1;
-            System.Func<int, string> regionNameById = rid => rid == 2 ? "Терра Умбра" : null;
-
-            string named  = PoiRegionLabel.Resolve(5,  regionIdByCell, regionNameById); // "Терра Умбра"
-            string noCell = PoiRegionLabel.Resolve(-1, regionIdByCell, regionNameById); // ""
-            string noReg  = PoiRegionLabel.Resolve(9,  regionIdByCell, regionNameById); // "" (region -1)
-
-            bool ok = named == "Терра Умбра" && noCell == "" && noReg == "";
-            Debug.Log(ok ? "Self-Test Poi Region Label: PASS"
-                         : $"Self-Test Poi Region Label: FAIL (named='{named}', noCell='{noCell}', noReg='{noReg}')");
-        }
     }
 }

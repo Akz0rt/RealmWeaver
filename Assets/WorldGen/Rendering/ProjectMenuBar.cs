@@ -209,12 +209,11 @@ namespace WorldGen.Rendering
             try
             {
                 var regionLabels = regionLabelManager != null ? new List<RegionLabelData>(regionLabelManager.GetAll()) : new List<RegionLabelData>();
-                var regions = mapRenderer.regionManager != null ? new List<RegionData>(mapRenderer.regionManager.Regions) : new List<RegionData>();
                 var dungeons = dungeonManager != null ? new List<InteriorData>(dungeonManager.GetAll()) : new List<InteriorData>();
                 var paintedRivers = new List<PaintedRiver>(mapRenderer.PaintedRivers);
                 // Гор в списке аргументов нет намеренно: они производные от высоты клеток, которая
                 // сохраняется вместе с mapRenderer.Cells (решение ДМ 2026-08-14).
-                ProjectSerializer.Save(path, mapRenderer.LastGenParams, mapRenderer.Cells, pois, notes, regionLabels, regions, dungeons, paintedRivers);
+                ProjectSerializer.Save(path, mapRenderer.LastGenParams, mapRenderer.Cells, pois, notes, regionLabels, dungeons, paintedRivers);
             }
             catch (System.Exception ex)
             {
@@ -333,14 +332,6 @@ namespace WorldGen.Rendering
             screens?.BeginProjectSwitch();
             try
             {
-                // Region metadata restored BEFORE LoadFromCells: LoadFromCells's own bake/BuildBorders
-                // (called internally) reads regionManager for per-region colours, so populating it first
-                // means that single pass already paints correctly - no second border/rebake pass needed,
-                // and the OnDisplayChanged it fires already carries the right data for listeners (e.g.
-                // MapLegendUI's region swatches).
-                mapRenderer.regionManager?.SetAll(result.Regions ?? new List<RegionData>());
-                if (result.Regions != null && result.Regions.Count > 0) mapRenderer.showRegionBordersLayer = true;
-
                 mapRenderer.LoadFromCells(result.Cells, result.GenerationParams);
                 // Строго ПОСЛЕ LoadFromCells: та снимает реки предыдущего проекта (см. её код),
                 // так что порядок наоборот оставил бы карту без только что загруженных рек.
@@ -349,12 +340,6 @@ namespace WorldGen.Rendering
                 dungeonManager?.LoadDungeons(result.Dungeons);
                 regionLabelManager?.LoadLabels(result.RegionLabels);
                 notesRoot?.DocumentController.LoadDocument(result.Notes);
-
-                if (mapRenderer.regionManager != null)
-                {
-                    mapRenderer.UploadRegionColors();   // GPU "Регионы" fill uniform table - not baked by LoadFromCells
-                    mapRenderer.RefreshRegionLabels();  // political region-name label overlay - never rebuilt by LoadFromCells itself
-                }
 
                 currentPath = path;
                 UpdateProjectNameText();

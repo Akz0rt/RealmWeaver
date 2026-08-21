@@ -4,15 +4,17 @@ using WorldGen.Generation;
 
 namespace WorldGen.Rendering.GpuMap
 {
-    /// <summary>RGBAFloat текстура атрибутов клеток, индекс = cellId. Крошечная (~2 тексела/клетку),
-    /// перезаливается целиком при правке (&lt;0.1мс). 2 тексела на клетку: слот A (biome index, elevation,
-    /// temperature, waterType) в строке cellId; слот B (regionId,...) в строке cellId+cellRows.
-    /// Point-фильтр. Соответствие раскладки — с MapTerrain.shader (см. attr() в шейдере).</summary>
+    /// <summary>RGBAFloat текстура атрибутов клеток, индекс = cellId. Крошечная (тексел на клетку),
+    /// перезаливается целиком при правке (&lt;0.1мс). В текселе: biome index, elevation, temperature,
+    /// waterType. Point-фильтр. Соответствие раскладки — с MapTerrain.shader (см. attr() в шейдере).
+    ///
+    /// Раньше текстура была вдвое выше: во втором слоте лежал номер политического региона. Регионы
+    /// убраны 21 августа 2026, слот опустел и снят вместе с ними.</summary>
     public class CellAttributeTexture
     {
         public Texture2D Texture { get; private set; }
         public int Width { get; private set; }
-        int cellRows;               // строк на один "слот" (полная высота текстуры = cellRows*2)
+        int cellRows;               // высота текстуры в строках
         Color[] pixels;
         int cellCount;
 
@@ -25,14 +27,13 @@ namespace WorldGen.Rendering.GpuMap
             cellCount = cells.Count;
             Width = Mathf.Max(1, Mathf.CeilToInt(Mathf.Sqrt(cellCount)));
             cellRows = Mathf.Max(1, Mathf.CeilToInt(cellCount / (float)Width));
-            int h = cellRows * 2;   // 2 слота на клетку
             if (Texture != null) Object.Destroy(Texture);
-            Texture = new Texture2D(Width, h, TextureFormat.RGBAFloat, false)
+            Texture = new Texture2D(Width, cellRows, TextureFormat.RGBAFloat, false)
             {
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
             };
-            pixels = new Color[Width * h];
+            pixels = new Color[Width * cellRows];
             foreach (var cell in cells) Write(cell);
             Apply();
         }
@@ -47,8 +48,6 @@ namespace WorldGen.Rendering.GpuMap
                 cell.EffectiveElevation,
                 cell.EffectiveTemperature,
                 waterType);
-            int yB = cellRows + y;   // слот B
-            pixels[yB * Width + x] = new Color(cell.RegionId, 0, 0, 0);
         }
 
         public void UpdateCell(VoronoiCell cell) => Write(cell);

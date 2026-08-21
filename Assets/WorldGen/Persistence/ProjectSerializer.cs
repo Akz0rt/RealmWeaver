@@ -19,7 +19,6 @@ namespace WorldGen.Persistence
         public List<PoiData> Pois;
         public NotesDocument Notes;
         public List<RegionLabelData> RegionLabels;
-        public List<RegionData> Regions;
         public List<InteriorData> Dungeons;
         public List<PaintedRiver> Rivers;
     }
@@ -31,15 +30,25 @@ namespace WorldGen.Persistence
     /// </summary>
     public static class ProjectSerializer
     {
-        public const int CurrentFormatVersion = 18;  // НОМЕР 19 СУЩЕСТВОВАЛ ОДИН ДЕНЬ И СНЯТ. Он нёс
+        public const int CurrentFormatVersion = 19;  // 19: политические регионы (страны с именем,
+                                                     // цветом и принадлежностью клеток) убраны целиком
+                                                     // по решению ДМ 21 августа 2026. Миграции нет и
+                                                     // быть не может: данные не переносятся куда-то
+                                                     // ещё, они просто перестают существовать. Старый
+                                                     // файл открывается — Newtonsoft молча пропускает
+                                                     // ключ Regions, а VoronoiCell.RegionId больше
+                                                     // не поле, — и при сохранении теряет их с диска.
+                                                     // ДМ выбрал этот исход, зная цену.
+                                                     //
+                                                     // НОМЕР 19 УЖЕ СУЩЕСТВОВАЛ ОДИН ДЕНЬ И БЫЛ СНЯТ. Он нёс
                                                      // список мазков кисти гор; 2026-08-14 ДМ решил,
                                                      // что источник гор — РЕЛЬЕФ, а не мазок, и горы
                                                      // стали производными от высоты клеток, которая
                                                      // и так лежит в файле с первых версий. Хранить
                                                      // стало нечего, и номер возвращён к 18: ни один
                                                      // файл с 19 в мир не ушёл (ту сборку никто, кроме
-                                                     // стенда, не запускал). Следующая арка берёт 19
-                                                     // заново — свободен.
+                                                     // стенда, не запускал), поэтому номер и достался
+                                                     // этой арке — тот, что выше.
                                                      //
                                                      // 18: у карты появились реки, нарисованные кистью.
                                                      // Миграции нет: ключа Rivers в старом файле нет,
@@ -161,7 +170,6 @@ namespace WorldGen.Persistence
         public static void Save(string path, GenerationParams genParams, IReadOnlyList<VoronoiCell> cells,
                                  IReadOnlyList<PoiData> pois, NotesDocument notes,
                                  IReadOnlyList<RegionLabelData> regionLabels,
-                                 IReadOnlyList<RegionData> regions,
                                  IReadOnlyList<InteriorData> dungeons,
                                  IReadOnlyList<PaintedRiver> rivers = null)
         {
@@ -174,7 +182,6 @@ namespace WorldGen.Persistence
                 Pois = new List<PoiData>(pois),
                 Notes = notes,
                 RegionLabels = new List<RegionLabelData>(regionLabels),
-                Regions = new List<RegionData>(regions ?? new List<RegionData>()),
                 Dungeons = new List<InteriorData>(dungeons ?? new List<InteriorData>()),
                 Rivers = new List<PaintedRiver>(rivers ?? new List<PaintedRiver>())
             };
@@ -216,7 +223,6 @@ namespace WorldGen.Persistence
                 Pois = data.Pois ?? new List<PoiData>(),
                 Notes = data.Notes ?? new NotesDocument(),
                 RegionLabels = data.RegionLabels ?? new List<RegionLabelData>(),
-                Regions = data.Regions ?? new List<RegionData>(),
                 // FormatVersion 5 replaced the tile dungeon with a room-graph. Older tile dungeons cannot be
                 // migrated (a graph can't be recovered from the old floor "blob"), so they are dropped; the rest
                 // of the project loads normally.
@@ -369,33 +375,8 @@ namespace WorldGen.Persistence
                 catch { /* migration is best-effort */ }
             }
 
-            // Legacy migration (pre-v3): regions used to be pure cell membership (VoronoiCell.RegionId)
-            // with no RegionData metadata (name/colour) at all - RegionData/RegionManager didn't exist
-            // yet. If the file carries no region metadata but its cells still reference region ids,
-            // synthesize a default RegionData per distinct id so borders/fill/names work after loading
-            // (same fantasy-name + palette-colour scheme GenerateRegionsOnly uses for freshly-generated
-            // regions). Keyed off the data itself (empty Regions + assigned cells), not FormatVersion,
-            // so it also recovers a would-be-inconsistent v3 file. Best-effort - never fail the load.
-            if (result.Regions.Count == 0)
-            {
-                try
-                {
-                    var distinctIds = new SortedSet<int>();
-                    foreach (var c in result.Cells)
-                        if (c.RegionId >= 0) distinctIds.Add(c.RegionId);
-
-                    if (distinctIds.Count > 0)
-                    {
-                        int seed = data.GenerationParams?.Seed ?? 0;
-                        foreach (int id in distinctIds)
-                        {
-                            string name = RegionLabelNames.ContinentName(seed, id);
-                            result.Regions.Add(new RegionData(id, name, WorldGen.Rendering.RegionColorPalette.GetRegionColor(id)));
-                        }
-                    }
-                }
-                catch { /* migration is best-effort */ }
-            }
+            // Здесь стояла миграция политических регионов из файлов до версии 3 — она достраивала
+            // им имена и цвета. Регионы убраны целиком в версии 19, восстанавливать нечего.
 
             return result;
         }

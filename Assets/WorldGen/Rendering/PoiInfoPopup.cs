@@ -7,7 +7,7 @@ namespace WorldGen.Rendering
 {
     /// <summary>
     /// Lightweight read-only info card shown on a SINGLE click of a POI (world map). Displays the
-    /// POI's icon, name, type, political region and a truncated description, plus an «Редактировать»
+    /// POI's icon, name, type and a truncated description, plus an «Редактировать»
     /// button. The button invokes <see cref="OnEditRequested"/>, which MapScreenController.Start wires
     /// to its own OpenPoiEditor, so the popup stays decoupled from the editor it opens.
     /// Positions itself near the marker's screen position each frame. Built entirely in code,
@@ -18,7 +18,6 @@ namespace WorldGen.Rendering
         [Header("Источники")]
         public PoiManager poiManager;
         public WorldMapRenderer mapRenderer;
-        public RegionManager regionManager;
         [Tooltip("Камера, через которую позиция маркера проецируется на экран. Пусто — Camera.main.")]
         public Camera worldCamera;
 
@@ -36,8 +35,6 @@ namespace WorldGen.Rendering
         Image iconImage;
         Text nameText;
         Text typeText;
-        Text regionText;
-        GameObject regionRowGO;
         Image previewImage;
         GameObject previewImageGO;
         LayoutElement previewImageLE;
@@ -83,9 +80,6 @@ namespace WorldGen.Rendering
             nameText.text = string.IsNullOrEmpty(poi.Name) ? "Без названия" : poi.Name;
             typeText.text = TypeLabel(poi.Type);
 
-            string region = ResolveRegion(poi);
-            regionRowGO.SetActive(!string.IsNullOrEmpty(region));
-            regionText.text = region;
 
             ApplyPreviewImage(poi);
 
@@ -107,15 +101,6 @@ namespace WorldGen.Rendering
             float contentWidth = cardWidth - 20f; // vlg.padding = (10, 10, 8, 8) in BuildUI — left+right = 20
             previewImageLE.preferredHeight = contentWidth * tex.height / (float)tex.width;
             previewImageGO.SetActive(true);
-        }
-
-        string ResolveRegion(PoiData poi)
-        {
-            if (mapRenderer == null || regionManager == null) return "";
-            return PoiRegionLabel.Resolve(
-                poi.OwnerCellId,
-                cellId => mapRenderer.GetCellById(cellId)?.RegionId ?? -1,
-                rid => regionManager.Get(rid)?.Name);
         }
 
         Sprite IconSpriteFor(PoiData poi)
@@ -207,7 +192,6 @@ namespace WorldGen.Rendering
 
             var t = cardGO.transform;
             BuildHeader(t);
-            BuildRegionRow(t);
             BuildPreviewImageRow(t);
             descText = BuildBodyText(t, wrap: true, size: 11, role: ThemeRole.Mut);
             BuildEditButton(t);
@@ -247,20 +231,6 @@ namespace WorldGen.Rendering
             typeText = MakeText(textCol.transform, "", 10, ThemeRole.Mut, FontStyle.Normal, TextAnchor.UpperLeft);
         }
 
-        void BuildRegionRow(Transform t)
-        {
-            regionRowGO = new GameObject("RegionRow");
-            regionRowGO.transform.SetParent(t, false);
-            regionRowGO.AddComponent<LayoutElement>().minHeight = 14f;
-            regionText = regionRowGO.AddComponent<Text>();
-            regionText.font = font;
-            regionText.fontSize = 11;
-            regionText.fontStyle = FontStyle.Italic;
-            ThemeService.Tag(regionText, ThemeRole.Accent);
-            regionText.alignment = TextAnchor.MiddleLeft;
-            regionText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            regionRowGO.SetActive(false);
-        }
 
         // Aspect-fit image between the header and the description (only when the POI has one — see
         // ApplyPreviewImage for the height computation). Starts hidden; SetActive(false) here is a plain

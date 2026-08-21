@@ -10,7 +10,7 @@ namespace WorldGen.Rendering
     /// "Точки" tab — POI panel (Screen D). Left, full-height column, two segments:
     ///   • «Создание» — always-visible generation controls (count spinner, generate, add-one
     ///     arm-placement, clear-all); no overflow menu.
-    ///   • «Список» — search + filter chips + a scrollable row list (icon + name + "тип · регион").
+    ///   • «Список» — search + filter chips + a scrollable row list (icon + name + "тип · край").
     /// Two-way selection sync with the map via PoiManager events; hides the map legend while open,
     /// since the POI edit panel occupies the right side. Placement/marker logic lives in
     /// PoiManager/PoiInteractionController.
@@ -514,7 +514,7 @@ namespace WorldGen.Rendering
             var subGO = new GameObject("Subtitle");
             subGO.transform.SetParent(rowGO.transform, false);
             var subText = subGO.AddComponent<Text>();
-            subText.text = $"{TypeName(poi.Type)} · {RegionLabel(poi)}";
+            subText.text = $"{TypeName(poi.Type)} · {CompassLabel(poiManager != null ? poiManager.mapRenderer : null, poi)}";
             subText.font = builtinFont;
             subText.fontSize = 10;
             ThemeService.Tag(subText, ThemeRole.Mut);
@@ -639,28 +639,11 @@ namespace WorldGen.Rendering
             "Западный", "Юго-западный", "Южный", "Юго-восточный",
         };
 
-        /// <summary>Real region name via the cell under the POI (RegionManager metadata). Falls back to
-        /// the flavourful cardinal-by-position label (below) when the POI's cell has no region assigned
-        /// yet, or the map has no nearest-cell lookup / region manager available.</summary>
-        string RegionLabel(PoiData poi)
-        {
-            var mr = poiManager != null ? poiManager.mapRenderer : null;
-            if (mr == null) return "Регион";
-
-            var cell = mr.NearestLookup?.FindNearest(new System.Numerics.Vector2(poi.WorldPosition.X, poi.WorldPosition.Y));
-            if (cell != null && cell.RegionId >= 0)
-            {
-                var region = mr.regionManager?.Get(cell.RegionId);
-                if (region != null && !string.IsNullOrEmpty(region.Name)) return region.Name;
-            }
-
-            return CompassLabel(mr, poi);
-        }
-
-        /// <summary>Флейворное имя региона по положению точки относительно центра карты — фолбэк,
-        /// когда клетка под точкой ещё не принадлежит ни одному реальному региону.</summary>
+        /// <summary>Флейворное имя края по положению точки относительно центра карты. Раньше было
+        /// фолбэком к названию политического региона; регионы убраны, осталась только сторона света.</summary>
         string CompassLabel(WorldMapRenderer mr, PoiData poi)
         {
+            if (mr == null) return "Край";
             float cx = mr.mapWidth * 0.5f, cy = mr.mapHeight * 0.5f;
             float dx = poi.WorldPosition.X - cx;
             float dy = poi.WorldPosition.Y - cy;

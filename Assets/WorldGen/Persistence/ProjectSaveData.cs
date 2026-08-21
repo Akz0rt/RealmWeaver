@@ -17,10 +17,11 @@ namespace WorldGen.Persistence
         public List<PoiData> Pois = new List<PoiData>();
         public NotesDocument Notes;
         public List<RegionLabelData> RegionLabels = new List<RegionLabelData>();
-        /// <summary>Political-region metadata (id/name/colour) — membership itself lives on
-        /// VoronoiCell.RegionId (see Cells above). Added in FormatVersion 3; older saves have
-        /// this empty and get default RegionData synthesized on load (see ProjectSerializer.Load).</summary>
-        public List<RegionData> Regions = new List<RegionData>();
+        // Ключа Regions здесь больше нет. Политические регионы (страны с именем, цветом и
+        // принадлежностью клеток) убраны целиком в формате 19 по решению ДМ 21 августа 2026.
+        // Старый файл с этим ключом открывается: Newtonsoft молча пропускает незнакомое поле,
+        // регионы просто не появляются. При следующем сохранении ключ из файла уходит — ДМ
+        // выбрал этот исход осознанно, зная, что данные регионов пропадут.
         /// <summary>Cave dungeons, one per owning POI (InteriorData.OwnerPoiId == PoiData.Id).
         /// Added in FormatVersion 4; older saves have this empty (a POI with no dungeon is valid).</summary>
         public List<InteriorData> Dungeons = new List<InteriorData>();

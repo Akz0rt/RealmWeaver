@@ -41,7 +41,7 @@ namespace WorldGen.Persistence
 
             string path = Path.Combine(Application.temporaryCachePath, "painted_rivers_roundtrip.dndproj");
             ProjectSerializer.Save(path, genParams, new List<VoronoiCell>(), new List<PoiData>(), notes,
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>(), rivers);
+                new List<RegionLabelData>(), new List<InteriorData>(), rivers);
             var result = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
 
@@ -84,7 +84,6 @@ namespace WorldGen.Persistence
                 NeighborIds = new List<int> { 1 },
                 Height = 0.6f,
                 IsOcean = false,
-                RegionId = 2,
                 Temperature = 0.4f,
                 Humidity = 0.7f,
                 TemperatureOverride = 0.9f,
@@ -136,7 +135,7 @@ namespace WorldGen.Persistence
             var notes = new NotesDocument { Groups = new List<PageGroup> { group } };
 
             string path = Path.Combine(Application.temporaryCachePath, "project_roundtrip_selftest.json");
-            ProjectSerializer.Save(path, genParams, cells, pois, notes, new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
+            ProjectSerializer.Save(path, genParams, cells, pois, notes, new List<RegionLabelData>(), new List<InteriorData>());
             var result = ProjectSerializer.Load(path);
             File.Delete(path);
 
@@ -198,7 +197,7 @@ namespace WorldGen.Persistence
             var pois = new List<PoiData> { poiFortress, poiPort };
 
             string path = Path.Combine(Application.temporaryCachePath, "poi_type_backcompat_selftest.json");
-            ProjectSerializer.Save(path, genParams, cells, pois, notes, new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
+            ProjectSerializer.Save(path, genParams, cells, pois, notes, new List<RegionLabelData>(), new List<InteriorData>());
             var result = ProjectSerializer.Load(path);
             File.Delete(path);
 
@@ -213,7 +212,7 @@ namespace WorldGen.Persistence
             // accidental reorder shifting existing values). ---
             var oldStylePois = new List<PoiData> { new PoiData { Type = PoiType.Port, Name = "Гавань", OwnerCellId = 2 } };
             string newPath = Path.Combine(Application.temporaryCachePath, "poi_type_backcompat_new_selftest.json");
-            ProjectSerializer.Save(newPath, genParams, cells, oldStylePois, notes, new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
+            ProjectSerializer.Save(newPath, genParams, cells, oldStylePois, notes, new List<RegionLabelData>(), new List<InteriorData>());
 
             string json = File.ReadAllText(newPath);
             string oldJson = json.Replace("\"Type\": 10", "\"Type\": 4");
@@ -247,7 +246,7 @@ namespace WorldGen.Persistence
 
             string path = Path.Combine(Application.temporaryCachePath, "poi_preview_roundtrip_selftest.json");
             ProjectSerializer.Save(path, genParams, new List<VoronoiCell>(), pois, notes,
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
+                new List<RegionLabelData>(), new List<InteriorData>());
             var result = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
 
@@ -274,7 +273,7 @@ namespace WorldGen.Persistence
             string minPath = Path.Combine(Application.temporaryCachePath, "poi_preview_nullkey_selftest.json");
             var minPois = new List<PoiData> { new PoiData { Type = PoiType.City, Name = "Деревня без превью", OwnerCellId = 1 } };
             ProjectSerializer.Save(minPath, genParams, new List<VoronoiCell>(), minPois, notes,
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
+                new List<RegionLabelData>(), new List<InteriorData>());
             string minJson = File.ReadAllText(minPath);
             try { File.Delete(minPath); } catch { }
 
@@ -314,8 +313,7 @@ namespace WorldGen.Persistence
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10f, Height = 10f },
                 new System.Collections.Generic.List<VoronoiCell>(),
                 new System.Collections.Generic.List<PoiData>(),
-                new NotesDocument(), regionLabels, new System.Collections.Generic.List<RegionData>(),
-                new System.Collections.Generic.List<InteriorData>());
+                new NotesDocument(), regionLabels, new System.Collections.Generic.List<InteriorData>());
             var result = ProjectSerializer.Load(path);
             // old-save compat: a JSON with no RegionLabels field -> empty list (not null).
             string legacy = System.IO.File.ReadAllText(path).Replace("\"RegionLabels\"", "\"RegionLabelsRenamed\"");
@@ -355,74 +353,6 @@ namespace WorldGen.Persistence
             Debug.Log(ok ? "Self-Test Legacy Migration: PASS" : "Self-Test Legacy Migration: FAIL");
         }
 
-        [ContextMenu("Self-Test: Regions Round-Trip")]
-        public void SelfTestRegionsRoundTrip()
-        {
-            var genParams = new GenerationParams { Seed = 7, Width = 10f, Height = 10f };
-            var cellA = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { RegionId = 0 };
-            var cellB = new VoronoiCell(1, new System.Numerics.Vector2(2f, 2f)) { RegionId = 1 };
-            var cells = new List<VoronoiCell> { cellA, cellB };
-            var regions = new List<RegionData>
-            {
-                new RegionData(0, "Вэлдрим", new Color(0.2f, 0.4f, 0.6f, 1f)),
-                new RegionData(1, "Каэрхолд", new Color(0.8f, 0.1f, 0.3f, 1f)),
-            };
-
-            string path = Path.Combine(Application.temporaryCachePath, "regions_roundtrip_selftest.json");
-            ProjectSerializer.Save(path, genParams, cells, new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), regions, new List<InteriorData>());
-            var result = ProjectSerializer.Load(path);
-            File.Delete(path);
-
-            bool ok = result.Success && result.Regions != null && result.Regions.Count == 2;
-            var r0 = result.Regions?.FirstOrDefault(r => r.Id == 0);
-            var r1 = result.Regions?.FirstOrDefault(r => r.Id == 1);
-            ok &= r0 != null && r0.Name == "Вэлдрим" && r0.Color == new Color(0.2f, 0.4f, 0.6f, 1f);
-            ok &= r1 != null && r1.Name == "Каэрхолд" && r1.Color == new Color(0.8f, 0.1f, 0.3f, 1f);
-
-            Debug.Log(ok
-                ? "Self-Test Regions Round-Trip: PASS"
-                : "Self-Test Regions Round-Trip: FAIL — see field checks in SelfTestRegionsRoundTrip");
-        }
-
-        [ContextMenu("Self-Test: Legacy Region Migration")]
-        public void SelfTestLegacyRegionMigration()
-        {
-            var genParams = new GenerationParams { Seed = 13, Width = 10f, Height = 10f };
-            // v2-style save: cells carry RegionId membership, but no RegionData metadata (regions
-            // existed as pure cell membership before RegionData/RegionManager - see T1 of this arc).
-            // The unassigned cell (RegionId == -1) must NOT get a synthesized region.
-            var cellA = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { RegionId = 0 };
-            var cellB = new VoronoiCell(1, new System.Numerics.Vector2(2f, 2f)) { RegionId = 2 };
-            var cellC = new VoronoiCell(2, new System.Numerics.Vector2(3f, 3f)) { RegionId = -1 };
-            var cells = new List<VoronoiCell> { cellA, cellB, cellC };
-
-            string path = Path.Combine(Application.temporaryCachePath, "legacy_region_migration_selftest.json");
-            ProjectSerializer.Save(path, genParams, cells, new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
-
-            // Also simulate a genuinely old file that predates the "Regions" property entirely (not
-            // just an empty array) - same idiom as SelfTestRegionLabelsRoundTrip's legacy check above.
-            string missingPropertyJson = File.ReadAllText(path).Replace("\"Regions\"", "\"RegionsRenamed\"");
-            File.WriteAllText(path, missingPropertyJson);
-
-            var result = ProjectSerializer.Load(path);
-            File.Delete(path);
-
-            bool ok = result.Success && result.Regions != null && result.Regions.Count == 2; // ids 0 and 2 only, not -1
-            var r0 = result.Regions?.FirstOrDefault(r => r.Id == 0);
-            var r2 = result.Regions?.FirstOrDefault(r => r.Id == 2);
-            ok &= r0 != null && r0.Name == RegionLabelNames.ContinentName(genParams.Seed, 0)
-                              && r0.Color == WorldGen.Rendering.RegionColorPalette.GetRegionColor(0);
-            ok &= r2 != null && r2.Name == RegionLabelNames.ContinentName(genParams.Seed, 2)
-                              && r2.Color == WorldGen.Rendering.RegionColorPalette.GetRegionColor(2);
-            ok &= result.Regions.All(r => r.Id != -1);
-
-            Debug.Log(ok
-                ? "Self-Test Legacy Region Migration: PASS"
-                : "Self-Test Legacy Region Migration: FAIL — see field checks in SelfTestLegacyRegionMigration");
-        }
-
         [ContextMenu("Self-Test: Dungeon Graph Round-Trip")]
         public void SelfTestDungeonGraphRoundTrip()
         {
@@ -441,7 +371,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { dungeon });
+                new List<RegionLabelData>(), new List<InteriorData> { dungeon });
             var r = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
 
@@ -479,7 +409,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { dungeon });
+                new List<RegionLabelData>(), new List<InteriorData> { dungeon });
             var r = ProjectSerializer.Load(path);
 
             bool ok = r.Success && r.Dungeons != null && r.Dungeons.Count == 1 && r.Dungeons[0].Floors.Count == 1;
@@ -545,7 +475,7 @@ namespace WorldGen.Persistence
             var dungeon = new InteriorData { OwnerPoiId = "poi-sz", Floors = { lvl } };
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { dungeon });
+                new List<RegionLabelData>(), new List<InteriorData> { dungeon });
             var r = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
             bool ok = r.Success && r.Dungeons.Count == 1;
@@ -591,7 +521,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { dungeon });
+                new List<RegionLabelData>(), new List<InteriorData> { dungeon });
             var r = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
 
@@ -651,7 +581,6 @@ namespace WorldGen.Persistence
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new System.Collections.Generic.List<VoronoiCell>(), new System.Collections.Generic.List<PoiData>(),
                 new NotesDocument(), new System.Collections.Generic.List<RegionLabelData>(),
-                new System.Collections.Generic.List<RegionData>(),
                 new System.Collections.Generic.List<InteriorData> { town });
             var r = ProjectSerializer.Load(path);
             try { System.IO.File.Delete(path); } catch { }
@@ -694,7 +623,6 @@ namespace WorldGen.Persistence
             ProjectSerializer.Save(minPath, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new System.Collections.Generic.List<VoronoiCell>(), new System.Collections.Generic.List<PoiData>(),
                 new NotesDocument(), new System.Collections.Generic.List<RegionLabelData>(),
-                new System.Collections.Generic.List<RegionData>(),
                 new System.Collections.Generic.List<InteriorData> { village });
             string minJson = System.IO.File.ReadAllText(minPath);
             try { System.IO.File.Delete(minPath); } catch { }
@@ -722,7 +650,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { town });
+                new List<RegionLabelData>(), new List<InteriorData> { town });
             var r = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
 
@@ -790,7 +718,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(minPath, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { village });
+                new List<RegionLabelData>(), new List<InteriorData> { village });
             string minJson = File.ReadAllText(minPath);
             try { File.Delete(minPath); } catch { }
 
@@ -813,7 +741,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(wallPath, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { openTown });
+                new List<RegionLabelData>(), new List<InteriorData> { openTown });
             string wallJson = File.ReadAllText(wallPath);
             try { File.Delete(wallPath); } catch { }
 
@@ -847,7 +775,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), interiors);
+                new List<RegionLabelData>(), interiors);
             var result = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
 
@@ -880,7 +808,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(minPath, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { minTown });
+                new List<RegionLabelData>(), new List<InteriorData> { minTown });
             string minJson = File.ReadAllText(minPath);
             try { File.Delete(minPath); } catch { }
 
@@ -997,7 +925,7 @@ namespace WorldGen.Persistence
             // what a leaked key looks like (same idiom as the HasWall/Preview checks above). ------------
             string resavePath = Path.Combine(Path.GetTempPath(), "settlement_legacy_size_resave_selftest.dndproj");
             ProjectSerializer.Save(resavePath, loaded.GenerationParams ?? new GenerationParams { Seed = 1, Width = 10, Height = 10 },
-                loaded.Cells, loaded.Pois, loaded.Notes, loaded.RegionLabels, loaded.Regions, loaded.Dungeons);
+                loaded.Cells, loaded.Pois, loaded.Notes, loaded.RegionLabels, loaded.Dungeons);
             string resaved = File.ReadAllText(resavePath);
             try { File.Delete(resavePath); } catch { }
 
@@ -1040,7 +968,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(path, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { town });
+                new List<RegionLabelData>(), new List<InteriorData> { town });
             string json = File.ReadAllText(path);
             var loaded = ProjectSerializer.Load(path);
             try { File.Delete(path); } catch { }
@@ -1077,7 +1005,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(minPath, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { dungeonInterior, minTown });
+                new List<RegionLabelData>(), new List<InteriorData> { dungeonInterior, minTown });
             string minJson = File.ReadAllText(minPath);
             try { File.Delete(minPath); } catch { }
 
@@ -1119,7 +1047,7 @@ namespace WorldGen.Persistence
 
             ProjectSerializer.Save(noCellsPath, new GenerationParams { Seed = 1, Width = 10, Height = 10 },
                 new List<VoronoiCell>(), new List<PoiData>(), new NotesDocument(),
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData> { noCellsTown });
+                new List<RegionLabelData>(), new List<InteriorData> { noCellsTown });
             var noCellsResult = ProjectSerializer.Load(noCellsPath);
             try { File.Delete(noCellsPath); } catch { }
 

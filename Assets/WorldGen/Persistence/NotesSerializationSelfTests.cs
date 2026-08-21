@@ -24,7 +24,7 @@ namespace WorldGen.Persistence
             ProjectSerializer.Save(path,
                 new GenerationParams { Seed = 1, Width = 10f, Height = 10f },
                 new List<VoronoiCell>(), new List<PoiData>(), notes,
-                new List<RegionLabelData>(), new List<RegionData>(), new List<InteriorData>());
+                new List<RegionLabelData>(), new List<InteriorData>());
 
         /// <summary>Допуск для float-полей мазка после круговорота через текстовый JSON. Жёсткий —
         /// 1e-6f — намеренно: потерянное поле в ReadJson вернуло бы 0 или значение по умолчанию, а

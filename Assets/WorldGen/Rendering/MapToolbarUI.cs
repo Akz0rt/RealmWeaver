@@ -6,7 +6,7 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// 46px toolbar strip below the (40px) menu bar: tab segment (Карта/Редактор/Точки/Регионы) on the
+    /// 46px toolbar strip below the (40px) menu bar: tab segment (Карта/Редактор/Точки) on the
     /// left, zoom controls on the right. Owns which of the four docked panels is active.
     /// </summary>
     public class MapToolbarUI : MonoBehaviour
@@ -15,14 +15,13 @@ namespace WorldGen.Rendering
 
         [Header("Источники")]
         public MapCameraController cameraController;
-        [Tooltip("Панели, докающиеся под тулбар - в порядке Карта/Редактор/Точки/Регионы.")]
+        [Tooltip("Панели, докающиеся под тулбар - в порядке Карта/Редактор/Точки.")]
         public GameObject mapLayersPanel;
         public GameObject editorBrushPanel;
         public GameObject poiToolPanel;
-        public GameObject regionsPanel;
 
         Font builtinFont;
-        Button[] tabButtons = new Button[4];
+        Button[] tabButtons = new Button[3];
         Text zoomPercentLabel;
         int activeTab;
         GameObject barCanvasGO;   // the toolbar strip's own canvas (hidden/shown by SetChromeVisible)
@@ -34,15 +33,15 @@ namespace WorldGen.Rendering
             SetActiveTab(0);
         }
 
-        /// <summary>The four docked panels, in tab order (Карта/Редактор/Точки/Регионы) — the SAME array
+        /// <summary>The three docked panels, in tab order (Карта/Редактор/Точки) — the SAME array
         /// SetChromeVisible and SetActiveTab both walk, so the tab-index-to-panel mapping has exactly one
         /// definition. Exposed publicly for MapSurfaceHost: these are sibling GameObjects of this one,
         /// referenced by nothing else in the scene, so a component that needs to reach the map's full chrome
         /// (to confine it to a workspace pane — see MapSurfaceHost.EnsureFrames) can only get at them through
         /// the toolbar that owns them. Deliberately NOT folded into MapSurfaceHost's `chrome` array, which
-        /// drives SetActive: activating all four at once and letting SetChromeVisible switch three back off
+        /// drives SetActive: activating all at once and letting SetChromeVisible switch the rest back off
         /// is precisely the OnEnable-before-OnDisable interleaving SetActiveTab's own comment below
-        /// (MapToolbarUI.cs:281) exists to prevent, since EditorBrushPanel/RegionsPanel share mutable
+        /// (see SetActiveTab below) exists to prevent, since a docked panel can hold mutable
         /// BrushToolController state across those callbacks.
         ///
         /// IReadOnlyList over the cached array, not a fresh GameObject[] per get: returning the array itself
@@ -52,13 +51,13 @@ namespace WorldGen.Rendering
         /// references above survive — the lazy form recovers with no Awake re-entry, which matters because
         /// this class has no reload-detecting Awake of the kind WorkspaceBuilder/NotesRootBuilder carry.
         ///
-        /// ACCEPTED CONSEQUENCE of caching at all: re-assigning one of the four fields in the INSPECTOR
+        /// ACCEPTED CONSEQUENCE of caching at all: re-assigning one of those fields in the INSPECTOR
         /// mid-Play no longer takes effect immediately (the pre-cache version re-read them on every get); the
         /// old array is held until something nulls the field, e.g. a domain reload. Nothing in C# ever writes
-        /// those four (they are set only by SampleScene), so this is reachable exclusively by a human editing
+        /// them (they are set only by SampleScene), so this is reachable exclusively by a human editing
         /// the Inspector during Play.</summary>
         public IReadOnlyList<GameObject> DockedPanels =>
-            dockedPanels ??= new[] { mapLayersPanel, editorBrushPanel, poiToolPanel, regionsPanel };
+            dockedPanels ??= new[] { mapLayersPanel, editorBrushPanel, poiToolPanel };
 
         GameObject[] dockedPanels;
 
@@ -130,7 +129,7 @@ namespace WorldGen.Rendering
             containerRect.anchorMax = new Vector2(0f, 0.5f);
             containerRect.pivot = new Vector2(0f, 0.5f);
             containerRect.anchoredPosition = new Vector2(12f, 0f);
-            containerRect.sizeDelta = new Vector2(320f, 34f); // widened from 240f (3 tabs) to keep per-tab width when Регионы was added
+            containerRect.sizeDelta = new Vector2(240f, 34f); // 3 вкладки по 80px
 
             var layout = containerGO.AddComponent<HorizontalLayoutGroup>();
             layout.padding = new RectOffset(3, 3, 3, 3);
@@ -138,7 +137,7 @@ namespace WorldGen.Rendering
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
 
-            string[] labels = { "Карта", "Редактор", "Точки", "Регионы" };
+            string[] labels = { "Карта", "Редактор", "Точки" };
             for (int i = 0; i < labels.Length; i++)
             {
                 int captured = i;
@@ -279,8 +278,8 @@ namespace WorldGen.Rendering
             activeTab = index;
 
             // Deactivate ALL panels first, then activate only the target, so the target panel's
-            // OnEnable always runs last. Several panels (EditorBrushPanel, RegionsPanel) share
-            // mutable state on BrushToolController via OnEnable/OnDisable; fixed source-order
+            // OnEnable always runs last. A docked panel can hold mutable state on
+            // BrushToolController via OnEnable/OnDisable; fixed source-order
             // activation could run the new tab's OnEnable before the old tab's OnDisable, letting
             // the old tab's teardown clobber the state the new tab just set. Deactivate-all-then-
             // activate-target makes "the newly-activated panel wins" true regardless of tab order.

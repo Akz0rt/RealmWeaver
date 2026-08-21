@@ -12,9 +12,7 @@ namespace WorldGen.Rendering
 
     /// <summary>
     /// Empty-state screen shown when WorldMapRenderer.Cells == null. Collects seed/size/
-    /// land-shape, then hands off to MapScreenController.StartGeneration. (Region detail is
-    /// no longer collected here - regions are user-created post-generation, see RegionManager;
-    /// GenerationRequest.RegionCount stays wired but dormant at its default value.)
+    /// land-shape, then hands off to MapScreenController.StartGeneration.
     /// Laid out to match design_handoff_realmweaver_ui screens/*/02-generate.png (560px card,
     /// icon-plate header, description, tight field sections). Self-contained -- add to the scene,
     /// assign `controller` and `projectMenuBar` in the Inspector.
@@ -24,13 +22,11 @@ namespace WorldGen.Rendering
         public MapScreenController controller;
         public ProjectMenuBar projectMenuBar;
 
-        const int DefaultRegions = 24;
 
         Font builtinFont;
         InputField seedField;
         MapSizePreset selectedSize = MapSizePreset.Medium;
         LandShapePreset selectedShape = LandShapePreset.Continent;
-        int selectedRegions = DefaultRegions;
 
         Button[] sizeButtons = new Button[3];
         Button[] shapeButtons = new Button[3];
@@ -143,7 +139,7 @@ namespace WorldGen.Rendering
 
             var t = contentGO.transform;
             BuildHeader(t);
-            AddParagraph(t, "Процедурная полигональная генерация: высоты, биомы, климат, сезоны и регионы. " +
+            AddParagraph(t, "Процедурная полигональная генерация: высоты, биомы, климат и сезоны. " +
                             "Настройте параметры или начните со случайного сида.", 40f);
 
             BuildSeedRow(BuildField(t, "СИД"));
@@ -498,7 +494,7 @@ namespace WorldGen.Rendering
 
         void OnGenerateClicked()
         {
-            var p = new GenerationRequest(seedField.text, selectedSize, selectedShape, selectedRegions);
+            var p = new GenerationRequest(seedField.text, selectedSize, selectedShape);
             controller?.StartGeneration(p);
         }
     }
@@ -516,14 +512,12 @@ namespace WorldGen.Rendering
         public readonly string SeedText;
         public readonly MapSizePreset Size;
         public readonly LandShapePreset Shape;
-        public readonly int RegionCount;
 
-        public GenerationRequest(string seedText, MapSizePreset size, LandShapePreset shape, int regionCount)
+        public GenerationRequest(string seedText, MapSizePreset size, LandShapePreset shape)
         {
             SeedText = seedText;
             Size = size;
             Shape = shape;
-            RegionCount = regionCount;
         }
     }
 }

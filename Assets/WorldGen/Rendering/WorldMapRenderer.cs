@@ -6,7 +6,7 @@ using WorldGen.Rendering.MapRaster;
 
 namespace WorldGen.Rendering
 {
-    public enum MapDisplayMode { Height, Region, Biome, Combined }
+    public enum MapDisplayMode { Height, Biome, Combined }
 
     /// <summary>
     /// Строит единый Mesh для всей карты (один draw call) из списка VoronoiCell.
@@ -23,7 +23,6 @@ namespace WorldGen.Rendering
         public float mapHeight = 500f;
         public float minPointDistance = 15f;
         public int lloydIterations = 2;
-        public int numberOfRegions = 6;
 
         [Header("Размер материка и океан вокруг")]
         public float continentWidth = 750f;
@@ -99,7 +98,6 @@ namespace WorldGen.Rendering
         [Header("Combined: слои")]
         public bool showBiomeLayer = true;
         public bool showReliefLayer = true;
-        public bool showRegionBordersLayer = true; // оверлей границ регионов - показывается по умолчанию (в Combined; пустой меш, пока регионов нет)
         public bool showCoastlineLayer = false;
 
         [Header("Combined: рельеф (hillshade)")]
@@ -108,8 +106,6 @@ namespace WorldGen.Rendering
         [Range(0f, 1f)] public float reliefAmbient = 0.5f;
 
         [Header("Combined: границы")]
-        public Color regionBorderColor = new Color(0.10f, 0.10f, 0.10f, 0.9f);
-        public float regionBorderWidth = 1.5f;
         public Color coastlineColor = new Color(0.05f, 0.10f, 0.20f, 0.95f);
         public float coastlineWidth = 2.5f;
 
@@ -117,11 +113,6 @@ namespace WorldGen.Rendering
         [Range(0f, 1f)]
         [Tooltip("Плотность названий зон: меньше = только крупные зоны получают имя, больше = включать средние.")]
         public float labelDensity = 0.4f;
-
-        [Header("Регионы (политическая карта)")]
-        [Tooltip("Хранилище метаданных регионов (имя/цвет) - заполняется GenerateRegionsOnly.")]
-        public RegionManager regionManager;
-        PoliticalRegionLabelOverlay politicalLabelOverlay;   // self-created (Ensure...); region-name labels, Регионы mode only
 
         [Header("Combined: тёмный рендер (MapRaster)")]
         public MapPaletteTheme paletteTheme = MapPaletteTheme.ColdTwilight;
@@ -195,7 +186,6 @@ namespace WorldGen.Rendering
         Material riverMaterial;   // один на все реки: цвет несут вершины (см. RiverMeshBuilder)
 
         Transform borderContainer;        // родитель для меш-объектов границ
-        GameObject regionBorderObject;    // меш-лента границ регионов
         GameObject coastlineObject;       // меш-лента береговой линии
 
         NearestCellLookup nearestLookup;
@@ -425,24 +415,22 @@ namespace WorldGen.Rendering
 
         /// <summary>Combined+smoothBorders уже рисует собственное свечение берега в самой текстуре -
         /// риббон береговой линии дублировал бы эффект, поэтому скрывается именно в этом случае.
-        /// В Height/Region/Biome и Combined-без-сглаживания риббон работает как раньше.</summary>
+        /// В Height/Biome и Combined-без-сглаживания риббон работает как раньше.</summary>
         bool ShouldShowCoastlineRibbon() =>
             displayMode == MapDisplayMode.Combined && showCoastlineLayer && !smoothBorders;
 
-        /// <summary>Public wrapper for BuildBorders — lets BrushToolController rebuild region/coast
-        /// borders once at the end of a Region-brush stroke (border classification depends on
-        /// neighbour RegionIds, which BrushSetRegion changes mid-stroke without rebuilding).</summary>
+        /// <summary>Открытый вход в BuildBorders — водяная кисть зовёт его один раз на отпускании
+        /// мазка: классификация берега смотрит на соседей клетки, а мазок меняет воду по ходу дела,
+        /// не перестраивая берег на каждой клетке.</summary>
         public void RebuildBorders() => BuildBorders();
 
-        /// <summary>Классифицирует граничные рёбра и строит два меш-объекта (границы регионов
-        /// и берег). Видимость каждого зависит от Combined-режима и соответствующего тоггла.</summary>
+        /// <summary>Классифицирует граничные рёбра и строит меш береговой линии. Видимость зависит
+        /// от Combined-режима и его тоггла.</summary>
         void BuildBorders()
         {
             if (borderContainer != null)
             {
-                DestroyBorderObjectAssets(regionBorderObject);
                 DestroyBorderObjectAssets(coastlineObject);
-                regionBorderObject = null;
                 coastlineObject = null;
                 Destroy(borderContainer.gameObject);
             }
@@ -452,22 +440,12 @@ namespace WorldGen.Rendering
             containerGO.transform.SetParent(transform, false);
             borderContainer = containerGO.transform;
 
-            MapBorderBuilder.ClassifyBorderEdges(cells, out var regionEdges, out var coastEdges);
-
-            // Каждая сторона общего ребра красится цветом СВОЕГО региона (см. BuildRegionBorderMesh) -
-            // на границе видны обе краски, соприкасающиеся вдоль ребра, а не одна перекрывающая другую.
-            // regionManager может отсутствовать в сцене (напр. в старых тестовых сценах) или ещё не
-            // содержать эту запись - тогда используется старый однотонный regionBorderColor.
-            Color ColorOf(int regionId) => regionManager?.Get(regionId)?.Color ?? regionBorderColor;
+            MapBorderBuilder.ClassifyBorderEdges(cells, out var coastEdges);
 
             // Y чуть выше карты (Y=0) и ниже рек (Y=0.5), чтобы избежать z-fighting.
-            regionBorderObject = CreateBorderObject(
-                "RegionBorders", MapBorderBuilder.BuildRegionBorderMesh(regionEdges, ColorOf, regionBorderWidth, 0.4f), Color.white);
             coastlineObject = CreateBorderObject(
                 "Coastline", MapBorderBuilder.BuildRibbonMesh(coastEdges, coastlineWidth, 0.3f), coastlineColor);
 
-            bool combined = displayMode == MapDisplayMode.Combined;
-            regionBorderObject.SetActive(combined && showRegionBordersLayer);
             coastlineObject.SetActive(ShouldShowCoastlineRibbon());
         }
 
@@ -520,86 +498,6 @@ namespace WorldGen.Rendering
 
             RefreshAfterCellDataChange(); // только перекрашиваем - геометрия не менялась
             OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>User-triggered region (re)generation on the current map. Replaces any existing regions.</summary>
-        public void GenerateRegionsOnly(int count, int minSize)
-        {
-            if (cells == null) { Debug.LogWarning("WorldMapRenderer: карта ещё не сгенерирована."); return; }
-            int k = WorldGenerator.GenerateRegions(cells, count, minSize, seed);
-            // Build region metadata: unique fantasy names + palette colours.
-            if (regionManager != null)
-            {
-                var list = new System.Collections.Generic.List<WorldGen.Generation.RegionData>();
-                var usedNames = new System.Collections.Generic.HashSet<string>();
-                for (int id = 0; id < k; id++)
-                {
-                    string name = WorldGen.Rendering.RegionLabels.RegionLabelNames.ContinentName(seed, id);
-                    string baseName = name;
-                    int suffix = 2;
-                    while (!usedNames.Add(name)) name = baseName + " " + suffix++;
-                    list.Add(new WorldGen.Generation.RegionData(id, name, RegionColorPalette.GetRegionColor(id)));
-                }
-                regionManager.SetAll(list);
-            }
-            showRegionBordersLayer = true;                 // regions now exist → show borders in Combined
-            BuildBorders();
-            UploadRegionColors();                          // GPU (Task 6 defines it; a no-op stub is fine until then)
-            RefreshAfterCellDataChange();
-            RefreshRegionLabels();                          // Task 7: region-name labels follow the new membership/metadata
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>User-triggered deletion of a single region (RegionsPanel's «✕» row button). Strips
-        /// membership from its cells (RegionId = -1, i.e. unassigned/eraser) rather than reassigning them
-        /// elsewhere, removes the metadata entry, and refreshes borders/colors/display.</summary>
-        public void DeleteRegion(int id)
-        {
-            if (cells == null) return;
-            foreach (var cell in cells)
-                if (cell.RegionId == id) cell.RegionId = -1;
-            regionManager?.Remove(id);
-            RebuildBorders();
-            UploadRegionColors();
-            RefreshAfterCellDataChange();
-            RefreshRegionLabels();                          // Task 7: dropped region's label must disappear too
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>One anchor per region for its name label in "Регионы" mode (see
-        /// PoliticalRegionLabelOverlay). Anchor = largest connected LAND component of the region →
-        /// area-weighted centroid → snapped to a real member cell (PoliticalRegionAnchors), so it always
-        /// lands ON the region near its visual centre - never in the ocean like the old un-weighted mean.
-        /// A region with no land cells yet (just added via RegionsPanel, not yet painted) is absent from
-        /// the result - nothing to anchor on. (Method name kept for its callers.)</summary>
-        public Dictionary<int, System.Numerics.Vector2> RegionCentroids()
-        {
-            if (cells == null) return new Dictionary<int, System.Numerics.Vector2>();
-            // Якорь = крупнейший связный кусок региона → взвешенный центроид → snap к реальной клетке
-            // (см. PoliticalRegionAnchors). Прежний наивный центроид (среднее координат) у вытянутых/
-            // разорванных областей улетал в океан - отсюда «подписи в рандомных местах».
-            return WorldGen.Rendering.RegionLabels.PoliticalRegionAnchors.Compute(cells);
-        }
-
-        /// <summary>Self-creates the political region-name label overlay (Task 7) the first time it's
-        /// needed - the same "new child GameObject + AddComponent" idiom the mountain layer uses, so this
-        /// needs NO scene wiring (no Inspector references to assign in the Editor).</summary>
-        void EnsurePoliticalLabelOverlay()
-        {
-            if (politicalLabelOverlay != null) return;
-            var go = new GameObject("PoliticalRegionLabels");
-            go.transform.SetParent(transform, false);
-            politicalLabelOverlay = go.AddComponent<PoliticalRegionLabelOverlay>();
-            politicalLabelOverlay.Init(this);
-        }
-
-        /// <summary>Rebuilds the political region-name label overlay from the current regionManager.Regions
-        /// + RegionCentroids(). GenerateRegionsOnly/DeleteRegion/SetDisplayMode call this already;
-        /// RegionsPanel also calls it after add/rename so a fresh name/region shows up immediately.</summary>
-        public void RefreshRegionLabels()
-        {
-            EnsurePoliticalLabelOverlay();
-            politicalLabelOverlay.Rebuild();
         }
 
         /// <summary>
@@ -809,16 +707,6 @@ namespace WorldGen.Rendering
             CellOverrideService.RecomputeBiome(cell, beachElevationThreshold);
         }
 
-        /// <summary>Region brush: assigns a LAND cell to regionId (-1 = erase). Ocean/lake are skipped (regions are
-        /// land). Records pre-change undo state. Borders are rebuilt once on stroke end (BrushToolController).</summary>
-        public void BrushSetRegion(VoronoiCell cell, int regionId)
-        {
-            if (cells == null) return;
-            if (cell.EffectiveIsOcean || cell.EffectiveIsLake) return; // regions are land only
-            brushUndo.RecordBeforeChange(cell);
-            cell.RegionId = regionId;
-        }
-
         Dictionary<int, VoronoiCell> BuildCellById()
         {
             var d = new Dictionary<int, VoronoiCell>(cells.Count);
@@ -829,11 +717,9 @@ namespace WorldGen.Rendering
         /// <summary>Water-brush release: приводит статус воды к правилу «океан = вода, связанная с КРАЕМ
         /// карты» (глобально, зеркалит генератор). Озеро, которое кисть соединила с морем → океан; море,
         /// которое кисть отрезала сушей → озеро. Для КАЖДОЙ изменённой клетки: снимок undo → смена
-        /// WaterOverride → пересчёт биома. Новым океанским клеткам чистим RegionId; новые озёра целиком
-        /// отходят региону большинства соседей-суши (через UnifyTouchedLakes). Плюс перестройка суши в
-        /// радиусе 1 клетки (пляжи появляются у нового моря и исчезают/возвращаются в биом у нового озера).
-        /// Всё в открытом мазке → один Ctrl+Z. Вызывать ДО UnifyTouchedLakes(touched); вызывающий делает
-        /// RebuildBorders один раз.</summary>
+        /// WaterOverride → пересчёт биома. Плюс перестройка суши в радиусе 1 клетки (пляжи появляются
+        /// у нового моря и исчезают/возвращаются в биом у нового озера). Всё в открытом мазке → один
+        /// Ctrl+Z; вызывающий делает RebuildBorders один раз.</summary>
         public void ReconcileWaterWithMapEdge()
         {
             if (cells == null) return;
@@ -849,7 +735,6 @@ namespace WorldGen.Rendering
                 brushUndo.RecordBeforeChange(cell);
                 cell.WaterOverride = WorldGen.Generation.WaterOverrideType.ForceOcean;
                 CellOverrideService.RecomputeBiome(cell, beachElevationThreshold);
-                cell.RegionId = -1;
                 changed.Add(cell);
             }
 
@@ -861,10 +746,6 @@ namespace WorldGen.Rendering
                 CellOverrideService.RecomputeBiome(cell, beachElevationThreshold);
                 changed.Add(cell);
             }
-
-            // Новые озёра целиком отходят региону большинства соседей-суши (атомарные озёра).
-            if (toLake.Count > 0)
-                UnifyTouchedLakes(toLake.ConvertAll(c => c.Id));
 
             // Кольцо суши радиус-1 всех изменённых клеток: пере-классификация пляжа по эффективному океану.
             var ring = new HashSet<VoronoiCell>();
@@ -878,65 +759,6 @@ namespace WorldGen.Rendering
             var affected = new List<VoronoiCell>(changed);
             affected.AddRange(ring);
             RebakeAffectedCells(affected);
-        }
-
-        /// <summary>Water-brush release: re-unifies every lake the stroke touched to its majority
-        /// adjacent-land region (atomic lakes). Records undo for reassigned cells and rebakes them.
-        /// Call DURING the open stroke (before EndBrushStroke). Caller rebuilds borders.</summary>
-        public void UnifyTouchedLakes(IEnumerable<int> touchedCellIds)
-        {
-            if (cells == null) return;
-            var cellById = BuildCellById();
-            var doneLakes = new HashSet<int>();
-            var reassigned = new List<VoronoiCell>();
-            foreach (var id in touchedCellIds)
-            {
-                if (doneLakes.Contains(id)) continue;
-                if (!cellById.TryGetValue(id, out var c) || !c.EffectiveIsLake) continue;
-                var comp = WorldGen.Generation.LakeRegionUnifier.FindLakeComponent(id, cellById);
-                foreach (var lc in comp) doneLakes.Add(lc.Id);
-                int region = WorldGen.Generation.LakeRegionUnifier.MajorityLandRegion(comp, cellById);
-                if (region < 0) continue; // no land-region neighbours — leave unassigned
-                foreach (var lc in comp)
-                {
-                    if (lc.RegionId == region) continue;
-                    brushUndo.RecordBeforeChange(lc);
-                    lc.RegionId = region;
-                    reassigned.Add(lc);
-                }
-            }
-            if (reassigned.Count > 0) RebakeAffectedCells(reassigned);
-        }
-
-        /// <summary>Region-brush release: for each lake the stroke covered by >= thresholdPercent of its
-        /// cells, reassigns the WHOLE lake to targetRegion (atomic). Records undo and rebakes.
-        /// Call DURING the open stroke (before EndBrushStroke). Caller rebuilds borders.</summary>
-        public void ClaimLakesByCoverage(IEnumerable<int> touchedLakeCellIds, int targetRegion, int thresholdPercent)
-        {
-            if (cells == null) return;
-            var cellById = BuildCellById();
-            var touched = new HashSet<int>();
-            foreach (var id in touchedLakeCellIds) touched.Add(id);
-            var doneLakes = new HashSet<int>();
-            var reassigned = new List<VoronoiCell>();
-            foreach (var id in touched)
-            {
-                if (doneLakes.Contains(id)) continue;
-                if (!cellById.TryGetValue(id, out var c) || !c.EffectiveIsLake) continue;
-                var comp = WorldGen.Generation.LakeRegionUnifier.FindLakeComponent(id, cellById);
-                foreach (var lc in comp) doneLakes.Add(lc.Id);
-                int covered = 0;
-                foreach (var lc in comp) if (touched.Contains(lc.Id)) covered++;
-                if (!WorldGen.Generation.LakeRegionUnifier.CoversLakeEnough(covered, comp.Count, thresholdPercent)) continue;
-                foreach (var lc in comp)
-                {
-                    if (lc.RegionId == targetRegion) continue;
-                    brushUndo.RecordBeforeChange(lc);
-                    lc.RegionId = targetRegion;
-                    reassigned.Add(lc);
-                }
-            }
-            if (reassigned.Count > 0) RebakeAffectedCells(reassigned);
         }
 
         /// <summary>Кисть биома: ставит выбранную клетку матрицы климата — и это же и есть итоговый биом
@@ -1315,29 +1137,6 @@ namespace WorldGen.Rendering
         /// влажность) к случайно выбранному региону на карте - демонстрация API ApplyClimateOverride
         /// для области целиком. Вызвать через контекстное меню после генерации карты.
         /// </summary>
-        [ContextMenu("DEBUG: Apply Eternal Winter To Random Region")]
-        public void DebugApplyEternalWinterToRandomRegion()
-        {
-            if (cells == null)
-            {
-                Debug.LogWarning("WorldMapRenderer: сначала вызови Generate World.");
-                return;
-            }
-
-            int regionCount = GetActualRegionCount();
-            if (regionCount == 0)
-            {
-                Debug.LogWarning("WorldMapRenderer: на карте нет регионов суши для применения override.");
-                return;
-            }
-
-            int targetRegionId = Random.Range(0, regionCount);
-            var targetCells = cells.Where(c => c.RegionId == targetRegionId).ToList();
-
-            ApplyClimateOverride(targetCells, temperature: 0.05f, moisture: 0.5f);
-            Debug.Log($"WorldMapRenderer: применён override 'вечная зима' к региону {targetRegionId} ({targetCells.Count} клеток).");
-        }
-
         [ContextMenu("Self-Test: Hillshade Brightness")]
         public void SelfTestHillshade()
         {
@@ -1375,62 +1174,29 @@ namespace WorldGen.Rendering
             var fixture = new List<VoronoiCell> { a, b };
             bool ok = true;
 
-            // 1) Разные регионы, обе суша -> одна граница региона, берегов нет.
-            a.RegionId = 0; b.RegionId = 1; a.IsOcean = false; b.IsOcean = false;
+            // 1) Обе клетки суша -> берега нет.
+            a.IsOcean = false; b.IsOcean = false;
             a.Biome = Biome.Grassland; b.Biome = Biome.Grassland;
-            MapBorderBuilder.ClassifyBorderEdges(fixture, out var rEdges, out var cEdges);
-            ok &= rEdges.Count == 1 && cEdges.Count == 0;
+            MapBorderBuilder.ClassifyBorderEdges(fixture, out var cEdges);
+            ok &= cEdges.Count == 0;
 
-            // 2) Одна клетка вода -> один берег, границ регионов нет.
-            a.RegionId = 0; b.RegionId = 0; a.IsOcean = false; b.IsOcean = true;
+            // 2) Одна клетка океан -> один берег.
+            a.IsOcean = false; b.IsOcean = true;
             a.Biome = Biome.Grassland; b.Biome = Biome.Ocean;
-            MapBorderBuilder.ClassifyBorderEdges(fixture, out rEdges, out cEdges);
-            ok &= cEdges.Count == 1 && rEdges.Count == 0;
+            MapBorderBuilder.ClassifyBorderEdges(fixture, out cEdges);
+            ok &= cEdges.Count == 1;
 
-            // 3) Один регион, обе суша -> ничего.
-            a.RegionId = 0; b.RegionId = 0; a.IsOcean = false; b.IsOcean = false;
-            a.Biome = Biome.Grassland; b.Biome = Biome.Grassland;
-            MapBorderBuilder.ClassifyBorderEdges(fixture, out rEdges, out cEdges);
-            ok &= rEdges.Count == 0 && cEdges.Count == 0;
-
-            // 4) Суша <-> внутреннее озеро (разные регионы) -> 1 граница региона, 0 берегов.
-            //    Озеро входит в регион через RegionGrowing и обводится его границей.
-            a.RegionId = 0; b.RegionId = 1; a.IsOcean = false; b.IsOcean = false;
+            // 3) Суша <-> ВНУТРЕННЕЕ ОЗЕРО -> берега НЕТ. Ради этого случая проверка и живёт:
+            //    берег - это граница именно с ОКЕАНОМ. Если правило подменить на «граница с водой»,
+            //    случаи 1 и 2 останутся зелёными, а этот покраснеет.
+            a.IsOcean = false; b.IsOcean = false;
             a.Biome = Biome.Grassland; b.Biome = Biome.Lake;
-            MapBorderBuilder.ClassifyBorderEdges(fixture, out rEdges, out cEdges);
-            ok &= rEdges.Count == 1 && cEdges.Count == 0;
+            MapBorderBuilder.ClassifyBorderEdges(fixture, out cEdges);
+            ok &= cEdges.Count == 0;
 
             Debug.Log(ok
                 ? "Self-Test Border Classification: PASS"
                 : "Self-Test Border Classification: FAIL");
-        }
-
-        [ContextMenu("Self-Test: Lake Region Unification")]
-        public void SelfTestLakeRegionUnification()
-        {
-            // Компонент A: одна озёрная клетка (R1), окружена двумя сушными клетками R0 → должна стать R0.
-            var lakeA = new VoronoiCell(1, new System.Numerics.Vector2(1, 0))
-                { IsOcean = false, Biome = Biome.Lake, RegionId = 1, NeighborIds = new List<int> { 10, 11 } };
-            var land10 = new VoronoiCell(10, new System.Numerics.Vector2(0, 0))
-                { IsOcean = false, Biome = Biome.Grassland, RegionId = 0, NeighborIds = new List<int> { 1 } };
-            var land11 = new VoronoiCell(11, new System.Numerics.Vector2(2, 0))
-                { IsOcean = false, Biome = Biome.Grassland, RegionId = 0, NeighborIds = new List<int> { 1 } };
-
-            // Компонент B: одна озёрная клетка (R0), окружена двумя сушными клетками R1 → должна стать R1.
-            var lakeB = new VoronoiCell(2, new System.Numerics.Vector2(5, 0))
-                { IsOcean = false, Biome = Biome.Lake, RegionId = 0, NeighborIds = new List<int> { 20, 21 } };
-            var land20 = new VoronoiCell(20, new System.Numerics.Vector2(4, 0))
-                { IsOcean = false, Biome = Biome.Grassland, RegionId = 1, NeighborIds = new List<int> { 2 } };
-            var land21 = new VoronoiCell(21, new System.Numerics.Vector2(6, 0))
-                { IsOcean = false, Biome = Biome.Grassland, RegionId = 1, NeighborIds = new List<int> { 2 } };
-
-            var cells = new List<VoronoiCell> { lakeA, land10, land11, lakeB, land20, land21 };
-            LakeRegionUnifier.UnifyLakes(cells);
-
-            bool ok = lakeA.RegionId == 0 && lakeB.RegionId == 1;
-            Debug.Log(ok
-                ? "Self-Test Lake Region Unification: PASS"
-                : $"Self-Test Lake Region Unification: FAIL (lakeA.RegionId={lakeA.RegionId} expected 0; lakeB.RegionId={lakeB.RegionId} expected 1)");
         }
 
         [ContextMenu("Self-Test: Ocean Connectivity")]
@@ -1706,15 +1472,17 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Raster Hard Mode Parity")]
         public void SelfTestRasterHardModeParity()
         {
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(2.5f, 5f)) { Biome = Biome.Grassland, RegionId = 0, IsOcean = false };
+            // Биомы РАЗНЫЕ намеренно: проверка утверждает, что пиксель взял цвет ближайшей клетки,
+            // а с одинаковым биомом она прошла бы и при выборе не той клетки.
+            var a = new VoronoiCell(0, new System.Numerics.Vector2(2.5f, 5f)) { Biome = Biome.Grassland, IsOcean = false };
             a.Polygon = SquarePolygon(a.Site);
-            var b = new VoronoiCell(1, new System.Numerics.Vector2(7.5f, 5f)) { Biome = Biome.Grassland, RegionId = 1, IsOcean = false };
+            var b = new VoronoiCell(1, new System.Numerics.Vector2(7.5f, 5f)) { Biome = Biome.Desert, IsOcean = false };
             b.Polygon = SquarePolygon(b.Site);
             var fixtureCells = new List<VoronoiCell> { a, b };
             var fixtureById = new Dictionary<int, VoronoiCell> { [0] = a, [1] = b };
 
             var savedDisplayMode = displayMode;
-            displayMode = MapDisplayMode.Region;
+            displayMode = MapDisplayMode.Biome;
             Color expectedA = GetColorForCell(a);
 
             var lookup = new WorldGen.Rendering.MapRaster.NearestCellLookup(fixtureCells, 5f);
@@ -2430,23 +2198,22 @@ namespace WorldGen.Rendering
         public void SelfTestGpuAttributeTexture()
         {
             var a = new VoronoiCell(0, new System.Numerics.Vector2(1, 1))
-                { Biome = Biome.Grassland, Height = 0.4f, Temperature = 0.6f, IsOcean = false, RegionId = 3 };
+                { Biome = Biome.Grassland, Height = 0.4f, Temperature = 0.6f, IsOcean = false };
             var b = new VoronoiCell(1, new System.Numerics.Vector2(2, 2))
-                { Biome = Biome.Ocean, Height = 0.0f, Temperature = 0.2f, IsOcean = true, RegionId = -1 };
+                { Biome = Biome.Ocean, Height = 0.0f, Temperature = 0.2f, IsOcean = true };
             var attr = new WorldGen.Rendering.GpuMap.CellAttributeTexture(
                 new System.Collections.Generic.List<VoronoiCell> { a, b });
 
             int w = attr.Width;
-            Color a0 = attr.Texture.GetPixel(0 % w, 0 / w);                 // клетка 0, слот A
-            Color b0 = attr.Texture.GetPixel(1 % w, 1 / w);                 // клетка 1, слот A
-            Color a1 = attr.Texture.GetPixel(0 % w, attr.CellRows + 0 / w); // клетка 0, слот B (regionId)
+            Color a0 = attr.Texture.GetPixel(0 % w, 0 / w);   // клетка 0
+            Color b0 = attr.Texture.GetPixel(1 % w, 1 / w);   // клетка 1
 
             bool ok = Mathf.Approximately(a0.g, 0.4f) && Mathf.Approximately(a0.b, 0.6f)
                       && Mathf.Approximately(a0.a, 0f)   // суша
                       && Mathf.Approximately(b0.a, 1f)   // океан
-                      && Mathf.RoundToInt(a1.r) == 3;
+                      && attr.Texture.height == attr.CellRows;   // второго слота больше нет
             Object.Destroy(attr.Texture);
-            Debug.Log(ok ? "Self-Test GPU Attribute Texture: PASS" : $"Self-Test GPU Attribute Texture: FAIL (a0={a0}, b0={b0}, region={a1.r})");
+            Debug.Log(ok ? "Self-Test GPU Attribute Texture: PASS" : $"Self-Test GPU Attribute Texture: FAIL (a0={a0}, b0={b0}, h={attr.Texture.height}, rows={attr.CellRows})");
         }
 
         /// <summary>Регрессионный тест на баг RG16: SetPixels32/GetPixels32 поддерживаются только
@@ -3266,7 +3033,6 @@ namespace WorldGen.Rendering
                 OceanPadding = oceanPadding,
                 MinPointDistance = minPointDistance,
                 LloydRelaxIterations = lloydIterations,
-                NumberOfRegions = numberOfRegions,
                 FalloffPower = falloffPower,
                 InnerRadius = innerRadius,
                 CoastRoughness = (float)(new System.Random(seed + 6000).NextDouble() * 0.5),
@@ -3390,18 +3156,7 @@ namespace WorldGen.Rendering
         {
             displayMode = mode;
             if (cells != null) RebakeAll();
-            // GPU: режим "Регионы" - плоская заливка, развязана от _Mode (см. GpuMapRenderer.SetRegionFill).
-            // RebakeAll (когда GPU-путь и bake полный) не трогает _RegionFill/_RegionColor, но выставляем
-            // их явно на каждую смену режима, а не только на бейке - дёшево и не зависит от порядка вызовов.
-            if (useGpuRenderer && gpuRenderer != null)
-            {
-                gpuRenderer.SetRegionFill(mode == MapDisplayMode.Region);
-                UploadRegionColors();
-            }
-            bool combined = mode == MapDisplayMode.Combined;
-            if (regionBorderObject != null) regionBorderObject.SetActive(combined && showRegionBordersLayer);
             if (coastlineObject != null) coastlineObject.SetActive(ShouldShowCoastlineRibbon());
-            RefreshRegionLabels();   // Task 7: catch up on any membership/name changes made while off Регионы mode
             OnDisplayChanged?.Invoke();
         }
 
@@ -3428,14 +3183,6 @@ namespace WorldGen.Rendering
             OnDisplayChanged?.Invoke();
         }
 
-        public void SetShowRegionBordersLayer(bool on)
-        {
-            showRegionBordersLayer = on;
-            if (regionBorderObject != null)
-                regionBorderObject.SetActive(displayMode == MapDisplayMode.Combined && on);
-            OnDisplayChanged?.Invoke();
-        }
-
         public void SetShowCoastlineLayer(bool on)
         {
             showCoastlineLayer = on;
@@ -3452,16 +3199,6 @@ namespace WorldGen.Rendering
         public void SetShowMountains(bool on)
         {
             MountainLayer?.SetVisible(on);
-        }
-
-        /// <summary>Текущее количество РЕАЛЬНО используемых регионов на карте (может быть меньше numberOfRegions, если генерация прошла нестандартно) - нужно легенде, чтобы не показывать несуществующие записи.</summary>
-        public int GetActualRegionCount()
-        {
-            if (cells == null) return 0;
-            return cells.Where(c => !c.EffectiveIsOcean && c.RegionId >= 0)
-                         .Select(c => c.RegionId)
-                         .Distinct()
-                         .Count();
         }
 
         void RebakeAll()
@@ -3545,13 +3282,8 @@ namespace WorldGen.Rendering
         /// Public for the same reason as RefreshAfterCellDataChange above (RegionsPanel calls it
         /// after recolor/delete). No-op on the CPU path (RebakeAll/GetColorForCell read
         /// regionManager directly, no upload needed there).</summary>
-        public void UploadRegionColors()
-        {
-            if (useGpuRenderer && gpuRenderer != null) gpuRenderer.UploadRegionColors(regionManager);
-        }
-
-        /// <summary>Fires OnDisplayChanged - lets RegionsPanel notify listeners (e.g. the legend) after
-        /// a region add/rename/recolor that doesn't otherwise go through a method which raises this event.</summary>
+        /// <summary>Ручной повод сказать слушателям (например, легенде), что показ изменился, когда
+        /// правка не проходит через метод, который поднимает событие сам.</summary>
         public void NotifyDisplayChanged() => OnDisplayChanged?.Invoke();
 
         /// <summary>Самый дешёвый путь при смене только darkness (подпроект 6 добавит слайдер) -
@@ -3837,17 +3569,12 @@ namespace WorldGen.Rendering
                     return baseColor;
                 }
 
-                case MapDisplayMode.Region:
                 default:
-                    // Используем EffectiveIsOcean - учитывает WaterOverride.
+                    // Сюда попадают только режимы, у которых нет своей ветки выше. Вода - по глубине,
+                    // суша - ровным пергаментным тоном.
                     if (cell.EffectiveIsOcean)
                         return RegionColorPalette.GetWaterColor(GetOceanDepth01(cell), isOcean: true);
-                    // Пользовательские цвета регионов (RegionsPanel); RegionColorPalette - только
-                    // фолбэк, если regionManager отсутствует в сцене (см. Get(cell.RegionId) может
-                    // вернуть null и для несуществующего id, и для RegionId == -1/unassigned).
-                    return regionManager != null
-                        ? (regionManager.Get(cell.RegionId)?.Color ?? new Color(0.82f, 0.78f, 0.65f))
-                        : RegionColorPalette.GetRegionColor(cell.RegionId);
+                    return new Color(0.82f, 0.78f, 0.65f);
             }
         }
 

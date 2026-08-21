@@ -39,14 +39,6 @@ namespace WorldGen.Generation
         /// </summary>
         public bool IsOcean;
 
-        /// <summary>
-        /// Id региона (политической области), к которому принадлежит клетка. -1 = не назначено
-        /// (регионы больше не генерируются автоматически - свежий мир оставляет каждую клетку
-        /// с RegionId == -1). Регионы теперь создаются и назначаются вручную пользователем -
-        /// см. RegionManager (WorldGen.Rendering) для метаданных региона (имя/цвет).
-        /// </summary>
-        public int RegionId = -1;
-
         /// <summary>Температура в диапазоне [0, 1]. 0 = очень холодно, 1 = очень жарко.</summary>
         public float Temperature;
 

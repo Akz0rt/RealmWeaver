@@ -13,7 +13,6 @@ namespace WorldGen.Generation
         public float Height = 500f;
         public float MinPointDistance = 15f;   // влияет на "зерно" карты - меньше = больше клеток
         public int LloydRelaxIterations = 2;
-        public int NumberOfRegions = 6;
 
         // --- Island shape (land/water на corners, ДО elevation - порядок шагов как у Patel) ---
         public float HeightFrequency = 0.01f;
@@ -133,8 +132,6 @@ namespace WorldGen.Generation
     /// elevation (distance+noise гибрид) -> redistribution elevation -> moisture (distance от
     /// свежей воды + аддитивные point-based эпицентры, БЕЗ redistribution) -> усреднение на
     /// клетки -> биом (Whittaker 4x6) -> температура (point-based эпицентры).
-    /// Регионы больше не генерируются автоматически - политические границы теперь целиком
-    /// на усмотрение пользователя (см. RegionManager); свежий мир оставляет cell.RegionId == -1.
     /// </summary>
     public static class WorldGenerator
     {
@@ -215,7 +212,7 @@ namespace WorldGen.Generation
             Action<List<VoronoiCell>, List<TemperatureEpicenter>, List<MoistureEpicenter>, List<River>> onComplete)
         {
             // --- Step 1/6: Генерация высот ---
-            onProgress?.Invoke("Генерация высот", 0f / 6f);
+            onProgress?.Invoke("Генерация высот", 0f / 5f);
             var points = PoissonDiskSampling.Generate(p.Width, p.Height, p.MinPointDistance, p.Seed);
             var cells = VoronoiBuilder.Build(points, p.Width, p.Height);
 
@@ -238,7 +235,7 @@ namespace WorldGen.Generation
             yield return null;
 
             // --- Step 2/6: Океаны и озёра ---
-            onProgress?.Invoke("Океаны и озёра", 1f / 6f);
+            onProgress?.Invoke("Океаны и озёра", 1f / 5f);
             CornerOceanFloodFill.MarkOcean(corners, p.Width, p.Height);
             if (p.MinLakeSize > 1)
                 LakeSizeFilter.RemoveSmallLakes(corners, p.MinLakeSize);
@@ -250,7 +247,7 @@ namespace WorldGen.Generation
             yield return null;
 
             // --- Step 3/6: Температура и влажность ---
-            onProgress?.Invoke("Температура и влажность", 2f / 6f);
+            onProgress?.Invoke("Температура и влажность", 2f / 5f);
             var rivers = p.EnableRivers
                 ? RiverTracer.TraceRivers(corners, p.NumberOfRivers, p.Seed, p.RiverMinStartElevation, p.RiverMaxSteps)
                 : new List<River>();
@@ -265,15 +262,11 @@ namespace WorldGen.Generation
             yield return null;
 
             // --- Step 4/6: Расчёт биомов ---
-            onProgress?.Invoke("Расчёт биомов", 3f / 6f);
+            onProgress?.Invoke("Расчёт биомов", 3f / 5f);
             CellClimateAverager.ApplyToCells(cells, corners, p.ElevationContrast);
             RegenerateTemperature(cells, p, temperatureEpicenters);            // температура ДО классификации
             CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
             BeachClassifier.AssignCoastalBeaches(cells);                       // пляжи последними
-            yield return null;
-
-            // --- Step 5/6: Границы регионов --- (no-op: regions are user-created, not auto-generated - see RegionManager)
-            onProgress?.Invoke("Границы регионов", 4f / 6f);
             yield return null;
 
             onComplete?.Invoke(cells, temperatureEpicenters, moistureEpicenters, rivers);
@@ -324,58 +317,6 @@ namespace WorldGen.Generation
             }
 
             return epicenters;
-        }
-
-        /// <summary>User-triggered region build on existing cells: height-cost BFS from well-spaced seeds,
-        /// lakes folded in, then regions with fewer than minSize land cells are merged into their most-shared
-        /// neighbour; finally region ids are compacted to 0..K-1. Returns the resulting region count.</summary>
-        public static int GenerateRegions(List<VoronoiCell> cells, int count, int minSize, int seed)
-        {
-            var land = cells.Where(c => !c.EffectiveIsOcean).ToList();
-            foreach (var c in cells) c.RegionId = -1;
-            if (land.Count == 0 || count <= 0) return 0;
-            int n = Math.Min(count, land.Count);
-            RegionGrowing.GroupCells(cells, land, n, seed);
-            LakeRegionUnifier.UnifyLakes(cells);
-            MergeUndersizedRegions(cells, land, minSize);
-            return CompactRegionIds(cells);
-        }
-
-        static void MergeUndersizedRegions(List<VoronoiCell> cells, List<VoronoiCell> land, int minSize)
-        {
-            var byId = cells.ToDictionary(c => c.Id);
-            while (true)
-            {
-                var counts = new Dictionary<int, int>();
-                foreach (var c in land) if (c.RegionId >= 0) { counts.TryGetValue(c.RegionId, out int k); counts[c.RegionId] = k + 1; }
-                if (counts.Count <= 1) return;                                   // never merge the last region away
-                int small = -1, smallCount = int.MaxValue;
-                foreach (var kv in counts) if (kv.Value < smallCount) { smallCount = kv.Value; small = kv.Key; }
-                if (smallCount >= minSize) return;                               // all regions big enough
-                // Neighbour region with the most shared border cells with `small`.
-                var shared = new Dictionary<int, int>();
-                foreach (var c in land)
-                {
-                    if (c.RegionId != small) continue;
-                    foreach (int nid in c.NeighborIds)
-                        if (byId.TryGetValue(nid, out var nb) && !nb.EffectiveIsOcean && nb.RegionId >= 0 && nb.RegionId != small)
-                        { shared.TryGetValue(nb.RegionId, out int k); shared[nb.RegionId] = k + 1; }
-                }
-                if (shared.Count == 0) return;                                   // isolated island region — leave it
-                int into = -1, best = -1;
-                foreach (var kv in shared) if (kv.Value > best) { best = kv.Value; into = kv.Key; }
-                foreach (var c in land) if (c.RegionId == small) c.RegionId = into;
-            }
-        }
-
-        /// <summary>Remap the surviving region ids to a dense 0..K-1 range. Returns K.</summary>
-        static int CompactRegionIds(List<VoronoiCell> cells)
-        {
-            var map = new Dictionary<int, int>();
-            foreach (var c in cells)
-                if (c.RegionId >= 0 && !map.ContainsKey(c.RegionId)) map[c.RegionId] = map.Count;
-            foreach (var c in cells) if (c.RegionId >= 0) c.RegionId = map[c.RegionId];
-            return map.Count;
         }
     }
 }

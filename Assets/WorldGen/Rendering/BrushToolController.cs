@@ -9,7 +9,7 @@ namespace WorldGen.Rendering
 {
     /// <summary>Что редактирует кисть. Elevation/Temperature/Moisture — относительное изменение;
     /// Biome — прямая замена биома выбранным из палитры; River — рисунок русла поверх карты.</summary>
-    public enum BrushTool { Elevation, Temperature, Moisture, Biome, Water, Region, River, Mountain }
+    public enum BrushTool { Elevation, Temperature, Moisture, Biome, Water, River, Mountain }
 
     /// <summary>Режим для Elevation/Temperature/Moisture. Для Biome не применяется.</summary>
     public enum BrushMode { Raise, Lower, Smooth }
@@ -57,12 +57,8 @@ namespace WorldGen.Rendering
         public (int t, int m)? selectedClimateCell = null;
         [Tooltip("Ширина русла для режима 'Реки' в мировых единицах. Это НЕ радиус захвата: река всегда идёт по клетке под курсором, какой бы широкой ни была.")]
         public float riverWidth = 6f;
-        [Tooltip("Id региона для режима 'Регион' (устанавливается панелью регионов). -1 = стереть (снять клетку с региона).")]
-        public int selectedRegionId = -1;
         [Tooltip("Интервал в секундах между повторными применениями, пока ЛКМ зажата на месте. Не зависит от FPS.")]
         public float repeatInterval = 0.05f;
-        [Tooltip("Регион-кисть: если мазок покрыл >= этого % клеток озера, всё озеро отходит региону кисти.")]
-        public int regionLakeClaimPercent = 30;
 
         [Header("Включение режима")]
         [Tooltip("Если выключено — компонент не реагирует на ввод. Включается при переключении в режим кисти.")]
@@ -79,8 +75,6 @@ namespace WorldGen.Rendering
         bool hasLastPaintSite;
         float repeatTimer;
         readonly HashSet<int> steppedThisStroke = new HashSet<int>();
-        bool regionStrokeTouched;
-        readonly HashSet<int> regionStrokeLakeCells = new HashSet<int>();   // lake cells a Region stamp passed over (for the 30% rule)
         readonly HashSet<int> waterStrokeCells = new HashSet<int>();        // cells a Water stamp touched (unify their lakes on release)
 
         LineRenderer cursorRing;
@@ -130,8 +124,6 @@ namespace WorldGen.Rendering
                 hasLastPaintSite = false;
                 mapRenderer.BeginBrushStroke();
                 steppedThisStroke.Clear();
-                regionStrokeTouched = false;
-                regionStrokeLakeCells.Clear();
                 waterStrokeCells.Clear();
                 // Река рисуется одним мазком-цепочкой, поэтому мазок надо открыть ДО первой точки.
                 // В режиме «Стереть» мазка нет: клик убирает реку под курсором и на этом всё.
@@ -148,23 +140,14 @@ namespace WorldGen.Rendering
                 // Реку закрываем ПЕРВОЙ: EndRiverStroke кладёт действие отмены в открытый мазок, а
                 // EndBrushStroke ниже этот мазок уже отправляет в историю.
                 if (activeTool == BrushTool.River && !IsRiverEraseMode) mapRenderer.EndRiverStroke();
-                if (regionStrokeTouched)
-                {
-                    // 30% rule: a lake the region stroke covered enough of joins the painted region wholesale.
-                    mapRenderer.ClaimLakesByCoverage(regionStrokeLakeCells, selectedRegionId, regionLakeClaimPercent);
-                    mapRenderer.RebuildBorders();
-                    regionStrokeTouched = false;
-                }
                 if (waterStrokeCells.Count > 0)
                 {
                     // Reconcile water with the map edge: a lake the stroke joined to the sea becomes
                     // ocean; ocean the stroke cut off from the edge becomes a lake (+ radius-1 land
-                    // rebuilt as beaches). Then re-unify the lakes the stroke touched.
+                    // rebuilt as beaches).
                     mapRenderer.ReconcileWaterWithMapEdge();
-                    mapRenderer.UnifyTouchedLakes(waterStrokeCells);
                     mapRenderer.RebuildBorders();
                 }
-                regionStrokeLakeCells.Clear();
                 waterStrokeCells.Clear();
                 mapRenderer.EndBrushStroke();
                 // Рисунок гор — производное от рельефа, поэтому пересчитывается у тех кистей, что
@@ -281,18 +264,6 @@ namespace WorldGen.Rendering
                     mapRenderer.BrushSetWater(cell, makeLand);
                 mapRenderer.RebakeAffectedCells(affected);
                 foreach (var cell in affected) waterStrokeCells.Add(cell.Id);
-                return;
-            }
-
-            if (activeTool == BrushTool.Region)
-            {
-                foreach (var cell in affected)
-                {
-                    mapRenderer.BrushSetRegion(cell, selectedRegionId);  // skips water internally
-                    if (cell.EffectiveIsLake) regionStrokeLakeCells.Add(cell.Id);
-                }
-                mapRenderer.RebakeAffectedCells(affected);   // updates GPU regionId slot-B (Regions-mode fill)
-                regionStrokeTouched = true;                   // flag → RebuildBorders on release
                 return;
             }
 
