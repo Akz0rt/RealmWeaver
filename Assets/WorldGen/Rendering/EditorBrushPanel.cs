@@ -9,10 +9,14 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// "Редактор" — панель кисти. Основной режим "Кисть" (radius-кисть по мокапу Screen C:
-    /// Что редактируем / Режим / Форма / Размер / Сила / Отменить всё + контекстная палитра биома)
-    /// плюс сохранённый вторичный режим "Точное выделение" (старый Selection+Override), доступный
-    /// через переключатель в шапке. Вся логика применения кисти — в BrushToolController.
+    /// Настройки ВЫБРАННОГО инструмента: Режим / Форма / Размер / Сила / Отменить всё плюс
+    /// контекстная палитра биома, либо — для инструмента «Точное выделение» — старая связка
+    /// Selection+Override. Панель НЕ выбирает инструмент: выбор живёт в столбике слева
+    /// (MapToolStrip), который зовёт ShowBrush/ShowSelection. Сама кисть — в BrushToolController.
+    ///
+    /// Раньше здесь была сетка из семи пилюль «что редактируем» и ссылка-переключатель
+    /// «Кисть ↔ Точное выделение» в шапке; и то и другое переехало в столбик 22 августа 2026,
+    /// потому что выбор инструмента — одно решение, а не два в разных местах.
     /// </summary>
     public class EditorBrushPanel : MonoBehaviour
     {
@@ -28,15 +32,12 @@ namespace WorldGen.Rendering
 
         // Header
         Text headerTitle;
-        Text headerLink;
 
         // Sub-roots
         GameObject selectionPanelRoot;
         GameObject brushPanelRoot;
 
         // Brush controls
-        readonly Dictionary<BrushTool, Image> targetPillBg = new Dictionary<BrushTool, Image>();
-        readonly Dictionary<BrushTool, Text> targetPillTxt = new Dictionary<BrushTool, Text>();
         readonly Dictionary<BrushMode, Image> modeSegBg = new Dictionary<BrushMode, Image>();
         readonly Dictionary<BrushMode, Text> modeSegTxt = new Dictionary<BrushMode, Text>();
         GameObject modeCaptionGO;
@@ -77,6 +78,8 @@ namespace WorldGen.Rendering
         {
             builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildUI();
+            // Стартовое состояние; чем панель покажется на самом деле, решит столбик инструментов
+            // своим ShowBrush/ShowSelection — он зовёт их в своём Awake.
             SetMode(EditorMode.Brush);
             OnTargetChanged(BrushTool.Elevation);
             OnModeChanged(BrushMode.Raise);
@@ -87,11 +90,11 @@ namespace WorldGen.Rendering
         {
             if (selectionController != null)
                 selectionController.OnSelectionChanged += HandleSelectionChanged;
-            // Вкладка "Редактор" стала активной — восстановить liveness кисти/выделения по текущему режиму.
+            // Панель снова показана — восстановить liveness кисти/выделения по текущему режиму.
             // (headerTitle != null — значит Awake уже построил UI; на самом первом включении Awake идёт раньше OnEnable.)
-            // Re-assert our own selected brush target first: another tab that owns the shared
-            // BrushToolController while active may have left brushController.activeTool pointing at
-            // its own tool — иначе рисование на «Редакторе» продолжало бы применять чужой инструмент.
+            // Свой инструмент подтверждаем ЗАНОВО: панель точек интереса, владеющая тем же
+            // BrushToolController, пока была видна, могла оставить activeTool своим — иначе кисть
+            // продолжала бы применять чужой инструмент.
             if (headerTitle != null)
             {
                 OnTargetChanged(currentTarget);
@@ -103,8 +106,8 @@ namespace WorldGen.Rendering
         {
             if (selectionController != null)
                 selectionController.OnSelectionChanged -= HandleSelectionChanged;
-            // Ушли с вкладки "Редактор" — гасим оба редактирующих контроллера, чтобы кисть/выделение
-            // не оставались живыми на других вкладках (Карта/Точки).
+            // Панель спрятана — гасим оба редактирующих контроллера, чтобы кисть и выделение
+            // не оставались живыми под другим инструментом.
             if (brushController != null) brushController.brushModeActive = false;
             if (selectionController != null) selectionController.enabled = false;
         }
@@ -113,6 +116,36 @@ namespace WorldGen.Rendering
         {
             if (selectionCountLabel != null)
                 selectionCountLabel.text = $"Выбрано клеток: {selected.Count}";
+        }
+
+        // ── Открытые входы: столбик инструментов ─────────────────────────────────
+
+        /// <summary>Показать настройки кисти по указанной цели. Зовёт столбик инструментов;
+        /// он же перед этим включает саму панель, поэтому OnEnable успевает отработать раньше.</summary>
+        public void ShowBrush(BrushTool target)
+        {
+            SetMode(EditorMode.Brush);
+            OnTargetChanged(target);
+        }
+
+        /// <summary>Показать «Точное выделение» — отдельный инструмент столбика.</summary>
+        public void ShowSelection() => SetMode(EditorMode.SelectionOverride);
+
+        /// <summary>Имя инструмента в шапке панели. Совпадает с подписью в столбике — иначе
+        /// нажатое слева и написанное справа расходились бы в словах.</summary>
+        public static string ToolTitle(BrushTool target)
+        {
+            switch (target)
+            {
+                case BrushTool.Elevation:    return "Высота";
+                case BrushTool.Temperature:  return "Температура";
+                case BrushTool.Moisture:     return "Влажность";
+                case BrushTool.Biome:        return "Биом";
+                case BrushTool.Water:        return "Вода";
+                case BrushTool.River:        return "Реки";
+                case BrushTool.Mountain:     return "Горы";
+                default:                     return "Кисть";
+            }
         }
 
         // ── Mode switching (Кисть ↔ Точное выделение) ────────────────────────────
@@ -127,8 +160,7 @@ namespace WorldGen.Rendering
             selectionPanelRoot.SetActive(selectionActive);
             brushPanelRoot.SetActive(!selectionActive);
 
-            headerTitle.text = selectionActive ? "Точное выделение" : "Кисть";
-            headerLink.text = selectionActive ? "← Кисть" : "Точное выделение";
+            if (selectionActive) headerTitle.text = "Точное выделение";
 
             UpdateBiomePaletteVisibility();
         }
@@ -139,13 +171,7 @@ namespace WorldGen.Rendering
         {
             currentTarget = target;
             if (brushController != null) brushController.activeTool = target;
-
-            foreach (var kvp in targetPillBg)
-            {
-                bool on = kvp.Key == target;
-                ThemeService.Tag(kvp.Value, on ? ThemeRole.Accent : ThemeRole.Elev);
-                ThemeService.Tag(targetPillTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Txt);
-            }
+            if (headerTitle != null) headerTitle.text = ToolTitle(target);
 
             // Режим (Поднять/Опустить/Сгладить) бессмыслен для категории — прячем на биоме.
             // Для воды сегмент показывается, но переименован в Океан/Суша, для реки — в Рисовать/Стереть.
@@ -302,7 +328,8 @@ namespace WorldGen.Rendering
             // этот канвас областью ContentArea вкладки (PaneChromeFrame через MapSurfaceHost), а тот
             // прямоугольник уже и ниже меню-бара, и ниже полосы вкладок, так что слагаемое считало те же 40
             // пикселей дважды. Полное обоснование: MapLayersPanel.cs:74.
-            panelRect.anchoredPosition = new Vector2(20f, -20f - MapToolbarUI.BarHeightPixels);
+            panelRect.anchoredPosition = new Vector2(
+                MapToolStrip.WidthPixels + 20f, -20f - MapToolbarUI.BarHeightPixels);
             panelRect.sizeDelta = new Vector2(264f, 0f);
 
             var layout = panelGO.AddComponent<VerticalLayoutGroup>();
@@ -353,7 +380,7 @@ namespace WorldGen.Rendering
             var titleGO = new GameObject("Title");
             titleGO.transform.SetParent(rowGO.transform, false);
             headerTitle = titleGO.AddComponent<Text>();
-            headerTitle.text = "Кисть";
+            headerTitle.text = "Высота";
             headerTitle.font = builtinFont;
             headerTitle.fontSize = 14;
             headerTitle.fontStyle = FontStyle.Bold;
@@ -361,36 +388,15 @@ namespace WorldGen.Rendering
             headerTitle.alignment = TextAnchor.MiddleLeft;
             var titleRect = titleGO.GetComponent<RectTransform>();
             titleRect.anchorMin = new Vector2(0f, 0f);
-            titleRect.anchorMax = new Vector2(0.6f, 1f);
+            titleRect.anchorMax = new Vector2(1f, 1f);   // раньше 0.6: справа сидела ссылка-переключатель
             titleRect.offsetMin = Vector2.zero;
             titleRect.offsetMax = Vector2.zero;
-
-            var linkGO = new GameObject("ModeSwitch");
-            linkGO.transform.SetParent(rowGO.transform, false);
-            headerLink = linkGO.AddComponent<Text>();
-            headerLink.text = "Точное выделение";
-            headerLink.font = builtinFont;
-            headerLink.fontSize = 11;
-            ThemeService.Tag(headerLink, ThemeRole.Accent);
-            headerLink.alignment = TextAnchor.MiddleRight;
-            var linkRect = linkGO.GetComponent<RectTransform>();
-            linkRect.anchorMin = new Vector2(0.4f, 0f);
-            linkRect.anchorMax = new Vector2(1f, 1f);
-            linkRect.offsetMin = Vector2.zero;
-            linkRect.offsetMax = Vector2.zero;
-            var linkBtn = linkGO.AddComponent<Button>();
-            linkBtn.targetGraphic = headerLink;
-            linkBtn.onClick.AddListener(() =>
-                SetMode(currentMode == EditorMode.Brush ? EditorMode.SelectionOverride : EditorMode.Brush));
         }
 
         // ── Brush section (mockup Screen C) ──────────────────────────────────────
 
         void BuildBrushSection(Transform t)
         {
-            AddCaption(t, "ЧТО РЕДАКТИРУЕМ");
-            BuildTargetGrid(t);
-
             modeCaptionGO = AddCaption(t, "РЕЖИМ").gameObject;
             BuildModeSegment(t);
 
@@ -420,56 +426,6 @@ namespace WorldGen.Rendering
             AddWideButton(t, "Отменить всё", () => mapRenderer?.UndoAllBrushStrokes());
         }
 
-        void BuildTargetGrid(Transform t)
-        {
-            var gridGO = new GameObject("TargetGrid");
-            gridGO.transform.SetParent(t, false);
-            var grid = gridGO.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(115f, 28f);
-            grid.spacing = new Vector2(6f, 6f);
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 2;
-            // Высота под ЧЕТЫРЕ ряда: семь пилюль в две колонки. Число рядов приходится держать
-            // руками: у сетки высота не считается по содержимому, и недосчитанный ряд вылезает за
-            // отведённое место и наезжает на подпись «РЕЖИМ» — так уже было при пятой пилюле.
-            gridGO.AddComponent<LayoutElement>().preferredHeight = 28f * 4f + 6f * 3f;
-
-            AddPill(gridGO.transform, BrushTool.Elevation, "Высота");
-            AddPill(gridGO.transform, BrushTool.Temperature, "Температура");
-            AddPill(gridGO.transform, BrushTool.Moisture, "Влажность");
-            AddPill(gridGO.transform, BrushTool.Biome, "Биом");
-            AddPill(gridGO.transform, BrushTool.Water, "Вода");
-            AddPill(gridGO.transform, BrushTool.River, "Реки");
-            AddPill(gridGO.transform, BrushTool.Mountain, "Горы");
-        }
-
-        void AddPill(Transform parent, BrushTool target, string label)
-        {
-            var go = new GameObject($"Pill_{target}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => OnTargetChanged(target));
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = "● " + label;
-            text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleLeft;
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(10f, 0f);
-            tr.offsetMax = new Vector2(-4f, 0f);
-
-            targetPillBg[target] = img;
-            targetPillTxt[target] = text;
-        }
 
         void BuildModeSegment(Transform t)
         {

@@ -6,8 +6,16 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// 46px toolbar strip below the (40px) menu bar: tab segment (Карта/Редактор/Точки) on the
-    /// left, zoom controls on the right. Owns which of the four docked panels is active.
+    /// Хром карты: полоса 46px под меню-баром (кнопка «Слои» слева, масштаб справа) И вертикальный
+    /// столбик инструментов у левого края под ней (MapToolStrip, живёт в ЭТОМ канвасе — см. его doc).
+    ///
+    /// Владеет тем, ЧЕМ ДМ действует: выбор инструмента в столбике решает, какая панель настроек
+    /// показана и какой контроллер жив. До 22 августа 2026 здесь были три вкладки Карта/Редактор/
+    /// Точки, и «что редактируем» выбиралось ещё дважды внутри панели кисти; ДМ попросил свести
+    /// три переключателя в один список инструментов.
+    ///
+    /// Панель слоёв под это правило НЕ подпадает: слои — не инструмент, а вид. Она выпадает по
+    /// кнопке «Слои» и гасится повторным нажатием, независимо от того, какой инструмент выбран.
     /// </summary>
     public class MapToolbarUI : MonoBehaviour
     {
@@ -15,37 +23,45 @@ namespace WorldGen.Rendering
 
         [Header("Источники")]
         public MapCameraController cameraController;
-        [Tooltip("Панели, докающиеся под тулбар - в порядке Карта/Редактор/Точки.")]
+        [Tooltip("Выпадашка видимости слоёв — показывается кнопкой «Слои», а не инструментом.")]
         public GameObject mapLayersPanel;
+        [Tooltip("Настройки кисти и «Точного выделения».")]
         public GameObject editorBrushPanel;
+        [Tooltip("Постановка точки интереса и её список.")]
         public GameObject poiToolPanel;
 
         Font builtinFont;
-        Button[] tabButtons = new Button[3];
         Text zoomPercentLabel;
-        int activeTab;
+        Image layersButtonBg;
+        Text layersButtonTxt;
+        MapToolStrip toolStrip;
+        MapTool activeTool = MapTool.Selection;
         GameObject barCanvasGO;   // the toolbar strip's own canvas (hidden/shown by SetChromeVisible)
 
         void Awake()
         {
             builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildUI();
-            SetActiveTab(0);
+            // «Выбор» — стартовый инструмент, и это не произвол: он единственный ничего не меняет
+            // на карте. Начать с кисти значило бы, что первый же случайный щелчок по свежесозданному
+            // миру что-то в нём красит.
+            SelectTool(MapTool.Selection);
+            SetLayersPanelOpen(false);
         }
 
-        /// <summary>The three docked panels, in tab order (Карта/Редактор/Точки) — the SAME array
-        /// SetChromeVisible and SetActiveTab both walk, so the tab-index-to-panel mapping has exactly one
-        /// definition. Exposed publicly for MapSurfaceHost: these are sibling GameObjects of this one,
+        /// <summary>Все три панели карты. Ходят по этому списку и SetChromeVisible, и SelectTool,
+        /// поэтому «какие вообще есть панели» определено ровно в одном месте.
+        /// Exposed publicly for MapSurfaceHost: these are sibling GameObjects of this one,
         /// referenced by nothing else in the scene, so a component that needs to reach the map's full chrome
         /// (to confine it to a workspace pane — see MapSurfaceHost.EnsureFrames) can only get at them through
         /// the toolbar that owns them. Deliberately NOT folded into MapSurfaceHost's `chrome` array, which
         /// drives SetActive: activating all at once and letting SetChromeVisible switch the rest back off
-        /// is precisely the OnEnable-before-OnDisable interleaving SetActiveTab's own comment below
-        /// (see SetActiveTab below) exists to prevent, since a docked panel can hold mutable
+        /// is precisely the OnEnable-before-OnDisable interleaving SelectTool's own comment below
+        /// exists to prevent, since a docked panel can hold mutable
         /// BrushToolController state across those callbacks.
         ///
         /// IReadOnlyList over the cached array, not a fresh GameObject[] per get: returning the array itself
-        /// would let a caller write through it and silently re-map the tab indices, while re-allocating on
+        /// would let a caller write through it, while re-allocating on
         /// every get made the property look free when it was not. Built lazily in the getter rather than in
         /// Awake because a Play-mode domain reload wipes this plain field while the serialized panel
         /// references above survive — the lazy form recovers with no Awake re-entry, which matters because
@@ -61,16 +77,18 @@ namespace WorldGen.Rendering
 
         GameObject[] dockedPanels;
 
-        /// <summary>Show/hide the whole map-editor chrome this toolbar owns — its strip AND the docked
-        /// tab panels (which are sibling GameObjects, so MapScreenController can't hide them directly).
+        /// <summary>Show/hide the whole map-editor chrome this toolbar owns — полосу со столбиком И
+        /// панели (они соседние объекты, MapScreenController до них сам не дотянется).
         /// Called by MapScreenController so the toolbar + panels don't leak onto the generation/POI-editor
-        /// screens. On show, the previously-active tab's panel is restored.</summary>
+        /// screens. При показе возвращается панель ТЕКУЩЕГО инструмента; выпадашка слоёв — нет:
+        /// она закрывается, как всякая выпадашка, а не переживает уход с экрана.</summary>
         public void SetChromeVisible(bool visible)
         {
             if (barCanvasGO != null) barCanvasGO.SetActive(visible);
             if (visible)
             {
-                SetActiveTab(activeTab); // re-show the active panel, hide the rest
+                SelectTool(activeTool);   // вернуть панель активного инструмента, остальные погасить
+                SetLayersPanelOpen(false);
             }
             else
             {
@@ -114,53 +132,41 @@ namespace WorldGen.Rendering
             barRect.anchoredPosition = Vector2.zero;
             barRect.sizeDelta = new Vector2(0f, BarHeightPixels);
 
-            BuildTabSegment(barGO.transform);
+            BuildLayersButton(barGO.transform);
             BuildZoomControls(barGO.transform);
+
+            // Столбик — сосед полосы внутри ТОГО ЖЕ канваса, а не отдельный объект сцены: так его
+            // задаром обрезает рамка вкладки (подробнее — в doc самого MapToolStrip).
+            toolStrip = new MapToolStrip(canvasTransform, builtinFont, SelectTool);
         }
 
-        void BuildTabSegment(Transform parent)
+        void BuildLayersButton(Transform parent)
         {
-            var containerGO = new GameObject("TabSegment");
-            containerGO.transform.SetParent(parent, false);
-            var containerImg = containerGO.AddComponent<Image>();
-            ThemeService.Tag(containerImg, ThemeRole.Bg);
-            var containerRect = containerGO.GetComponent<RectTransform>();
-            containerRect.anchorMin = new Vector2(0f, 0.5f);
-            containerRect.anchorMax = new Vector2(0f, 0.5f);
-            containerRect.pivot = new Vector2(0f, 0.5f);
-            containerRect.anchoredPosition = new Vector2(12f, 0f);
-            containerRect.sizeDelta = new Vector2(240f, 34f); // 3 вкладки по 80px
+            var go = new GameObject("LayersButton");
+            go.transform.SetParent(parent, false);
+            layersButtonBg = go.AddComponent<Image>();
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = layersButtonBg;
+            btn.onClick.AddListener(() => SetLayersPanelOpen(!LayersPanelOpen));
 
-            var layout = containerGO.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(3, 3, 3, 3);
-            layout.spacing = 2f;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = true;
+            var rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = new Vector2(12f, 0f);
+            rect.sizeDelta = new Vector2(88f, 30f);
 
-            string[] labels = { "Карта", "Редактор", "Точки" };
-            for (int i = 0; i < labels.Length; i++)
-            {
-                int captured = i;
-                var btnGO = new GameObject($"Tab_{labels[i]}");
-                btnGO.transform.SetParent(containerGO.transform, false);
-                var img = btnGO.AddComponent<Image>();
-                var btn = btnGO.AddComponent<Button>();
-                btn.targetGraphic = img;
-                btn.onClick.AddListener(() => SetActiveTab(captured));
-                tabButtons[i] = btn;
-
-                var textGO = new GameObject("Text");
-                textGO.transform.SetParent(btnGO.transform, false);
-                var text = textGO.AddComponent<Text>();
-                text.text = labels[i];
-                text.font = builtinFont;
-                text.fontSize = 13;
-                text.alignment = TextAnchor.MiddleCenter;
-                var textRect = textGO.GetComponent<RectTransform>();
-                textRect.anchorMin = Vector2.zero;
-                textRect.anchorMax = Vector2.one;
-                textRect.sizeDelta = Vector2.zero;
-            }
+            var textGO = new GameObject("Text");
+            textGO.transform.SetParent(go.transform, false);
+            layersButtonTxt = textGO.AddComponent<Text>();
+            layersButtonTxt.text = "Слои";
+            layersButtonTxt.font = builtinFont;
+            layersButtonTxt.fontSize = 12;
+            layersButtonTxt.alignment = TextAnchor.MiddleCenter;
+            var tr = textGO.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.sizeDelta = Vector2.zero;
         }
 
         void BuildZoomControls(Transform parent)
@@ -273,30 +279,71 @@ namespace WorldGen.Rendering
             textRect.sizeDelta = Vector2.zero;
         }
 
-        public void SetActiveTab(int index)
+        // ── Инструменты ──────────────────────────────────────────────────────────
+
+        /// <summary>Кисти столбика ↔ цели BrushToolController. Инструменты «Выбор» и «Точка»
+        /// кистью не являются и сюда не попадают — их обрабатывает SelectTool отдельно.</summary>
+        static bool TryBrushOf(MapTool tool, out BrushTool brush)
         {
-            activeTab = index;
-
-            // Deactivate ALL panels first, then activate only the target, so the target panel's
-            // OnEnable always runs last. A docked panel can hold mutable state on
-            // BrushToolController via OnEnable/OnDisable; fixed source-order
-            // activation could run the new tab's OnEnable before the old tab's OnDisable, letting
-            // the old tab's teardown clobber the state the new tab just set. Deactivate-all-then-
-            // activate-target makes "the newly-activated panel wins" true regardless of tab order.
-            var panels = DockedPanels;
-            foreach (var panel in panels)
-                if (panel != null) panel.SetActive(false);
-            GameObject target = index >= 0 && index < panels.Count ? panels[index] : null;
-            if (target != null) target.SetActive(true);
-
-            for (int i = 0; i < tabButtons.Length; i++)
+            switch (tool)
             {
-                if (tabButtons[i] == null) continue;
-                bool active = i == index;
-                ThemeService.Tag(tabButtons[i].targetGraphic as Image, active ? ThemeRole.Accent : ThemeRole.Bg);
-                var label = tabButtons[i].GetComponentInChildren<Text>();
-                ThemeService.Tag(label, active ? ThemeRole.AccentInk : ThemeRole.Mut);
+                case MapTool.Elevation:   brush = BrushTool.Elevation;   return true;
+                case MapTool.Temperature: brush = BrushTool.Temperature; return true;
+                case MapTool.Moisture:    brush = BrushTool.Moisture;    return true;
+                case MapTool.Biome:       brush = BrushTool.Biome;       return true;
+                case MapTool.Water:       brush = BrushTool.Water;       return true;
+                case MapTool.River:       brush = BrushTool.River;       return true;
+                case MapTool.Mountain:    brush = BrushTool.Mountain;    return true;
+                default:                  brush = BrushTool.Elevation;   return false;
             }
+        }
+
+        public void SelectTool(MapTool tool)
+        {
+            activeTool = tool;
+
+            // Уходящую гасим ПЕРВОЙ, приходящую включаем ВТОРОЙ — порядок несущий. Панель держит
+            // на общем BrushToolController изменяемое состояние через OnEnable/OnDisable; включи мы
+            // сперва новую, её OnEnable мог бы отработать раньше OnDisable старой, и уборка
+            // уходящей затёрла бы то, что пришедшая только что выставила.
+            //
+            // Панель слоёв в этот перебор НЕ входит: она не инструмент, её видимостью правит
+            // кнопка «Слои», и участие здесь означало бы, что любой выбор инструмента её гасит.
+            bool wantPoi = tool == MapTool.Poi;
+            GameObject leaving = wantPoi ? editorBrushPanel : poiToolPanel;
+            GameObject arriving = wantPoi ? poiToolPanel : editorBrushPanel;
+
+            // Уже открытую панель НЕ дёргаем. Семь кистей и «Выбор» живут в ОДНОЙ панели, так что
+            // безусловная пара SetActive(false)+SetActive(true) гоняла бы OnDisable/OnEnable на
+            // каждый щелчок по столбику: панель на кадр гасла бы, кисть успевала выключиться и
+            // включиться обратно, а видел бы ДМ мигание на ровном месте.
+            if (leaving != null && leaving.activeSelf) leaving.SetActive(false);
+            if (arriving != null && !arriving.activeSelf) arriving.SetActive(true);
+
+            if (!wantPoi && editorBrushPanel != null)
+            {
+                var panel = editorBrushPanel.GetComponent<EditorBrushPanel>();
+                if (panel != null)
+                {
+                    if (TryBrushOf(tool, out var brush)) panel.ShowBrush(brush);
+                    else panel.ShowSelection();
+                }
+            }
+
+            toolStrip?.Highlight(tool);
+        }
+
+        // ── Слои ─────────────────────────────────────────────────────────────────
+
+        public bool LayersPanelOpen => mapLayersPanel != null && mapLayersPanel.activeSelf;
+
+        public void SetLayersPanelOpen(bool open)
+        {
+            if (mapLayersPanel != null) mapLayersPanel.SetActive(open);
+            if (layersButtonBg != null)
+                ThemeService.Tag(layersButtonBg, open ? ThemeRole.Accent : ThemeRole.Elev);
+            if (layersButtonTxt != null)
+                ThemeService.Tag(layersButtonTxt, open ? ThemeRole.AccentInk : ThemeRole.Txt);
         }
     }
 }

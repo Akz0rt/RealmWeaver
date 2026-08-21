@@ -872,8 +872,8 @@ namespace WorldGen.Workspace.Rendering
 
             // The frame roots are a STRICT SUPERSET of `chrome`, and deliberately a separate list rather than
             // an enlarged `chrome`: `chrome` drives SetActive (see SetChromeActive), and the four docked
-            // panels must NOT be driven that way — MapToolbarUI.SetActiveTab owns their activation and its own
-            // comment (MapToolbarUI.cs:281) documents why the deactivate-all-then-activate-target ORDER is
+            // panels must NOT be driven that way — MapToolbarUI.SelectTool owns their activation and its own
+            // comment documents why the deactivate-all-then-activate-target ORDER is
             // load-bearing (a docked panel can hold mutable BrushToolController state through
             // OnEnable/OnDisable). Framing is a purely geometric concern with no such coupling, so the two
             // lists have different memberships on purpose. The docked panels are reachable ONLY through the
@@ -921,9 +921,9 @@ namespace WorldGen.Workspace.Rendering
         /// PoiToolPanel, PoiEditPanel), and Unity's Awake order between sibling scene objects is undefined — so
         /// WorkspaceBuilder.Awake -> Create -> Rewire can easily run BEFORE any of them. Worse, and this is
         /// the case that makes a one-shot resolution unfixable rather than merely racy: MapToolbarUI.Awake
-        /// ends in SetActiveTab(0), which SetActive(false)s the three non-selected docked panels. A
-        /// GameObject deactivated before its own Awake has run never runs it — so those three have NO canvas
-        /// at all until the user first clicks their tab, which may be minutes later or never.
+        /// ends in SelectTool(Selection), which SetActive(false)s every panel the chosen tool does not use. A
+        /// GameObject deactivated before its own Awake has run never runs it — so those have NO canvas
+        /// at all until the DM first picks that tool, which may be minutes later or never.
         ///
         /// Hence: skip an inactive root entirely (it costs one bool check, allocates nothing, and an invisible
         /// panel needs no frame), and re-scan an ACTIVE one until it actually yields a canvas. SetActive(true)

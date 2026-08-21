@@ -7,7 +7,10 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// "Карта" tab content - layer visibility toggles. Laid out to match
+    /// Выпадающая панелька видимости слоёв. Показывается кнопкой «Слои» в верхней полосе
+    /// (MapToolbarUI) и прячется повторным нажатием — слоями пользуются редко и налету, поэтому
+    /// постоянного места под картой они больше не занимают (решение ДМ 22 августа 2026).
+    /// Раньше была содержимым вкладки «Карта». Laid out to match
     /// design_handoff_realmweaver_ui screens/*/01-main.png ("Слои" card): a "СЛОИ" header with a
     /// "Сбросить" link, tight checkbox+label rows, checked rows tinted with accent-soft.
     /// </summary>
@@ -43,7 +46,10 @@ namespace WorldGen.Rendering
             canvasGO.transform.SetParent(transform, false);
             var canvas = canvasGO.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 60;
+            // 61, а не 60 как у панелей настроек: выпадашка обязана лечь ПОВЕРХ настроек
+            // выбранного инструмента, а при равном порядке кто выше решала бы очерёдность в
+            // иерархии — то есть случай.
+            canvas.sortingOrder = 61;
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
@@ -69,7 +75,12 @@ namespace WorldGen.Rendering
             // So a menu-bar term here double-counted 40 pixels that were already excluded and pushed the
             // panel 40px down inside every pane. The toolbar clearance stays real: MapToolbarUI's bar is
             // flush with the ContentArea's top (MapToolbarUI.cs:115).
-            panelRect.anchoredPosition = new Vector2(20f, -20f - MapToolbarUI.BarHeightPixels);
+            // Под самой полосой (без прежнего отступа 20 сверху: выпадашка должна касаться полосы,
+            // а не висеть отдельным островом) и ПРАВЕЕ столбика инструментов. Правее — намеренно:
+            // выпадашка накрывает панель настроек, и это нормально, а вот накрой она столбик — и
+            // пришлось бы закрывать её, только чтобы сменить инструмент.
+            panelRect.anchoredPosition = new Vector2(
+                MapToolStrip.WidthPixels + 12f, -MapToolbarUI.BarHeightPixels);
             panelRect.sizeDelta = new Vector2(216f, 0f);
 
             var layout = panelGO.AddComponent<VerticalLayoutGroup>();

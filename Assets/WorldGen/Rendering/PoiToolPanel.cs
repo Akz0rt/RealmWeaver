@@ -160,11 +160,12 @@ namespace WorldGen.Rendering
             panelRect.anchorMin = new Vector2(0f, 0f);
             panelRect.anchorMax = new Vector2(0f, 1f);
             panelRect.pivot = new Vector2(0f, 1f);
-            panelRect.offsetMin = new Vector2(20f, 20f);
+            panelRect.offsetMin = new Vector2(MapToolStrip.WidthPixels + 20f, 20f);
             // The 40px menu-bar term is gone from this top inset — the rect PaneChromeFrame confines this
             // canvas to is the pane's ContentArea, already below the menu bar AND below the tab strip. Full
             // reasoning: MapLayersPanel.cs:74.
-            panelRect.offsetMax = new Vector2(20f + 262f, -(MapToolbarUI.BarHeightPixels + 20f));
+            panelRect.offsetMax = new Vector2(
+                MapToolStrip.WidthPixels + 20f + 262f, -(MapToolbarUI.BarHeightPixels + 20f));
 
             var layout = panelGO.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(12, 12, 12, 12);
