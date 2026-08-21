@@ -85,9 +85,9 @@ namespace WorldGen.Workspace.Rendering
                  "because discovery finds the one camera. Assign only if a scene ever has two.")]
         public Camera mapCamera;
 
-        [Tooltip("Override for MapSurfaceHost's chrome discovery (FindFirstObjectByType<PoiEditPanel>/" +
-                 "MapLegendUI). Left empty, for the same reason as the camera slot above.\n\n" +
-                 "DO NOT LIST PoiInfoPopup OR THE REGION-LABEL OVERLAYS HERE. Everything in this array is " +
+        [Tooltip("Override for MapSurfaceHost's chrome discovery (FindFirstObjectByType<PoiEditPanel>). " +
+                 "Left empty, for the same reason as the camera slot above.\n\n" +
+                 "DO NOT LIST PoiInfoPopup OR THE REGION-LABEL OVERLAY HERE. Everything in this array is " +
                  "both shown/hidden with the map AND confined to the map's pane by PaneChromeFrame. Those " +
                  "three place themselves with cam.WorldToScreenPoint, which already accounts for the " +
                  "camera's viewport rect, so insetting them a second time moves them off their own map " +
@@ -245,10 +245,9 @@ namespace WorldGen.Workspace.Rendering
             // correctly, and then drew UNDERNEATH every pre-existing canvas in the project, so the window
             // read as "the old app, unchanged".
             //
-            // Above (must be, or the shell stays buried): MapLegendUI (0, and an order-0 tie is broken by
-            // hierarchy, which is not something to rely on), MapToolbarUI (40), GenerationScreenUI /
-            // GenerationProgressUI / PoiInfoPopup (50), and the four docked tool panels — MapLayersPanel /
-            // EditorBrushPanel / PoiToolPanel / RegionsPanel (60). The 60 band is the binding constraint:
+            // Above (must be, or the shell stays buried): MapToolbarUI (40), GenerationScreenUI /
+            // GenerationProgressUI / PoiInfoPopup (50), and the docked tool panels — MapLayersPanel /
+            // EditorBrushPanel / PoiToolPanel (60). The 60 band is the binding constraint:
             // those panels are 216px wide at the top-left, i.e. entirely inside the navigator's 236px column.
             //
             // Below, deliberately: ProjectMenuBar (100) and the three ex-screen canvases — PoiEditorScreen

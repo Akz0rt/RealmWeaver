@@ -17,26 +17,17 @@ namespace WorldGen.Rendering
     /// workspace shell hosts this canvas, and the canvas itself when it does not. Height auto-fits
     /// content but is clamped to the host's remaining height below the toolbar, scrolling if needed.
     /// Shows itself when a POI is selected via PoiManager.OnSelectionChanged, hides on deselect.
-    /// legendUI/gapBelowLegend below are INERT: this panel docked under MapLegendUI until the legend
-    /// moved to the bottom-left in Screen A, and both survive only because they are serialized into
-    /// SampleScene, which no task before 11 may edit. Nothing reads either one.
     /// </summary>
     public class PoiEditPanel : MonoBehaviour
     {
         [Header("Источники")]
         public PoiManager poiManager;
-        [Tooltip("НЕ ИСПОЛЬЗУЕТСЯ. Панель докалась под легенду, пока в Screen A легенда не уехала в низ-лево; " +
-                 "теперь она встаёт в правый верхний угол своего хозяина (см. RepositionPanel). Поле осталось " +
-                 "только потому, что записано в SampleScene, а править сцену нельзя до задачи 11.")]
-        public MapLegendUI legendUI;
         [Tooltip("Notes root — resolves/creates the POI's linked page group when \"Открыть →\" is clicked.")]
         public NotesRootBuilder notesRoot;
 
         [Header("Внешний вид")]
         [Tooltip("Горизонтальный отступ от правого края ХОЗЯИНА — рамки вкладки, а без неё самого канваса (= экрана).")]
         public float rightMargin = 20f;
-        [Tooltip("НЕ ИСПОЛЬЗУЕТСЯ — см. legendUI выше.")]
-        public float gapBelowLegend = 20f;
         [Tooltip("Отступ от нижнего края ХОЗЯИНА, ниже которого панель не опускается.")]
         public float bottomScreenMargin = 20f;
         public float panelWidth = 240f;

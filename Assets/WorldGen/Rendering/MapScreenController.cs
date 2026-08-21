@@ -37,21 +37,16 @@ namespace WorldGen.Rendering
         public WorldMapRenderer mapRenderer;
         public GenerationScreenUI generationScreen;
         public GenerationProgressUI progressScreen;
-        // ── Map chrome. NO LONGER SWITCHED HERE (Task 10c): MapSurfaceHost owns all three now — it discovers
-        // PoiEditPanel/MapLegendUI/MapToolbarUI by type (MapSurfaceHost.Rewire) and drives their active state
+        // ── Map chrome. NO LONGER SWITCHED HERE (Task 10c): MapSurfaceHost owns it — it discovers
+        // PoiEditPanel/MapToolbarUI by type (MapSurfaceHost.Rewire) and drives their active state
         // from whether the WorldMap surface currently owns a pane, which is the seam SurfaceRegistry's class
-        // doc had been documenting as KNOWN since Task 9. Verified against the scene rather than assumed:
-        // mapEditorPanelGO is the "MapEditorUI" object carrying PoiEditPanel and mapLegendUiGO is "MapLegend"
-        // carrying MapLegendUI, i.e. exactly the two objects that discovery finds.
+        // doc had been documenting as KNOWN since Task 9. mapEditorPanelGO is the "MapEditorUI" object
+        // carrying PoiEditPanel — the object discovery finds.
         //
-        // The three fields are KEPT rather than deleted, deliberately. Deleting them would orphan three
-        // Inspector assignments in SampleScene.unity, and they are the natural things to hand
-        // WorkspaceBuilder.mapChrome/mapCamera as explicit overrides if type discovery ever picks the wrong
-        // instance. Task 11's scene edit did NOT do that — discovery finds the same two objects these fields
-        // name, so pinning them would only add a second place to keep correct — but the assignments are
-        // there and ready if a scene ever has two of anything.
+        // The field is KEPT rather than deleted, deliberately: it is the natural thing to hand
+        // WorkspaceBuilder.mapChrome as an explicit override if type discovery ever picks the wrong
+        // instance. (Здесь же было поле легенды — легенда убрана 21 августа 2026.)
         public GameObject mapEditorPanelGO;
-        public GameObject mapLegendUiGO;
         [Tooltip("Тулбар вкладок. Со времён Task 10c его видимостью управляет MapSurfaceHost (вкладка «Карта мира»), а не этот класс.")]
         public MapToolbarUI mapToolbar;
 

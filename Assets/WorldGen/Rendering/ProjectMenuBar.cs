@@ -130,8 +130,8 @@ namespace WorldGen.Rendering
         /// destroys instead. The strand is unreachable for the rest of the session.
         ///
         /// WHY THAT IS WORSE THAN THE THREE OVERLAYS TASK 11 ALREADY FIXED: this canvas sorts at 100, so
-        /// everything below it dies to the mouse — the whole workspace shell (70), the four docked tool
-        /// panels (60), GenerationScreenUI and PoiInfoPopup (50), MapToolbarUI (40), MapLegendUI (0) and the
+        /// everything below it dies to the mouse — the whole workspace shell (70), the docked tool
+        /// panels (60), GenerationScreenUI and PoiInfoPopup (50), MapToolbarUI (40) and the
         /// map camera. And nothing is drawn or dimmed, so unlike ConfirmDialog's opaque backdrop there is no
         /// visible cause at all: the application simply stops responding. Reached by opening «Файл» and
         /// alt-tabbing to the Editor, which recompiles on regaining focus by default.

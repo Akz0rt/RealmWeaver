@@ -11,8 +11,7 @@ namespace WorldGen.Rendering
     ///   • «Создание» — always-visible generation controls (count spinner, generate, add-one
     ///     arm-placement, clear-all); no overflow menu.
     ///   • «Список» — search + filter chips + a scrollable row list (icon + name + "тип · край").
-    /// Two-way selection sync with the map via PoiManager events; hides the map legend while open,
-    /// since the POI edit panel occupies the right side. Placement/marker logic lives in
+    /// Two-way selection sync with the map via PoiManager events. Placement/marker logic lives in
     /// PoiManager/PoiInteractionController.
     /// </summary>
     public class PoiToolPanel : MonoBehaviour
@@ -33,7 +32,6 @@ namespace WorldGen.Rendering
         GameObject armedHintGO;
         Image addBtnBg;
         Text addBtnLabel;
-        MapLegendUI legend;
 
         readonly List<Chip> chips = new List<Chip>();
         readonly Dictionary<string, RowVisual> rowVisuals = new Dictionary<string, RowVisual>();
@@ -55,10 +53,6 @@ namespace WorldGen.Rendering
                 poiManager.OnSelectionChanged += HandleSelectionChanged;
                 poiManager.OnPlacementArmedChanged += HandleArmedChanged;
             }
-            // Прячем легенду, пока открыта вкладка точек (справа — панель редактирования).
-            if (legend == null) legend = FindObjectOfType<MapLegendUI>();
-            if (legend != null) legend.gameObject.SetActive(false);
-
             RebuildList();
             HandleArmedChanged(poiManager != null && poiManager.PlacementArmed);
         }
@@ -72,7 +66,6 @@ namespace WorldGen.Rendering
                 poiManager.OnPlacementArmedChanged -= HandleArmedChanged;
                 poiManager.DisarmPlacement(); // не оставляем взвод активным при уходе с вкладки
             }
-            if (legend != null) legend.gameObject.SetActive(true);
         }
 
         // ── Event handlers ───────────────────────────────────────────────────────

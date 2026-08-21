@@ -78,12 +78,9 @@ namespace WorldGen.Workspace.Rendering
             // the moment the layout changes shape. Panels sized for a full window WILL look cramped in a
             // half-width pane; that is Р5's redesign to solve, and a clean cut is the honest interim.
             //
-            // ONE PANEL NO LONGER RELIES ON THAT INTERIM. MapLegendUI's content-driven height grew tall enough
-            // to be cut in a short or split pane, which the DM reported as unreadable, so it now measures its
-            // own PARENT rect — this frame — and caps how many rows it builds (see its class doc and its
-            // MaxRowsForHeight). That is the PANEL adapting to the mask, not the mask making an exception: the
-            // clip below still applies to it unchanged, and is still what would catch a miscalculated cap. The
-            // other framed panels are untouched, and the sentence above still describes them.
+            // Одна панель когда-то из этого правила выбивалась — легенда карты мерила эту самую рамку и
+            // урезала число строк, чтобы не быть обрезанной в узкой вкладке. Легенда убрана 21 августа 2026,
+            // и правило снова без исключений: рамка режет, панели под неё не подстраиваются.
             frame.gameObject.AddComponent<RectMask2D>();
 
             // Downward iteration keeps indices below `i` stable as children leave. worldPositionStays:false

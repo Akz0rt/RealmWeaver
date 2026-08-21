@@ -700,7 +700,7 @@ namespace WorldGen.Workspace.Rendering
     }
 
     /// <summary>Hosts the WorldMap surface: the scene's one map camera plus its existing floating chrome
-    /// (POI edit panel, legend, toolbar strip + its own docked tool panels) — all come along AS THEY ARE,
+    /// (POI edit panel, toolbar strip + its own docked tool panels) — all come along AS THEY ARE,
     /// per the brief; redesigning them is Р5's job entirely, not this task's.
     ///
     /// A MonoBehaviour (unlike PageSurfaceHost) because the camera's viewport rect must track the pane's
@@ -728,7 +728,7 @@ namespace WorldGen.Workspace.Rendering
     /// to find. The overrides remain for a scene that ever has two.
     ///
     /// THE KNOWN SEAM IS CLOSED (Task 10c). Through Task 10b this doc recorded that MapScreenController /
-    /// ScreenSwitcher independently drove mapEditorPanelGO/mapLegendUiGO's active state via an
+    /// ScreenSwitcher independently drove mapEditorPanelGO's active state via an
     /// `AppScreen.MapEditor` that no longer exists, so the two mechanisms could disagree — concretely, closing
     /// the POI editor re-asserted the map screen and re-activated this chrome behind a Hide() this host had
     /// already issued. Task 10c narrowed AppScreen to Generation/Progress/Workspace and removed those
@@ -850,19 +850,11 @@ namespace WorldGen.Workspace.Rendering
 
             // FindObjectsInactive.Include on EVERY lookup here, and that flag is the whole of a defect the DM
             // reported twice: the default overload skips an object that happens to be inactive AT THIS
-            // MOMENT, and MapLegend reliably is one. PoiToolPanel.OnEnable SetActive(false)s the legend
-            // (PoiToolPanel.cs:59-60, so the POI tool's own panel can have the bottom-left corner), and only
-            // MapToolbarUI's Awake-time SetActiveTab(0) — which deactivates PoiToolPanel and so runs its
-            // OnDisable — turns it back on. Both are Awake-order-dependent and both can land before
-            // WorkspaceBuilder.Awake, so discovery silently returned null, the legend entered neither list,
-            // and it spent the entire session anchored to the WINDOW while every other map panel followed
-            // its pane: half-hidden behind the 236px navigator column, exactly as the DM screenshotted.
-            //
-            // An inactive object is a NORMAL input here, not a miss to be worked around: EnsureFrames is
-            // already written to tolerate a root that is inactive, or active-but-canvas-less, for as long as
-            // it likes (see its own doc — three of the toolbar's docked panels may never wake at all), so
-            // including one costs nothing and depending on Awake order costs a whole feature.
-            var legend = FindFirstObjectByType<MapLegendUI>(FindObjectsInactive.Include);
+            // MOMENT, and a map panel routinely is one. An inactive object is a NORMAL input here, not a miss
+            // to be worked around: EnsureFrames is already written to tolerate a root that is inactive, or
+            // active-but-canvas-less, for as long as it likes (see its own doc — the toolbar's docked panels
+            // may never wake at all), so including one costs nothing and depending on Awake order costs a
+            // whole feature. (Легенда, на которой этот дефект и ловился, убрана 21 августа 2026.)
 
             if (chromeOverride != null && chromeOverride.Length > 0)
             {
@@ -882,15 +874,15 @@ namespace WorldGen.Workspace.Rendering
             // an enlarged `chrome`: `chrome` drives SetActive (see SetChromeActive), and the four docked
             // panels must NOT be driven that way — MapToolbarUI.SetActiveTab owns their activation and its own
             // comment (MapToolbarUI.cs:281) documents why the deactivate-all-then-activate-target ORDER is
-            // load-bearing (EditorBrushPanel/RegionsPanel share mutable BrushToolController state through
+            // load-bearing (a docked panel can hold mutable BrushToolController state through
             // OnEnable/OnDisable). Framing is a purely geometric concern with no such coupling, so the two
-            // lists have different memberships on purpose. The four panels are reachable ONLY through the
+            // lists have different memberships on purpose. The docked panels are reachable ONLY through the
             // toolbar (they are its siblings, referenced by nothing else), which is why MapToolbarUI exposes
-            // DockedPanels instead of this class re-discovering four more types by FindFirstObjectByType.
+            // DockedPanels instead of this class re-discovering more types by FindFirstObjectByType.
             //
-            // PoiInfoPopup is deliberately absent, as are the two region-label overlays: all three place
-            // themselves with cam.WorldToScreenPoint (PoiInfoPopup.cs:142, RegionLabelOverlay.cs:266,
-            // PoliticalRegionLabelOverlay.cs:118), which ALREADY accounts for the camera's viewport rect that
+            // PoiInfoPopup is deliberately absent, as is the region-label overlay: both place
+            // themselves with cam.WorldToScreenPoint (PoiInfoPopup.cs:142, RegionLabelOverlay.cs:266),
+            // which ALREADY accounts for the camera's viewport rect that
             // ApplyViewport sets — insetting them a second time would move them off their own map features.
             //
             // Fresh instances, not .Clear(): after a domain reload all three fields are null (see their own
@@ -912,19 +904,6 @@ namespace WorldGen.Workspace.Rendering
                 foreach (var go in chrome)
                     if (go != null) pendingFrameRoots.Add(go);
 
-            // THE LEGEND IS FRAMED BUT NOT CHROMED, i.e. it joins the frame list and deliberately NOT
-            // `chrome`, even though the pre-defect code tried to put it in both. `chrome` drives SetActive
-            // (SetChromeActive), and the legend's active state ALREADY has an owner — PoiToolPanel turns it
-            // off for the duration of the «Точки» tab and back on when that tab closes. A second owner would
-            // fight it: any Show() (a tab click, a pane promotion) would re-assert the legend on top of the
-            // POI tool that had just hidden it. Framing has no such coupling — it is pure geometry, which is
-            // why this list is documented above as a strict superset of `chrome` rather than the same set.
-            // Not being in `chrome` costs nothing visible: the legend's canvas is order 0, so whenever the
-            // map surface is not showing, the shell's own pane backgrounds (70) cover it completely.
-            // Contains-guarded because a human-populated mapChrome override may already name it.
-            if (legend != null && !pendingFrameRoots.Contains(legend.gameObject))
-                pendingFrameRoots.Add(legend.gameObject);
-
             if (toolbar != null)
             {
                 pendingFrameRoots.Add(toolbar.gameObject);
@@ -938,9 +917,8 @@ namespace WorldGen.Workspace.Rendering
         /// most of these canvases do not exist yet, and three of them may not exist for the rest of the
         /// session.
         ///
-        /// Every one of these panels builds its canvas in its OWN Awake (MapLayersPanel.cs:36,
-        /// EditorBrushPanel.cs:70, PoiToolPanel.cs:44, RegionsPanel.cs:47, MapLegendUI.cs:97,
-        /// PoiEditPanel.cs:63), and Unity's Awake order between sibling scene objects is undefined — so
+        /// Every one of these panels builds its canvas in its OWN Awake (MapLayersPanel, EditorBrushPanel,
+        /// PoiToolPanel, PoiEditPanel), and Unity's Awake order between sibling scene objects is undefined — so
         /// WorkspaceBuilder.Awake -> Create -> Rewire can easily run BEFORE any of them. Worse, and this is
         /// the case that makes a one-shot resolution unfixable rather than merely racy: MapToolbarUI.Awake
         /// ends in SetActiveTab(0), which SetActive(false)s the three non-selected docked panels. A
