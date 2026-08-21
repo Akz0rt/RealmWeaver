@@ -9,6 +9,9 @@ namespace WorldGen.Rendering
 {
     /// <summary>Что редактирует кисть. Elevation/Temperature/Moisture — относительное изменение;
     /// Biome — прямая замена биома выбранным из палитры; River — рисунок русла поверх карты.</summary>
+    /// <summary>ВНИМАНИЕ: значение лежит в сцене ЧИСЛОМ (activeTool — сериализуемое поле).
+    /// Убрать элемент из середины — значит сдвинуть номера всех, кто правее. При удалении Region
+    /// (был 5) уцелело только потому, что в сцене стоял 0. См. такую же оговорку у MapDisplayMode.</summary>
     public enum BrushTool { Elevation, Temperature, Moisture, Biome, Water, River, Mountain }
 
     /// <summary>Режим для Elevation/Temperature/Moisture. Для Biome не применяется.</summary>

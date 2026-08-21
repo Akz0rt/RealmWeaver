@@ -6,6 +6,11 @@ using WorldGen.Rendering.MapRaster;
 
 namespace WorldGen.Rendering
 {
+    /// <summary>ВНИМАНИЕ: значение лежит в сцене ЧИСЛОМ (WorldMapRenderer.displayMode —
+    /// сериализуемое поле). Убрать элемент из середины — значит сдвинуть номера всех, кто правее,
+    /// и сцена молча начнёт означать другой режим: C# принимает число вне диапазона без единой
+    /// жалобы. Так и вышло при удалении «Регионы» 21 августа 2026 — Combined уехал с 3 на 2, и
+    /// число в сцене пришлось править руками. Меняешь состав — проверь SampleScene.unity.</summary>
     public enum MapDisplayMode { Height, Biome, Combined }
 
     /// <summary>

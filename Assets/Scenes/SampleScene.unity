@@ -1501,7 +1501,7 @@ MonoBehaviour:
   epicenterMinRadius: 200
   epicenterMaxRadius: 450
   baseTemperature: 0.5
-  displayMode: 3
+  displayMode: 2
   showBiomeLayer: 1
   showReliefLayer: 1
   showCoastlineLayer: 0
