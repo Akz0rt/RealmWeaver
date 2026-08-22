@@ -15,7 +15,8 @@ namespace WorldGen.Rendering
     public enum MapTool
     {
         Selection,     // ничего не меняет: щелчок выбирает клетки, правки — через явные поля
-        Elevation, Temperature, Moisture, Biome, Water, River, Mountain,
+        Relief,        // земля и вода: горы, равнина, водоём, реки, бездна — варианты ОДНОЙ кисти
+        Biome,         // климат клетки по матрице тепло × влага
         Poi            // постановка точки интереса + её список
     }
 
@@ -48,17 +49,12 @@ namespace WorldGen.Rendering
 
         public GameObject Root { get; }
 
-        /// <summary>Порядок столбика: сперва семь кистей (они меняют карту), потом черта, потом два
-        /// инструмента, которые карту не красят. Порядок кистей — от самого частого к редкому.</summary>
+        /// <summary>Порядок столбика: сперва кисти (они меняют карту), потом черта, потом то,
+        /// что карту не красит.</summary>
         static readonly (MapTool tool, string label)[] Brushes =
         {
-            (MapTool.Elevation,    "Высота"),
-            (MapTool.Temperature,  "Тепло"),
-            (MapTool.Moisture,     "Влага"),
-            (MapTool.Biome,        "Биом"),
-            (MapTool.Water,        "Вода"),
-            (MapTool.River,        "Реки"),
-            (MapTool.Mountain,     "Горы"),
+            (MapTool.Relief, "Рельеф"),
+            (MapTool.Biome,  "Биом"),
         };
 
         static readonly (MapTool tool, string label)[] Others =

@@ -7,27 +7,38 @@ using WorldGen.Rendering.Theme;
 
 namespace WorldGen.Rendering
 {
-    /// <summary>Что редактирует кисть. Elevation/Temperature/Moisture — относительное изменение;
-    /// Biome — прямая замена биома выбранным из палитры; River — рисунок русла поверх карты.</summary>
-    /// <summary>ВНИМАНИЕ: значение лежит в сцене ЧИСЛОМ (activeTool — сериализуемое поле).
-    /// Убрать элемент из середины — значит сдвинуть номера всех, кто правее. При удалении Region
-    /// (был 5) уцелело только потому, что в сцене стоял 0. См. такую же оговорку у MapDisplayMode.</summary>
-    public enum BrushTool { Elevation, Temperature, Moisture, Biome, Water, River, Mountain }
-
-    /// <summary>Режим для Elevation/Temperature/Moisture. Для Biome не применяется.</summary>
-    public enum BrushMode { Raise, Lower, Smooth }
-
-    /// <summary>Форма отпечатка кисти.</summary>
-    public enum BrushShape { Circle, Square }
+    /// <summary>Чем красим. Кистей ровно две: земля с водой (Relief) и климат (Biome).
+    ///
+    /// ВНИМАНИЕ: значение лежит в сцене ЧИСЛОМ (activeTool — сериализуемое поле). Убрать элемент
+    /// из середины — значит сдвинуть номера всех, кто правее. См. такую же оговорку у
+    /// MapDisplayMode.</summary>
+    public enum BrushTool { Relief, Biome }
 
     /// <summary>
-    /// Radius-кисть: пока зажата ЛКМ, применяет изменение ко ВСЕМ клеткам в круге/квадрате
-    /// заданного радиуса вокруг точки под курсором (а не к одной клетке, как раньше).
-    /// Режимы:
-    ///   • Поднять/Опустить — прибавляет ±(brushStep · Сила) к elevation/temperature/moisture каждой клетки.
-    ///   • Сгладить — каждую клетку сдвигает на долю Силы к среднему между ней и её соседями.
-    ///   • Биом — красит клетку канонической температурой/влажностью выбранной ячейки 5×5-матрицы,
-    ///     из которых биом выводится классификацией (Сила не участвует).
+    /// Что именно рисует кисть рельефа. Решение ДМ 22 августа 2026: земля, вода и реки — НЕ разные
+    /// кисти, а варианты ОДНОЙ, и они вытесняют друг друга. Ведёшь горой по морю — море становится
+    /// сушей; ведёшь водоёмом по суше — она уходит под воду.
+    ///
+    /// Промежуточных высот пользователь не задаёт вообще: уровней ровно столько, сколько здесь.
+    /// Подножия, склоны и всё, что между, приложение считает само.
+    /// </summary>
+    public enum ReliefLevel
+    {
+        Mountain,   // суша, поднятая до горной полосы; рисунок гор строит слой гор по высоте
+        Plain,      // суша ниже горной полосы. ЭТО И ЕСТЬ ЛАСТИК: гасит горы, воду и реки
+        Water,      // озеро или море — смотря по соседям (см. WorldMapRenderer.BrushSetWater)
+        River,      // ЛИНИЯ ПОВЕРХ рельефа: уровень клетки не меняет, поэтому течёт и по горе
+        Abyss       // ещё не сделана; в панели стоит, но не нажимается
+    }
+
+    /// <summary>
+    /// Radius-кисть: пока зажата ЛКМ, применяет изменение ко ВСЕМ клеткам в круге заданного
+    /// радиуса вокруг точки под курсором. Что применяется — см. ReliefLevel и BrushTool.
+    ///
+    /// Ползунка «Сила» здесь больше нет, и это решение ДМ, а не упущение: силу и так задаёт то,
+    /// сколько держать кисть на месте (см. repeatInterval ниже), и второй регулятор того же самого
+    /// был лишним выбором на каждый мазок. Формы отпечатка тоже нет — карта из клеток Вороного,
+    /// и квадратный отпечаток от круглого на ней почти не отличался.
     /// При заходе на новую точку изменение применяется сразу (мгновенный отклик при движении);
     /// пока курсор стоит на месте — доливается каждые repeatInterval секунд (не зависит от FPS).
     /// Один проход (нажатие→отпускание ЛКМ) — одна Undo-операция, откатывающая все затронутые
@@ -46,16 +57,11 @@ namespace WorldGen.Rendering
         public PoiInteractionController poiController;
 
         [Header("Настройки инструмента")]
-        public BrushTool activeTool = BrushTool.Elevation;
-        public BrushMode mode = BrushMode.Raise;
-        public BrushShape shape = BrushShape.Circle;
+        public BrushTool activeTool = BrushTool.Relief;
+        [Tooltip("Что рисует кисть рельефа. Нейтрального состояния нет — вариант выбран всегда.")]
+        public ReliefLevel reliefLevel = ReliefLevel.Mountain;
         [Tooltip("Радиус кисти в мировых единицах карты (то же пространство, что VoronoiCell.Site).")]
         public float brushRadius = 42f;
-        [Tooltip("Базовая величина изменения за одно применение к клетке (до умножения на Силу).")]
-        public float brushStep = 0.02f;
-        [Range(0f, 1f)]
-        [Tooltip("Сила кисти 0..1 — множитель дельты для Поднять/Опустить и доля усреднения для Сгладить. Для биома не используется.")]
-        public float strength = 0.6f;
         [Tooltip("Выбранная клетка матрицы (темп-уровень, влажн-уровень) для режима 'Биом'. null — красить нечем.")]
         public (int t, int m)? selectedClimateCell = null;
         [Tooltip("Ширина русла для режима 'Реки' в мировых единицах. Это НЕ радиус захвата: река всегда идёт по клетке под курсором, какой бы широкой ни была.")]
@@ -77,7 +83,6 @@ namespace WorldGen.Rendering
         Vector2 lastPaintSite;   // точка последнего применения в Site-координатах — для мгновенного отклика при движении
         bool hasLastPaintSite;
         float repeatTimer;
-        readonly HashSet<int> steppedThisStroke = new HashSet<int>();
         readonly HashSet<int> waterStrokeCells = new HashSet<int>();        // cells a Water stamp touched (unify their lakes on release)
 
         LineRenderer cursorRing;
@@ -126,11 +131,9 @@ namespace WorldGen.Rendering
                 isPainting = true;
                 hasLastPaintSite = false;
                 mapRenderer.BeginBrushStroke();
-                steppedThisStroke.Clear();
                 waterStrokeCells.Clear();
                 // Река рисуется одним мазком-цепочкой, поэтому мазок надо открыть ДО первой точки.
-                // В режиме «Стереть» мазка нет: клик убирает реку под курсором и на этом всё.
-                if (activeTool == BrushTool.River && !IsRiverEraseMode) mapRenderer.BeginRiverStroke(riverWidth);
+                if (IsDrawingRiver) mapRenderer.BeginRiverStroke(riverWidth);
                 PaintAtCursor();
             }
             else if (Mouse.current.leftButton.isPressed && isPainting)
@@ -142,7 +145,7 @@ namespace WorldGen.Rendering
                 isPainting = false;
                 // Реку закрываем ПЕРВОЙ: EndRiverStroke кладёт действие отмены в открытый мазок, а
                 // EndBrushStroke ниже этот мазок уже отправляет в историю.
-                if (activeTool == BrushTool.River && !IsRiverEraseMode) mapRenderer.EndRiverStroke();
+                if (IsDrawingRiver) mapRenderer.EndRiverStroke();
                 if (waterStrokeCells.Count > 0)
                 {
                     // Reconcile water with the map edge: a lake the stroke joined to the sea becomes
@@ -161,8 +164,8 @@ namespace WorldGen.Rendering
                 // последняя правка могла попасть в уже идущий счёт и ждать своей очереди, а снимок
                 // суши роняет только ReliefChanged — кисти воды без него горы остались бы стоять в
                 // залитом море.
-                if (activeTool == BrushTool.Mountain || activeTool == BrushTool.Elevation
-                    || activeTool == BrushTool.Water)
+                // Река рельеф не трогает — она линия поверх него, и пересчитывать под неё нечего.
+                if (activeTool == BrushTool.Relief && reliefLevel != ReliefLevel.River)
                     mapRenderer.ReliefChanged();
             }
         }
@@ -175,6 +178,9 @@ namespace WorldGen.Rendering
 
             // В режиме биома без выбранного биома красить нечем — no-op (не ошибка).
             if (activeTool == BrushTool.Biome && selectedClimateCell == null) return;
+            // Бездна ещё не сделана: вариант в панели виден, но не нажимается, и сюда попасть
+            // может только через инспектор. Молча ничего не делаем, а не падаем.
+            if (activeTool == BrushTool.Relief && reliefLevel == ReliefLevel.Abyss) return;
 
             // Перешли на заметно новую точку — применяем сразу (мгновенный отклик), сбрасываем таймер.
             const float moveEpsilonSqr = 0.0001f;
@@ -197,132 +203,101 @@ namespace WorldGen.Rendering
             }
         }
 
-        /// <summary>Для инструмента «Реки» сегмент режима переименован в Рисовать(Raise)/Стереть(Lower)
-        /// — см. EditorBrushPanel.RelabelModeSegment.</summary>
-        bool IsRiverEraseMode => activeTool == BrushTool.River && mode == BrushMode.Lower;
-
-        /// <summary>У гор сегмент режима тоже переименован в Рисовать(Raise)/Стереть(Lower).</summary>
-        bool IsMountainEraseMode => activeTool == BrushTool.Mountain && mode == BrushMode.Lower;
+        /// <summary>Рисуем ли мы прямо сейчас русло. Реке радиус кисти не указ: ползунок задаёт
+        /// ШИРИНУ русла, а идёт оно ровно по клетке под курсором.</summary>
+        bool IsDrawingRiver => activeTool == BrushTool.Relief && reliefLevel == ReliefLevel.River;
 
         void ApplyStamp(Vector2 site)
         {
-            if (activeTool == BrushTool.River)
+            var point = new System.Numerics.Vector2(site.x, site.y);
+
+            if (IsDrawingRiver)
             {
-                var point = new System.Numerics.Vector2(site.x, site.y);
-                if (IsRiverEraseMode)
-                {
-                    mapRenderer.EraseRiverAt(point);
-                    return;
-                }
-                // Радиус кисти реке не указ: ползунок задаёт ШИРИНУ русла, а идёт оно ровно по той
-                // клетке, что под курсором — иначе широкой кистью цепляло бы соседние и русло
-                // виляло бы вбок само по себе.
-                var under = mapRenderer.NearestLookup?.FindNearest(point);
-                if (under != null) mapRenderer.AppendRiverCell(under);
+                // Радиус кисти реке не указ — иначе широкой кистью цепляло бы соседние клетки и
+                // русло виляло бы вбок само по себе.
+                var underRiver = mapRenderer.NearestLookup?.FindNearest(point);
+                if (underRiver != null) mapRenderer.AppendRiverCell(underRiver);
                 return;
             }
 
             var affected = BrushOps.CellsInRadius(
-                mapRenderer.Cells, site.x, site.y, brushRadius, shape == BrushShape.Square);
+                mapRenderer.Cells, site.x, site.y, brushRadius, square: false);
             // Минимальная кисть = одна клетка: на маленьком радиусе в круг может не попасть ни один
             // Site, и мазок был бы пустым. Тогда красим ровно ту клетку, что под курсором.
             if (affected.Count == 0)
             {
-                var under = mapRenderer.NearestLookup?.FindNearest(new System.Numerics.Vector2(site.x, site.y));
+                var under = mapRenderer.NearestLookup?.FindNearest(point);
                 if (under == null) return;
                 affected = new List<VoronoiCell> { under };
-            }
-
-            if (activeTool == BrushTool.Mountain)
-            {
-                // Кисть гор — это кисть РЕЛЬЕФА: она поднимает клетки в горную полосу, а рисунок по
-                // ним построит слой гор. Ластик — та же кисть наоборот, опускает обратно в равнину.
-                bool make = !IsMountainEraseMode;
-                bool drawingChanged = false;
-                // |= , а не ||= : «или» с коротким замыканием бросило бы красить остальные клетки,
-                // как только первая сказала «поменялось».
-                foreach (var cell in affected) drawingChanged |= mapRenderer.BrushSetMountain(cell, make);
-                mapRenderer.RebakeAffectedCells(affected);
-                // Показ прямо под кистью: ДМ видит рисунок, не отпуская кнопки. Просим ТОЛЬКО когда
-                // клетка вошла в горную полосу или вышла из неё, — идя по своему же следу, кисть
-                // рисунка не меняет, и считать там нечего. Частые просьбы слой схлопывает сам.
-                if (drawingChanged) mapRenderer.ReliefChangedLive();
-                return;
             }
 
             if (activeTool == BrushTool.Biome)
             {
                 var (t, m) = selectedClimateCell.Value;
-                foreach (var cell in affected)
-                    mapRenderer.BrushSetClimateLevels(cell, t, m);
+                foreach (var cell in affected) mapRenderer.BrushSetClimateLevels(cell, t, m);
                 mapRenderer.RebakeAffectedCells(affected);
                 return;
             }
 
-            if (activeTool == BrushTool.Water)
-            {
-                // Океан = Raise, Суша = Lower (сегмент режима переименован в EditorBrushPanel).
-                bool makeLand = mode == BrushMode.Lower;
-                foreach (var cell in affected)
-                    mapRenderer.BrushSetWater(cell, makeLand);
-                mapRenderer.RebakeAffectedCells(affected);
-                foreach (var cell in affected) waterStrokeCells.Add(cell.Id);
-                return;
-            }
-
-            if (mode == BrushMode.Smooth)
-            {
-                ApplySmooth(affected);
-                mapRenderer.RebakeAffectedCells(affected);
-                return;
-            }
-
-            int dir = mode == BrushMode.Raise ? +1 : -1;
-            if (activeTool == BrushTool.Elevation)
-            {
-                float signedDelta = dir * brushStep * strength;
-                if (signedDelta != 0f)
-                    foreach (var cell in affected) mapRenderer.BrushAdjustElevation(cell, signedDelta);
-            }
-            else // Temperature / Moisture — one level step per cell per stroke
-            {
-                foreach (var cell in affected)
-                {
-                    if (!steppedThisStroke.Add(cell.Id)) continue; // already stepped this stroke
-                    if (activeTool == BrushTool.Temperature) mapRenderer.BrushStepTemperature(cell, dir);
-                    else if (activeTool == BrushTool.Moisture) mapRenderer.BrushStepMoisture(cell, dir);
-                }
-            }
-            mapRenderer.RebakeAffectedCells(affected);
+            ApplyRelief(affected, point);
         }
 
-        void ApplySmooth(List<VoronoiCell> affected)
+        /// <summary>
+        /// Кисть рельефа. Варианты ВЫТЕСНЯЮТ друг друга (решение ДМ 22 августа 2026), поэтому
+        /// каждый сперва приводит клетку к нужной стихии и лишь затем правит высоту:
+        /// суша под водоёмом уходит под воду, вода под горой и равниной становится сушей.
+        ///
+        /// Возвращённое BrushSetMountain «поменялся ли РИСУНОК» копим намеренно: показ под кистью
+        /// стоит просить только когда клетка вошла в горную полосу или вышла из неё. Идя по своему
+        /// же следу, кисть рисунка не меняет, и считать там нечего.
+        /// </summary>
+        void ApplyRelief(List<VoronoiCell> affected, System.Numerics.Vector2 point)
         {
-            if (activeTool == BrushTool.Temperature || activeTool == BrushTool.Moisture)
-            {
-                foreach (var cell in affected)
-                {
-                    if (!steppedThisStroke.Add(cell.Id)) continue;
-                    bool temp = activeTool == BrushTool.Temperature;
-                    int cur = BiomeMatrix.Level5(temp ? cell.EffectiveTemperature : cell.EffectiveMoisture);
-                    int target = BrushOps.SmoothedLevel(cur, NeighborLevels(cell, temp), strength);
-                    if (temp) mapRenderer.SetTemperatureLevel(cell, target);
-                    else      mapRenderer.SetMoistureLevel(cell, target);
-                }
-                return;
-            }
+            bool drawingChanged = false;
 
-            // Elevation: continuous smoothing (unchanged logic).
-            var deltas = new List<(VoronoiCell cell, float delta)>(affected.Count);
             foreach (var cell in affected)
             {
-                float current = cell.EffectiveElevation;
-                float target = BrushOps.SmoothedValue(current, ElevationNeighborValues(cell), strength);
-                deltas.Add((cell, target - current));
+                bool isWater = cell.EffectiveIsOcean || cell.EffectiveIsLake;
+
+                if (reliefLevel == ReliefLevel.Water)
+                {
+                    mapRenderer.BrushSetWater(cell, makeLand: false);
+                    waterStrokeCells.Add(cell.Id);
+                    continue;
+                }
+
+                // Горы и равнина — оба по суше. Вода под ними отступает.
+                if (isWater)
+                {
+                    mapRenderer.BrushSetWater(cell, makeLand: true);
+                    waterStrokeCells.Add(cell.Id);
+                }
+
+                // |= , а не ||= : «или» с коротким замыканием бросило бы красить остальные клетки,
+                // как только первая сказала «поменялось».
+                if (reliefLevel == ReliefLevel.Mountain)
+                    drawingChanged |= mapRenderer.BrushSetMountain(cell, make: true);
+                else if (cell.EffectiveElevation >= Mountains.MountainLayer.MountainElevation)
+                    drawingChanged |= mapRenderer.BrushSetMountain(cell, make: false);
             }
-            foreach (var (cell, delta) in deltas)
-                if (delta != 0f) mapRenderer.BrushAdjustElevation(cell, delta);
+
+            // Равнина — ластик и для рек тоже. Стирается река ЦЕЛИКОМ, а не кусок под кистью:
+            // так же вёл себя прежний отдельный ластик рек, и резать русло пополам нам нечем —
+            // река хранится одной цепочкой точек.
+            if (reliefLevel == ReliefLevel.Plain)
+            {
+                // Ограничение сверху — страховка от вечного цикла, если EraseRiverAt однажды
+                // научится возвращать true, ничего не удалив. Восьми рек под одним отпечатком
+                // не бывает.
+                for (int guard = 0; guard < 8; guard++)
+                    if (!mapRenderer.EraseRiverAt(point, brushRadius * 0.5f)) break;
+            }
+
+            mapRenderer.RebakeAffectedCells(affected);
+            // Показ прямо под кистью: ДМ видит рисунок гор, не отпуская кнопки.
+            if (drawingChanged) mapRenderer.ReliefChangedLive();
         }
+
 
         IEnumerable<int> NeighborLevels(VoronoiCell cell, bool temp)
         {
@@ -378,28 +353,19 @@ namespace WorldGen.Rendering
 
             // У реки ползунок задаёт ширину русла, а не радиус захвата — контур показывает именно
             // её (кружок в полреки), иначе курсор обещал бы область, которую река не трогает.
-            bool river = activeTool == BrushTool.River;
+            bool river = IsDrawingRiver;
             float radius = river ? Mathf.Max(riverWidth * 0.5f, 1f) : brushRadius;
 
-            if (shape == BrushShape.Square && !river)
+            // Контур всегда круглый: квадратного отпечатка у кисти больше нет (решение ДМ
+            // 22 августа 2026 — на клетках Вороного он от круглого почти не отличался).
+            cursorRing.positionCount = CircleSegments;
+            for (int i = 0; i < CircleSegments; i++)
             {
-                cursorRing.positionCount = 4;
-                cursorRing.SetPosition(0, new Vector3(site.x - radius, cursorHeight, site.y - radius));
-                cursorRing.SetPosition(1, new Vector3(site.x + radius, cursorHeight, site.y - radius));
-                cursorRing.SetPosition(2, new Vector3(site.x + radius, cursorHeight, site.y + radius));
-                cursorRing.SetPosition(3, new Vector3(site.x - radius, cursorHeight, site.y + radius));
-            }
-            else
-            {
-                cursorRing.positionCount = CircleSegments;
-                for (int i = 0; i < CircleSegments; i++)
-                {
-                    float a = (i / (float)CircleSegments) * Mathf.PI * 2f;
-                    cursorRing.SetPosition(i, new Vector3(
-                        site.x + Mathf.Cos(a) * radius,
-                        cursorHeight,
-                        site.y + Mathf.Sin(a) * radius));
-                }
+                float a = (i / (float)CircleSegments) * Mathf.PI * 2f;
+                cursorRing.SetPosition(i, new Vector3(
+                    site.x + Mathf.Cos(a) * radius,
+                    cursorHeight,
+                    site.y + Mathf.Sin(a) * radius));
             }
 
             cursorRing.enabled = true;
@@ -434,36 +400,6 @@ namespace WorldGen.Rendering
             Debug.Log(circleOk && squareOk
                 ? "Self-Test Brush Radius Query: PASS"
                 : $"Self-Test Brush Radius Query: FAIL (circle={circle.Count}, square={square.Count})");
-        }
-
-        [ContextMenu("Self-Test: Smooth Averaging")]
-        public void SelfTestSmoothAveraging()
-        {
-            // current=1, соседи {0,0} → среднее(1,0,0)=1/3.
-            float full = BrushOps.SmoothedValue(1f, new[] { 0f, 0f }, 1f);      // = 1/3
-            float half = BrushOps.SmoothedValue(1f, new[] { 0f, 0f }, 0.5f);    // = 1 + (1/3-1)*0.5 = 2/3
-            float none = BrushOps.SmoothedValue(1f, new[] { 0f, 0f }, 0f);      // = 1
-            float noNeighbors = BrushOps.SmoothedValue(0.7f, new float[0], 1f); // = 0.7 (среднее = само значение)
-
-            bool ok = Mathf.Abs(full - (1f / 3f)) < 1e-5f
-                      && Mathf.Abs(half - (2f / 3f)) < 1e-5f
-                      && Mathf.Abs(none - 1f) < 1e-5f
-                      && Mathf.Abs(noNeighbors - 0.7f) < 1e-5f;
-
-            Debug.Log(ok
-                ? "Self-Test Smooth Averaging: PASS"
-                : $"Self-Test Smooth Averaging: FAIL (full={full}, half={half}, none={none}, noNeighbors={noNeighbors})");
-        }
-
-        [ContextMenu("Self-Test: Level Smooth")]
-        public void SelfTestLevelSmooth()
-        {
-            bool ok = true;
-            ok &= BrushOps.SmoothedLevel(4, new[] { 0, 0 }, 1f) == 0;   // full pull to average (0)
-            ok &= BrushOps.SmoothedLevel(4, new[] { 2, 2 }, 1f) == 2;   // to neighbour level
-            ok &= BrushOps.SmoothedLevel(4, new[] { 0, 0 }, 0f) == 4;   // strength 0 → unchanged
-            ok &= BrushOps.SmoothedLevel(2, new int[0], 1f) == 2;       // no neighbours → unchanged
-            Debug.Log(ok ? "Self-Test Level Smooth: PASS" : "Self-Test Level Smooth: FAIL");
         }
     }
 }

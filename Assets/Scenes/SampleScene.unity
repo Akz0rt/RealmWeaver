@@ -1249,11 +1249,8 @@ MonoBehaviour:
   raycastCamera: {fileID: 519420031}
   poiController: {fileID: 1583692677}
   activeTool: 0
-  mode: 0
-  shape: 0
+  reliefLevel: 0
   brushRadius: 42
-  brushStep: 0.02
-  strength: 0.6
   riverWidth: 6
   repeatInterval: 0.05
   brushModeActive: 0

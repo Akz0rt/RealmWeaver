@@ -287,14 +287,9 @@ namespace WorldGen.Rendering
         {
             switch (tool)
             {
-                case MapTool.Elevation:   brush = BrushTool.Elevation;   return true;
-                case MapTool.Temperature: brush = BrushTool.Temperature; return true;
-                case MapTool.Moisture:    brush = BrushTool.Moisture;    return true;
-                case MapTool.Biome:       brush = BrushTool.Biome;       return true;
-                case MapTool.Water:       brush = BrushTool.Water;       return true;
-                case MapTool.River:       brush = BrushTool.River;       return true;
-                case MapTool.Mountain:    brush = BrushTool.Mountain;    return true;
-                default:                  brush = BrushTool.Elevation;   return false;
+                case MapTool.Relief: brush = BrushTool.Relief; return true;
+                case MapTool.Biome:  brush = BrushTool.Biome;  return true;
+                default:             brush = BrushTool.Relief; return false;
             }
         }
 

@@ -9,14 +9,17 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// Настройки ВЫБРАННОГО инструмента: Режим / Форма / Размер / Сила / Отменить всё плюс
-    /// контекстная палитра биома, либо — для инструмента «Точное выделение» — старая связка
-    /// Selection+Override. Панель НЕ выбирает инструмент: выбор живёт в столбике слева
-    /// (MapToolStrip), который зовёт ShowBrush/ShowSelection. Сама кисть — в BrushToolController.
+    /// Настройки ВЫБРАННОГО инструмента. У кисти рельефа это ряд «что рисуем» (горы, равнина,
+    /// водоём, реки, бездна) и размер; у кисти биома — матрица 5×5 и размер; у «Точного
+    /// выделения» — старая связка Selection+Override. Панель НЕ выбирает инструмент: выбор живёт
+    /// в столбике слева (MapToolStrip), который зовёт ShowBrush/ShowSelection.
+    /// Сама кисть — в BrushToolController.
     ///
-    /// Раньше здесь была сетка из семи пилюль «что редактируем» и ссылка-переключатель
-    /// «Кисть ↔ Точное выделение» в шапке; и то и другое переехало в столбик 22 августа 2026,
-    /// потому что выбор инструмента — одно решение, а не два в разных местах.
+    /// Чего здесь БОЛЬШЕ НЕТ и не должно появиться снова (решения ДМ 22 августа 2026): сетки из
+    /// семи пилюль «что редактируем» и ссылки «Кисть ↔ Точное выделение» — выбор инструмента
+    /// живёт в одном месте; ползунка «Сила» — её задаёт то, сколько держать кисть на месте;
+    /// строки «Форма» — на клетках Вороного квадратный отпечаток от круглого почти не отличим;
+    /// сегмента «Поднять/Опустить/Сгладить» — промежуточных высот пользователь не задаёт вовсе.
     /// </summary>
     public class EditorBrushPanel : MonoBehaviour
     {
@@ -28,7 +31,8 @@ namespace WorldGen.Rendering
         public BrushToolController brushController;
 
         EditorMode currentMode = EditorMode.Brush;
-        BrushTool currentTarget = BrushTool.Elevation;
+        BrushTool currentTarget = BrushTool.Relief;
+        ReliefLevel currentLevel = ReliefLevel.Mountain;
 
         // Header
         Text headerTitle;
@@ -38,17 +42,13 @@ namespace WorldGen.Rendering
         GameObject brushPanelRoot;
 
         // Brush controls
-        readonly Dictionary<BrushMode, Image> modeSegBg = new Dictionary<BrushMode, Image>();
-        readonly Dictionary<BrushMode, Text> modeSegTxt = new Dictionary<BrushMode, Text>();
-        GameObject modeCaptionGO;
-        GameObject modeSegmentGO;
-        Image circleIconBg, squareIconBg;
-        Outline circleIconOutline, squareIconOutline;
-        Slider sizeSlider, strengthSlider;
-        Text sizeValue, strengthValue;
+        readonly Dictionary<ReliefLevel, Image> levelBg = new Dictionary<ReliefLevel, Image>();
+        readonly Dictionary<ReliefLevel, Text> levelTxt = new Dictionary<ReliefLevel, Text>();
+        GameObject levelCaptionGO;
+        GameObject levelGridGO;
+        Slider sizeSlider;
+        Text sizeValue;
         Text sizeLabel;              // подпись слайдера размера: «Размер» / «Ширина реки»
-        GameObject strengthGroupGO;
-        GameObject shapeRowGO;       // строка «Форма» — реке не нужна
         // Ползунков вида у гор больше НЕТ (решение ДМ 15 августа 2026). Размер горы, высота,
         // острота, зубчатость, сглаживание, жирность линии, чернота, крошка, промоины, свет,
         // слои массы — всё это постоянные в MountainSettings и MountainInk, откалиброванные по
@@ -81,9 +81,8 @@ namespace WorldGen.Rendering
             // Стартовое состояние; чем панель покажется на самом деле, решит столбик инструментов
             // своим ShowBrush/ShowSelection — он зовёт их в своём Awake.
             SetMode(EditorMode.Brush);
-            OnTargetChanged(BrushTool.Elevation);
-            OnModeChanged(BrushMode.Raise);
-            OnShapeChanged(BrushShape.Circle);
+            OnLevelChanged(ReliefLevel.Mountain);
+            OnTargetChanged(BrushTool.Relief);
         }
 
         void OnEnable()
@@ -137,14 +136,9 @@ namespace WorldGen.Rendering
         {
             switch (target)
             {
-                case BrushTool.Elevation:    return "Высота";
-                case BrushTool.Temperature:  return "Температура";
-                case BrushTool.Moisture:     return "Влажность";
-                case BrushTool.Biome:        return "Биом";
-                case BrushTool.Water:        return "Вода";
-                case BrushTool.River:        return "Реки";
-                case BrushTool.Mountain:     return "Горы";
-                default:                     return "Кисть";
+                case BrushTool.Relief:  return "Рельеф";
+                case BrushTool.Biome:   return "Биом";
+                default:                return "Кисть";
             }
         }
 
@@ -165,7 +159,7 @@ namespace WorldGen.Rendering
             UpdateBiomePaletteVisibility();
         }
 
-        // ── Target / Mode / Shape handlers ───────────────────────────────────────
+        // ── Target / Level handlers ──────────────────────────────────────────────
 
         void OnTargetChanged(BrushTool target)
         {
@@ -173,47 +167,41 @@ namespace WorldGen.Rendering
             if (brushController != null) brushController.activeTool = target;
             if (headerTitle != null) headerTitle.text = ToolTitle(target);
 
-            // Режим (Поднять/Опустить/Сгладить) бессмыслен для категории — прячем на биоме.
-            // Для воды сегмент показывается, но переименован в Океан/Суша, для реки — в Рисовать/Стереть.
-            bool isBiome = target == BrushTool.Biome;
-            bool isWater = target == BrushTool.Water;
-            bool isRiver = target == BrushTool.River;
-            bool isMountain = target == BrushTool.Mountain;
-            if (modeCaptionGO != null) modeCaptionGO.SetActive(!isBiome);
-            if (modeSegmentGO != null) modeSegmentGO.SetActive(!isBiome);
-            RelabelModeSegment(target);
-            // Сгладить не применим ни к воде, ни к реке, ни к горам: если выбран — переключаем на первый.
-            if ((isWater || isRiver || isMountain) && brushController != null && brushController.mode == BrushMode.Smooth)
-                OnModeChanged(BrushMode.Raise);
+            // Ряд «что рисуем» принадлежит рельефу; у биома вместо него матрица 5×5.
+            bool relief = target == BrushTool.Relief;
+            if (levelCaptionGO != null) levelCaptionGO.SetActive(relief);
+            if (levelGridGO != null) levelGridGO.SetActive(relief);
 
-            // Форма отпечатка реке не нужна: русло идёт по клетке под курсором, а не по площади.
-            // Горам нужна: с 2026-08-14 кисть гор — обычная кисть по клеткам, только пишет высоту.
-            if (shapeRowGO != null) shapeRowGO.SetActive(!isRiver);
-            SyncSizeSliderTo(target);
-
+            SyncSizeSliderTo();
             UpdateBiomePaletteVisibility();
-            UpdateStrengthVisibility();
         }
 
-        /// <summary>Инструмент Вода: сегмент режима показывает Океан(Raise)/Суша(Lower) и прячет
-        /// Сгладить. Реки: Рисовать(Raise)/Стереть(Lower), тоже без Сгладить. Остальные инструменты -
-        /// обычные Поднять/Опустить/Сгладить.</summary>
-        void RelabelModeSegment(BrushTool target)
+        void OnLevelChanged(ReliefLevel level)
         {
-            bool water = target == BrushTool.Water;
-            bool draws = target == BrushTool.River || target == BrushTool.Mountain;
-            if (modeSegTxt.TryGetValue(BrushMode.Raise, out var r)) r.text = water ? "Океан" : draws ? "Рисовать" : "Поднять";
-            if (modeSegTxt.TryGetValue(BrushMode.Lower, out var l)) l.text = water ? "Суша" : draws ? "Стереть" : "Опустить";
-            if (modeSegBg.TryGetValue(BrushMode.Smooth, out var s)) s.gameObject.SetActive(!water && !draws);
+            // Бездна ещё не сделана: кнопка в ряду стоит, но не выбирается. Молча отказываем,
+            // а не прячем — так видно, что она задумана, и ряд не прыгает, когда её доделают.
+            if (level == ReliefLevel.Abyss) return;
+
+            currentLevel = level;
+            if (brushController != null) brushController.reliefLevel = level;
+
+            foreach (var kvp in levelBg)
+            {
+                if (kvp.Key == ReliefLevel.Abyss) continue;   // всегда приглушена
+                bool on = kvp.Key == level;
+                ThemeService.Tag(kvp.Value, on ? ThemeRole.Accent : ThemeRole.Elev);
+                ThemeService.Tag(levelTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Txt);
+            }
+            SyncSizeSliderTo();
         }
 
         /// <summary>Ползунок «Размер» один, а величины у инструментов разные: у обычной кисти это
         /// радиус захвата (1..120), у реки — ШИРИНА русла (2..20, река всегда идёт по одной клетке).
         /// Поэтому при смене инструмента слайдеру меняются границы, подпись и текущее значение.</summary>
-        void SyncSizeSliderTo(BrushTool target)
+        void SyncSizeSliderTo()
         {
             if (sizeSlider == null || brushController == null) return;
-            bool river = target == BrushTool.River;
+            bool river = currentTarget == BrushTool.Relief && currentLevel == ReliefLevel.River;
             // Запомнить ДО смены границ. Сужение диапазона (120 → 20 при переходе на реку) зажимает
             // текущее значение слайдера и поднимает onValueChanged — а тот, глядя на уже
             // переключённый инструмент, записал бы 20 в ширину реки. Ширина так «залипала» бы на
@@ -232,39 +220,6 @@ namespace WorldGen.Rendering
             sizeSlider.value = Mathf.Clamp(want, sizeSlider.minValue, sizeSlider.maxValue);
         }
 
-
-        void OnModeChanged(BrushMode mode)
-        {
-            if (brushController != null) brushController.mode = mode;
-            foreach (var kvp in modeSegBg)
-            {
-                bool on = kvp.Key == mode;
-                ThemeService.Tag(kvp.Value, on ? ThemeRole.Accent : ThemeRole.Elev);
-                ThemeService.Tag(modeSegTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Txt);
-            }
-            UpdateStrengthVisibility();
-        }
-
-        void UpdateStrengthVisibility()
-        {
-            if (strengthGroupGO == null || brushController == null) return;
-            bool applies = brushController.activeTool == BrushTool.Elevation
-                || ((brushController.activeTool == BrushTool.Temperature || brushController.activeTool == BrushTool.Moisture)
-                    && brushController.mode == BrushMode.Smooth);
-            strengthGroupGO.SetActive(applies);
-        }
-
-        void OnShapeChanged(BrushShape shape)
-        {
-            if (brushController != null) brushController.shape = shape;
-            bool circle = shape == BrushShape.Circle;
-            ThemeService.Tag(circleIconBg, circle ? ThemeRole.AccentSoft : ThemeRole.Elev);
-            ThemeService.Tag(squareIconBg, !circle ? ThemeRole.AccentSoft : ThemeRole.Elev);
-            circleIconOutline.effectColor = ThemeService.Get(ThemeRole.Accent);
-            squareIconOutline.effectColor = ThemeService.Get(ThemeRole.Accent);
-            circleIconOutline.enabled = circle;
-            squareIconOutline.enabled = !circle;
-        }
 
         void UpdateBiomePaletteVisibility()
         {
@@ -397,10 +352,8 @@ namespace WorldGen.Rendering
 
         void BuildBrushSection(Transform t)
         {
-            modeCaptionGO = AddCaption(t, "РЕЖИМ").gameObject;
-            BuildModeSegment(t);
-
-            BuildShapeRow(t);
+            levelCaptionGO = AddCaption(t, "ЧТО РИСУЕМ").gameObject;
+            BuildLevelGrid(t);
 
             // Минимум 1 — «одна клетка»: такой радиус почти всегда не ловит ни одного Site, и
             // BrushToolController.ApplyStamp падает на клетку прямо под курсором (ровно одну).
@@ -408,7 +361,8 @@ namespace WorldGen.Rendering
             {
                 if (brushController == null) return;
                 // Один ползунок на два смысла — см. SyncSizeSliderTo.
-                if (currentTarget == BrushTool.River) brushController.riverWidth = v;
+                if (currentTarget == BrushTool.Relief && currentLevel == ReliefLevel.River)
+                    brushController.riverWidth = v;
                 else brushController.brushRadius = v;
             });
 
@@ -416,121 +370,63 @@ namespace WorldGen.Rendering
             // Пока каждое было ползунком, вид на карте зависел от того, что случайно записано в
             // сцене, — и дважды подряд расходился с превью, которое ДМ одобрил.
 
-            BuildLabeledSlider(t, "Сила", 0f, 1f, 0.6f, out strengthSlider, out strengthValue, out strengthGroupGO, isPercent: true, v =>
-            {
-                if (brushController != null) brushController.strength = v;
-            });
-
             BuildBiomePaletteSection(t);
 
             AddWideButton(t, "Отменить всё", () => mapRenderer?.UndoAllBrushStrokes());
         }
 
-
-        void BuildModeSegment(Transform t)
+        /// <summary>Ряд «что рисуем» — пять вариантов кисти рельефа в две колонки. Вытеснение
+        /// друг друга живёт не здесь, а в BrushToolController.ApplyRelief; панель только выбирает.</summary>
+        void BuildLevelGrid(Transform t)
         {
-            var rowGO = new GameObject("ModeSegment");
-            rowGO.transform.SetParent(t, false);
-            modeSegmentGO = rowGO;
-            var hlg = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 2f;
-            hlg.childControlWidth = true;
-            hlg.childForceExpandWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandHeight = true;
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 30f;
+            var gridGO = new GameObject("LevelGrid");
+            gridGO.transform.SetParent(t, false);
+            levelGridGO = gridGO;
+            var grid = gridGO.AddComponent<GridLayoutGroup>();
+            grid.cellSize = new Vector2(115f, 28f);
+            grid.spacing = new Vector2(6f, 6f);
+            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            grid.constraintCount = 2;
+            // Высота под ТРИ ряда: пять кнопок в две колонки. Число рядов приходится держать
+            // руками — у сетки высота не считается по содержимому, и недосчитанный ряд вылезает
+            // за отведённое место и наезжает на то, что ниже.
+            gridGO.AddComponent<LayoutElement>().preferredHeight = 28f * 3f + 6f * 2f;
 
-            AddSegment(rowGO.transform, BrushMode.Raise, "Поднять");
-            AddSegment(rowGO.transform, BrushMode.Lower, "Опустить");
-            AddSegment(rowGO.transform, BrushMode.Smooth, "Сгладить");
+            AddLevelButton(gridGO.transform, ReliefLevel.Mountain, "Горы");
+            AddLevelButton(gridGO.transform, ReliefLevel.Plain,    "Равнина");
+            AddLevelButton(gridGO.transform, ReliefLevel.Water,    "Водоём");
+            AddLevelButton(gridGO.transform, ReliefLevel.River,    "Реки");
+            AddLevelButton(gridGO.transform, ReliefLevel.Abyss,    "Бездна");
         }
 
-        void AddSegment(Transform parent, BrushMode mode, string label)
+        void AddLevelButton(Transform parent, ReliefLevel level, string label)
         {
-            var go = new GameObject($"Seg_{mode}");
+            bool ready = level != ReliefLevel.Abyss;
+
+            var go = new GameObject($"Level_{level}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
+            ThemeService.Tag(img, ready ? ThemeRole.Elev : ThemeRole.Panel2);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
-            btn.onClick.AddListener(() => OnModeChanged(mode));
+            btn.interactable = ready;
+            btn.onClick.AddListener(() => OnLevelChanged(level));
 
             var textGO = new GameObject("Text");
             textGO.transform.SetParent(go.transform, false);
             var text = textGO.AddComponent<Text>();
             text.text = label;
             text.font = builtinFont;
-            text.fontSize = 11;
-            ThemeService.Tag(text, ThemeRole.Txt);
+            text.fontSize = 12;
+            ThemeService.Tag(text, ready ? ThemeRole.Txt : ThemeRole.Mut);
             text.alignment = TextAnchor.MiddleCenter;
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
             tr.sizeDelta = Vector2.zero;
 
-            modeSegBg[mode] = img;
-            modeSegTxt[mode] = text;
-        }
-
-        void BuildShapeRow(Transform t)
-        {
-            var rowGO = new GameObject("ShapeRow");
-            rowGO.transform.SetParent(t, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 30f;
-            shapeRowGO = rowGO;
-
-            var labelGO = new GameObject("Label");
-            labelGO.transform.SetParent(rowGO.transform, false);
-            var label = labelGO.AddComponent<Text>();
-            label.text = "Форма";
-            label.font = builtinFont;
-            label.fontSize = 12;
-            ThemeService.Tag(label, ThemeRole.Txt);
-            label.alignment = TextAnchor.MiddleLeft;
-            var labelRect = labelGO.GetComponent<RectTransform>();
-            labelRect.anchorMin = new Vector2(0f, 0f);
-            labelRect.anchorMax = new Vector2(0.6f, 1f);
-            labelRect.offsetMin = Vector2.zero;
-            labelRect.offsetMax = Vector2.zero;
-
-            (circleIconBg, circleIconOutline) = AddShapeIcon(rowGO.transform, "○", BrushShape.Circle, xOffset: -34f);
-            (squareIconBg, squareIconOutline) = AddShapeIcon(rowGO.transform, "□", BrushShape.Square, xOffset: 0f);
-        }
-
-        (Image, Outline) AddShapeIcon(Transform parent, string glyph, BrushShape shape, float xOffset)
-        {
-            var go = new GameObject($"Shape_{shape}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            var outline = go.AddComponent<Outline>();
-            outline.effectColor = ThemeService.Get(ThemeRole.Accent);
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
-            outline.enabled = false;
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => OnShapeChanged(shape));
-            var rect = go.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(1f, 0.5f);
-            rect.anchorMax = new Vector2(1f, 0.5f);
-            rect.pivot = new Vector2(1f, 0.5f);
-            rect.sizeDelta = new Vector2(28f, 28f);
-            rect.anchoredPosition = new Vector2(xOffset, 0f);
-
-            var textGO = new GameObject("Glyph");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = glyph;
-            text.font = builtinFont;
-            text.fontSize = 16;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleCenter;
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
-
-            return (img, outline);
+            levelBg[level] = img;
+            levelTxt[level] = text;
         }
 
         /// <summary>Возвращает Text ПОДПИСИ слайдера — её текст может меняться на лету (у реки

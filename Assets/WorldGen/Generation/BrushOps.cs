@@ -36,39 +36,5 @@ namespace WorldGen.Generation
             }
             return result;
         }
-
-        /// <summary>
-        /// Целевое значение для режима "Сгладить": сдвигает current на долю strength (0..1) в сторону
-        /// среднего между ним самим и значениями соседей. strength=0 — без изменений; strength=1 —
-        /// ровно среднее. Соседей может не быть (тогда среднее = само значение → результат = current).
-        /// </summary>
-        public static float SmoothedValue(float current, IEnumerable<float> neighborValues, float strength)
-        {
-            float sum = current;
-            int count = 1;
-            if (neighborValues != null)
-            {
-                foreach (var v in neighborValues)
-                {
-                    sum += v;
-                    count++;
-                }
-            }
-            float avg = sum / count;
-            return current + (avg - current) * strength;
-        }
-
-        /// <summary>Level-space smoothing: move `current` toward the rounded average of neighbour levels by
-        /// `strength` (0..1), returning the new integer level. No neighbours → unchanged.</summary>
-        public static int SmoothedLevel(int current, System.Collections.Generic.IEnumerable<int> neighborLevels, float strength)
-        {
-            int sum = 0, n = 0;
-            foreach (int l in neighborLevels) { sum += l; n++; }
-            if (n == 0) return current;
-            float avg = (float)sum / n;
-            float t = System.Math.Clamp(strength, 0f, 1f);
-            int target = (int)System.Math.Round(current + (avg - current) * t);
-            return System.Math.Clamp(target, 0, 4);
-        }
     }
 }
