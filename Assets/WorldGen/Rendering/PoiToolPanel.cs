@@ -174,7 +174,7 @@ namespace WorldGen.Rendering
             layout.childForceExpandWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
-            UiShadow.Add(panelRect);
+            // Тени нет — см. MapToolStrip: ДМ убрал размытую кайму у всех панелей карты.
 
             BuildHeader(panelGO.transform);
             BuildGenerationSegment(panelGO.transform);

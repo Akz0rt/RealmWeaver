@@ -91,7 +91,7 @@ namespace WorldGen.Rendering
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
             panelGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            UiShadow.Add(panelRect);
+            // Тени нет — см. MapToolStrip: ДМ убрал размытую кайму у всех панелей карты.
 
             var t = panelGO.transform;
             BuildHeaderRow(t);

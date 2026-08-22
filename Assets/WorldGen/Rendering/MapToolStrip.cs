@@ -95,7 +95,9 @@ namespace WorldGen.Rendering
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
             Root.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            UiShadow.Add(rect);
+            // Тени (UiShadow) здесь НЕТ намеренно: ДМ убрал размытую кайму у панелей карты
+            // 22 августа 2026. Не восстанавливать «для единообразия» — единообразие как раз в том,
+            // что её нет ни у столбика, ни у настроек инструмента, ни у точек, ни у слоёв.
 
             foreach (var (tool, label) in Brushes) AddButton(tool, label);
             AddSeparator();
