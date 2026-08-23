@@ -61,6 +61,7 @@ static class Program
         battle.SelfTestUndo();
         battle.SelfTestAuthored();
         battle.SelfTestCount();
+        new WorldGen.Generation.BiomePresetsSelfTests().SelfTestBiomePresets();
         var settlement = new WorldGen.Rendering.SettlementSelfTests();
         settlement.SelfTestWallContour();
         settlement.SelfTestGates();

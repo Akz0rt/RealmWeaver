@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using WorldGen.Generation;
 using WorldGen.Rendering.Theme;
@@ -9,17 +8,26 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// Настройки ВЫБРАННОГО инструмента. У кисти рельефа это ряд «что рисуем» (горы, равнина,
-    /// водоём, реки, бездна) и размер; у кисти биома — матрица 5×5 и размер; у «Точного
-    /// выделения» — старая связка Selection+Override. Панель НЕ выбирает инструмент: выбор живёт
-    /// в столбике слева (MapToolStrip), который зовёт ShowBrush/ShowSelection.
-    /// Сама кисть — в BrushToolController.
+    /// Настройки ВЫБРАННОГО инструмента — ряд в полосе опций сверху, а не боковая панель.
+    /// У кисти рельефа это ряд «что рисуем» (горы, равнина, водоём, реки, бездна) и размер;
+    /// у кисти биома — кнопка с текущим биомом и размер; у «Выбора» — счётчик, чем заполнить
+    /// выделение, и кнопки «Применить» / «Сбросить».
+    ///
+    /// Панель НЕ выбирает инструмент: выбор живёт в столбике слева (MapToolStrip), который зовёт
+    /// ShowBrush/ShowSelection. Сама кисть — в BrushToolController.
+    ///
+    /// Ряд опций живёт в СВОЕЙ канве и лишь прижимается к прорези полосы (MapToolbarUI.OptionSlot)
+    /// через MapOptionBarWidgets.OptionRow. Перевесить его под прорезь нельзя: инструменты
+    /// переключаются гашением объектов панелей, а ребёнок чужой канвы гаснуть вместе со своей
+    /// панелью перестал бы — и опции двух инструментов стояли бы в полосе разом.
     ///
     /// Чего здесь БОЛЬШЕ НЕТ и не должно появиться снова (решения ДМ 22 августа 2026): сетки из
     /// семи пилюль «что редактируем» и ссылки «Кисть ↔ Точное выделение» — выбор инструмента
     /// живёт в одном месте; ползунка «Сила» — её задаёт то, сколько держать кисть на месте;
     /// строки «Форма» — на клетках Вороного квадратный отпечаток от круглого почти не отличим;
-    /// сегмента «Поднять/Опустить/Сгладить» — промежуточных высот пользователь не задаёт вовсе.
+    /// сегмента «Поднять/Опустить/Сгладить» и ПОЛЗУНКА ВЫСОТЫ в «Выборе» — промежуточных высот
+    /// пользователь не задаёт вовсе, «всё остальное делается под капотом»; ступеней температуры
+    /// и влажности в «Выборе» — климат задаётся биомом, одной величиной вместо двух.
     /// </summary>
     public class EditorBrushPanel : MonoBehaviour
     {
@@ -34,45 +42,40 @@ namespace WorldGen.Rendering
         BrushTool currentTarget = BrushTool.Relief;
         ReliefLevel currentLevel = ReliefLevel.Mountain;
 
-        // Header
-        Text headerTitle;
-
-        // Sub-roots
-        GameObject selectionPanelRoot;
-        GameObject brushPanelRoot;
-
-        // Brush controls
-        readonly Dictionary<ReliefLevel, Image> levelBg = new Dictionary<ReliefLevel, Image>();
-        readonly Dictionary<ReliefLevel, Text> levelTxt = new Dictionary<ReliefLevel, Text>();
-        GameObject levelCaptionGO;
-        GameObject levelGridGO;
-        Slider sizeSlider;
-        Text sizeValue;
-        Text sizeLabel;              // подпись слайдера размера: «Размер» / «Ширина реки»
-        // Ползунков вида у гор больше НЕТ (решение ДМ 15 августа 2026). Размер горы, высота,
-        // острота, зубчатость, сглаживание, жирность линии, чернота, крошка, промоины, свет,
-        // слои массы — всё это постоянные в MountainSettings и MountainInk, откалиброванные по
-        // превью. Кисть гор задаёт РЕЛЬЕФ, а как рельеф выглядит — не настройка инструмента.
-
-        // Biome palette (contextual, shown only in Brush mode with target = Biome)
-        GameObject biomePaletteRoot;
-        readonly Dictionary<(int t, int m), Outline> cellOutline = new Dictionary<(int, int), Outline>();
-        static readonly string[] TempShort  = { "Лед", "Хол", "Умер", "Тёпл", "Жар" };
-        static readonly string[] MoistShort = { "Сух", "Плсх", "Умер", "Влаж", "Мокр" };
-        GameObject biomeTooltipGO;
-        Text biomeTooltipText;
-
-        // Selection & Override widgets (unchanged behaviour)
-        Text selectionCountLabel;
-        Slider elevationSlider;
-        Toggle temperatureToggle, moistureToggle, elevationToggle, waterToggle, biomeToggle;
-        Dropdown waterDropdown, biomeDropdown;
-        int selectedTempLevel = 2, selectedMoistLevel = 2;
-        readonly Dictionary<int, Image> tempSegBg = new Dictionary<int, Image>();
-        readonly Dictionary<int, Image> moistSegBg = new Dictionary<int, Image>();
-        List<Biome> selectionLandBiomes;
-
         Font builtinFont;
+        Transform canvasTransform;
+        MapOptionBarWidgets.PopoverHost popovers;
+
+        GameObject rowRoot;
+        GameObject reliefRow, biomeRow, selectionRow;
+
+        MapOptionBarWidgets.SegmentedBar reliefSegments;
+        MapOptionBarWidgets.BarSlider reliefSize, biomeSize, selectionSize;
+        MapOptionBarWidgets.BarDropdown biomeDropdown, selectionReliefDropdown, selectionBiomeDropdown;
+        Text selectionCountLabel;
+
+        /// <summary>Клетка матрицы, которой красит кисть биома. По умолчанию центр — умеренный
+        /// климат средней влажности.</summary>
+        (int t, int m) biomeCell = (2, 2);
+
+        /// <summary>Чем заполнить выделение. null — «не менять»: без этого выбор рельефа заставлял
+        /// бы заодно переписать биом и наоборот, а «Применить» одно на двоих.</summary>
+        ReliefLevel? selectionRelief;
+        Biome? selectionBiome;
+
+        /// <summary>Порядок клавиш ряда «Рельеф». Земля | вода — черта после «Бездны».</summary>
+        static readonly ReliefLevel[] ReliefOrder =
+        {
+            ReliefLevel.Mountain, ReliefLevel.Plain, ReliefLevel.Abyss, ReliefLevel.Water, ReliefLevel.River
+        };
+        static readonly string[] ReliefLabels = { "Горы", "Равнина", "Бездна", "Водоём", "Реки" };
+
+        /// <summary>Чем можно залить выделение: рек тут нет — река это мазок, а не свойство
+        /// клетки, и «залить рекой область» ничего не значит.</summary>
+        static readonly ReliefLevel[] SelectionReliefOrder =
+        {
+            ReliefLevel.Mountain, ReliefLevel.Plain, ReliefLevel.Abyss, ReliefLevel.Water
+        };
 
         void Awake()
         {
@@ -90,11 +93,10 @@ namespace WorldGen.Rendering
             if (selectionController != null)
                 selectionController.OnSelectionChanged += HandleSelectionChanged;
             // Панель снова показана — восстановить liveness кисти/выделения по текущему режиму.
-            // (headerTitle != null — значит Awake уже построил UI; на самом первом включении Awake идёт раньше OnEnable.)
             // Свой инструмент подтверждаем ЗАНОВО: панель точек интереса, владеющая тем же
             // BrushToolController, пока была видна, могла оставить activeTool своим — иначе кисть
             // продолжала бы применять чужой инструмент.
-            if (headerTitle != null)
+            if (rowRoot != null)
             {
                 OnTargetChanged(currentTarget);
                 SetMode(currentMode);
@@ -106,7 +108,9 @@ namespace WorldGen.Rendering
             if (selectionController != null)
                 selectionController.OnSelectionChanged -= HandleSelectionChanged;
             // Панель спрятана — гасим оба редактирующих контроллера, чтобы кисть и выделение
-            // не оставались живыми под другим инструментом.
+            // не оставались живыми под другим инструментом. И закрываем всплывашку: она живёт
+            // в этой же канве и иначе пережила бы уход инструмента.
+            popovers?.CloseCurrent();
             if (brushController != null) brushController.brushModeActive = false;
             if (selectionController != null) selectionController.enabled = false;
         }
@@ -114,7 +118,7 @@ namespace WorldGen.Rendering
         void HandleSelectionChanged(IReadOnlyCollection<VoronoiCell> selected)
         {
             if (selectionCountLabel != null)
-                selectionCountLabel.text = $"Выбрано клеток: {selected.Count}";
+                selectionCountLabel.text = $"выбрано {selected.Count}";
         }
 
         // ── Открытые входы: столбик инструментов ─────────────────────────────────
@@ -127,11 +131,11 @@ namespace WorldGen.Rendering
             OnTargetChanged(target);
         }
 
-        /// <summary>Показать «Точное выделение» — отдельный инструмент столбика.</summary>
+        /// <summary>Показать «Выбор» — отдельный инструмент столбика.</summary>
         public void ShowSelection() => SetMode(EditorMode.SelectionOverride);
 
-        /// <summary>Имя инструмента в шапке панели. Совпадает с подписью в столбике — иначе
-        /// нажатое слева и написанное справа расходились бы в словах.</summary>
+        /// <summary>Имя инструмента. Совпадает с подписью в столбике и в полосе — иначе нажатое
+        /// слева и написанное сверху расходились бы в словах.</summary>
         public static string ToolTitle(BrushTool target)
         {
             switch (target)
@@ -142,7 +146,7 @@ namespace WorldGen.Rendering
             }
         }
 
-        // ── Mode switching (Кисть ↔ Точное выделение) ────────────────────────────
+        // ── Переключение режима ──────────────────────────────────────────────────
 
         void SetMode(EditorMode mode)
         {
@@ -151,114 +155,114 @@ namespace WorldGen.Rendering
             if (selectionController != null) selectionController.enabled = selectionActive;
             if (brushController != null) brushController.brushModeActive = !selectionActive;
 
-            selectionPanelRoot.SetActive(selectionActive);
-            brushPanelRoot.SetActive(!selectionActive);
-
-            if (selectionActive) headerTitle.text = "Точное выделение";
-
-            UpdateBiomePaletteVisibility();
+            popovers?.CloseCurrent();
+            UpdateRowVisibility();
         }
-
-        // ── Target / Level handlers ──────────────────────────────────────────────
 
         void OnTargetChanged(BrushTool target)
         {
             currentTarget = target;
             if (brushController != null) brushController.activeTool = target;
-            if (headerTitle != null) headerTitle.text = ToolTitle(target);
 
-            // Ряд «что рисуем» принадлежит рельефу; у биома вместо него матрица 5×5.
-            bool relief = target == BrushTool.Relief;
-            if (levelCaptionGO != null) levelCaptionGO.SetActive(relief);
-            if (levelGridGO != null) levelGridGO.SetActive(relief);
-
+            popovers?.CloseCurrent();
             SyncSizeSliderTo();
-            UpdateBiomePaletteVisibility();
+            UpdateRowVisibility();
+        }
+
+        /// <summary>Ровно один ряд опций виден. Не «спрятать лишние», а именно «показать один»:
+        /// при добавлении инструмента забыть спрятать легче, чем забыть показать.</summary>
+        void UpdateRowVisibility()
+        {
+            bool selection = currentMode == EditorMode.SelectionOverride;
+            if (reliefRow != null) reliefRow.SetActive(!selection && currentTarget == BrushTool.Relief);
+            if (biomeRow != null) biomeRow.SetActive(!selection && currentTarget == BrushTool.Biome);
+            if (selectionRow != null) selectionRow.SetActive(selection);
         }
 
         void OnLevelChanged(ReliefLevel level)
         {
-            // Бездна ещё не сделана: кнопка в ряду стоит, но не выбирается. Молча отказываем,
+            // Бездна ещё не сделана: клавиша в ряду стоит, но не выбирается. Молча отказываем,
             // а не прячем — так видно, что она задумана, и ряд не прыгает, когда её доделают.
             if (level == ReliefLevel.Abyss) return;
 
             currentLevel = level;
             if (brushController != null) brushController.reliefLevel = level;
-
-            foreach (var kvp in levelBg)
-            {
-                if (kvp.Key == ReliefLevel.Abyss) continue;   // всегда приглушена
-                bool on = kvp.Key == level;
-                ThemeService.Tag(kvp.Value, on ? ThemeRole.Accent : ThemeRole.Elev);
-                ThemeService.Tag(levelTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Txt);
-            }
             SyncSizeSliderTo();
         }
 
-        /// <summary>Ползунок «Размер» один, а величины у инструментов разные: у обычной кисти это
-        /// радиус захвата (1..120), у реки — ШИРИНА русла (2..20, река всегда идёт по одной клетке).
-        /// Поэтому при смене инструмента слайдеру меняются границы, подпись и текущее значение.</summary>
+        /// <summary>Ползунок «Размер кисти» один, а величины у вариантов разные: у обычной кисти
+        /// это радиус захвата, у реки — ШИРИНА русла (река всегда идёт по одной клетке).
+        /// Поэтому при смене варианта ползунку меняются границы, подпись и текущее значение.</summary>
         void SyncSizeSliderTo()
         {
-            if (sizeSlider == null || brushController == null) return;
+            if (reliefSize == null || brushController == null) return;
             bool river = currentTarget == BrushTool.Relief && currentLevel == ReliefLevel.River;
-            // Запомнить ДО смены границ. Сужение диапазона (120 → 20 при переходе на реку) зажимает
-            // текущее значение слайдера и поднимает onValueChanged — а тот, глядя на уже
-            // переключённый инструмент, записал бы 20 в ширину реки. Ширина так «залипала» бы на
-            // максимуме после каждого захода в инструмент.
+            // Запомнить ДО смены границ. Сужение диапазона зажимает текущее значение и поднимает
+            // onValueChanged — а тот, глядя на уже переключённый вариант, записал бы максимум в
+            // ширину реки. Ширина так «залипала» бы после каждого захода в вариант.
             float want = river ? brushController.riverWidth : brushController.brushRadius;
 
-            if (sizeLabel != null) sizeLabel.text = river ? "Ширина реки" : "Размер";
-            // Минимум 5, а не 2: поля дистанции берега и суши считаются в 1/4 разрешения текстуры
-            // (CoastDistanceTexture, CoastDownscale), и русло тоньше этой сетки то попадает в
-            // отсчёт, то нет — ореол и песчаная кромка шли бы вдоль реки клочьями. Пять мировых
-            // единиц при 750/2048 — это ~13 пикселей, сетка их ловит уверенно.
-            sizeSlider.minValue = river ? 5f : 1f;
-            sizeSlider.maxValue = river ? 20f : 120f;
-            // Присвоение поднимет onValueChanged, а тот уже разложит значение в нужное поле
-            // (см. колбэк слайдера: он смотрит на текущий инструмент).
-            sizeSlider.value = Mathf.Clamp(want, sizeSlider.minValue, sizeSlider.maxValue);
+            // Минимум русла 5, а не 1: поля дистанции берега и суши считаются в 1/4 разрешения
+            // текстуры (CoastDistanceTexture, CoastDownscale), и русло тоньше этой сетки то
+            // попадает в отсчёт, то нет — ореол и песчаная кромка шли бы вдоль реки клочьями.
+            if (river) reliefSize.Retarget("Ширина русла", 5f, 20f, want);
+            else reliefSize.Retarget("Размер кисти", 1f, 120f, want);
         }
 
+        // ── Применение к выделению ───────────────────────────────────────────────
 
-        void UpdateBiomePaletteVisibility()
-        {
-            if (biomePaletteRoot == null) return;
-            bool show = currentMode == EditorMode.Brush
-                        && brushController != null
-                        && brushController.activeTool == BrushTool.Biome;
-            biomePaletteRoot.SetActive(show);
-        }
-
-        // ── Selection apply — climate levels + biome→canonical ──────────────────
-
-        void ApplyOverride()
+        /// <summary>Залить выделение выбранным рельефом и/или биомом. Что не выбрано — не трогаем:
+        /// «Применить» одно на двоих, и без «не менять» выбор рельефа переписывал бы заодно биом.</summary>
+        void ApplySelection()
         {
             if (mapRenderer == null || selectionController == null) return;
             var selected = selectionController.GetSelectedCells().ToList();
             if (selected.Count == 0) return;
 
-            if (temperatureToggle.isOn) mapRenderer.SetClimateLevels(selected, selectedTempLevel, null);
-            if (moistureToggle.isOn)    mapRenderer.SetClimateLevels(selected, null, selectedMoistLevel);
-            if (elevationToggle.isOn)   mapRenderer.ApplyElevationOverride(selected, elevationSlider.value);
-            if (waterToggle.isOn)       mapRenderer.ApplyWaterOverride(selected, (WaterOverrideType)waterDropdown.value);
-            if (biomeToggle.isOn)
+            if (selectionRelief.HasValue) ApplyReliefTo(selected, selectionRelief.Value);
+
+            if (selectionBiome.HasValue)
             {
-                var biome = selectionLandBiomes[biomeDropdown.value];
-                var rep = BiomeMatrix.RepresentativeClimate(biome);          // always has value (land-only list)
+                var rep = BiomeMatrix.RepresentativeClimate(selectionBiome.Value);
                 if (rep.HasValue) mapRenderer.SetClimateLevels(selected, rep.Value.t, rep.Value.m);
             }
         }
 
-        void ClearAllOverridesOnSelection()
+        /// <summary>Тот же порядок действий, что у кисти рельефа (BrushToolController.ApplyRelief),
+        /// только по набору клеток, а не по отпечатку: вода под горой и равниной отступает, гора
+        /// снимается всем, кроме «Гор», рек это не касается — рекой область не заливают.</summary>
+        void ApplyReliefTo(List<VoronoiCell> cells, ReliefLevel level)
         {
-            if (mapRenderer == null || selectionController == null) return;
-            var selected = selectionController.GetSelectedCells().ToList();
-            if (selected.Count == 0) return;
-            mapRenderer.ClearAllOverrides(selected);
+            foreach (var cell in cells)
+            {
+                bool isWater = cell.EffectiveIsOcean || cell.EffectiveIsLake;
+
+                if (level == ReliefLevel.Water)
+                {
+                    mapRenderer.BrushSetWater(cell, makeLand: false);
+                    continue;
+                }
+
+                if (isWater) mapRenderer.BrushSetWater(cell, makeLand: true);
+
+                if (level == ReliefLevel.Mountain) mapRenderer.BrushSetMountain(cell, make: true);
+                else if (cell.EffectiveElevation >= Mountains.MountainLayer.MountainElevation)
+                    mapRenderer.BrushSetMountain(cell, make: false);
+            }
+            mapRenderer.RebakeAffectedCells(cells);
+            mapRenderer.ReliefChangedLive();
         }
 
-        // ── UI Construction ──────────────────────────────────────────────────────
+        void ResetSelection()
+        {
+            selectionController?.ClearSelection();
+            selectionRelief = null;
+            selectionBiome = null;
+            selectionReliefDropdown?.SetValue("Не менять");
+            selectionBiomeDropdown?.SetValue("Не менять");
+        }
+
+        // ── Сборка ───────────────────────────────────────────────────────────────
 
         void BuildUI()
         {
@@ -266,374 +270,336 @@ namespace WorldGen.Rendering
             canvasGO.transform.SetParent(transform, false);
             var canvas = canvasGO.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 60;
+            // Выше докера слоёв: всплывашка из полосы обязана лечь поверх него, они пересекаются
+            // в правом верхнем углу.
+            canvas.sortingOrder = MapChromeMetrics.SortOptions;
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
-            var canvasTransform = canvasGO.transform;
+            canvasTransform = canvasGO.transform;
+            popovers = new MapOptionBarWidgets.PopoverHost(canvasTransform);
 
-            var panelGO = new GameObject("EditorPanel");
-            panelGO.transform.SetParent(canvasTransform, false);
-            var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel);
-            var panelRect = panelGO.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0f, 1f);
-            panelRect.anchorMax = new Vector2(0f, 1f);
-            panelRect.pivot = new Vector2(0f, 1f);
-            // Ниже 46px тулбара + отступ 20. Слагаемое «40px меню» УБРАНО: оболочка workspace ограничивает
-            // этот канвас областью ContentArea вкладки (PaneChromeFrame через MapSurfaceHost), а тот
-            // прямоугольник уже и ниже меню-бара, и ниже полосы вкладок, так что слагаемое считало те же 40
-            // пикселей дважды. Полное обоснование: MapLayersPanel.cs:74.
-            panelRect.anchoredPosition = new Vector2(
-                MapToolStrip.WidthPixels + 20f, -20f - MapToolbarUI.BarHeightPixels);
-            panelRect.sizeDelta = new Vector2(264f, 0f);
+            var toolbar = FindFirstObjectByType<MapToolbarUI>(FindObjectsInactive.Include);
+            var slot = toolbar != null ? toolbar.OptionSlot : null;
+            rowRoot = MapOptionBarWidgets.OptionRow(canvasTransform, slot);
 
-            var layout = panelGO.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(14, 14, 12, 12);
-            layout.spacing = 9f;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandHeight = false;
-            panelGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            // Тени нет — см. MapToolStrip: ДМ убрал размытую кайму у всех панелей карты.
-
-            BuildEditorTab(panelGO.transform);
-            BuildBiomeTooltip(canvasTransform);
+            reliefRow = BuildRow("ReliefRow");
+            BuildReliefRow(reliefRow.transform);
+            biomeRow = BuildRow("BiomeRow");
+            BuildBiomeRow(biomeRow.transform);
+            selectionRow = BuildRow("SelectionRow");
+            BuildSelectionRow(selectionRow.transform);
         }
 
-        void BuildEditorTab(Transform t)
-        {
-            BuildHeaderRow(t);
-
-            selectionPanelRoot = MakeSection(t, "SelectionOverrideSection");
-            BuildSelectionOverrideSection(selectionPanelRoot.transform);
-
-            brushPanelRoot = MakeSection(t, "BrushSection");
-            BuildBrushSection(brushPanelRoot.transform);
-        }
-
-        GameObject MakeSection(Transform t, string name)
+        /// <summary>Один ряд опций: растянут по прорези, элементы в строку, действия справа.</summary>
+        GameObject BuildRow(string name)
         {
             var go = new GameObject(name);
-            go.transform.SetParent(t, false);
-            var vlg = go.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 9f;
-            vlg.childControlWidth = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandHeight = false;
-            go.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            go.transform.SetParent(rowRoot.transform, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var layout = go.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 8f;
+            layout.childControlWidth = true;
+            layout.childForceExpandWidth = false;
+            layout.childControlHeight = true;
+            layout.childForceExpandHeight = false;
+            layout.childAlignment = TextAnchor.MiddleLeft;
             return go;
         }
 
-        void BuildHeaderRow(Transform t)
+        void BuildReliefRow(Transform t)
         {
-            var rowGO = new GameObject("Header");
-            rowGO.transform.SetParent(t, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 20f;
+            int selected = System.Array.IndexOf(ReliefOrder, ReliefLevel.Mountain);
+            int abyss = System.Array.IndexOf(ReliefOrder, ReliefLevel.Abyss);
+            reliefSegments = MapOptionBarWidgets.Segmented(t, builtinFont, ReliefLabels, selected,
+                index => OnLevelChanged(ReliefOrder[index]),
+                new[] { abyss },
+                separatorAfter: abyss);   // земля | вода
 
-            var titleGO = new GameObject("Title");
-            titleGO.transform.SetParent(rowGO.transform, false);
-            headerTitle = titleGO.AddComponent<Text>();
-            headerTitle.text = "Высота";
-            headerTitle.font = builtinFont;
-            headerTitle.fontSize = 14;
-            headerTitle.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(headerTitle, ThemeRole.Txt);
-            headerTitle.alignment = TextAnchor.MiddleLeft;
-            var titleRect = titleGO.GetComponent<RectTransform>();
-            titleRect.anchorMin = new Vector2(0f, 0f);
-            titleRect.anchorMax = new Vector2(1f, 1f);   // раньше 0.6: справа сидела ссылка-переключатель
-            titleRect.offsetMin = Vector2.zero;
-            titleRect.offsetMax = Vector2.zero;
-        }
-
-        // ── Brush section (mockup Screen C) ──────────────────────────────────────
-
-        void BuildBrushSection(Transform t)
-        {
-            levelCaptionGO = AddCaption(t, "ЧТО РИСУЕМ").gameObject;
-            BuildLevelGrid(t);
-
-            // Минимум 1 — «одна клетка»: такой радиус почти всегда не ловит ни одного Site, и
-            // BrushToolController.ApplyStamp падает на клетку прямо под курсором (ровно одну).
-            sizeLabel = BuildLabeledSlider(t, "Размер", 1f, 120f, 42f, out sizeSlider, out sizeValue, out _, isPercent: false, v =>
+            reliefSize = MapOptionBarWidgets.Slider(t, builtinFont, "Размер кисти", 1f, 120f, 42f, v =>
             {
                 if (brushController == null) return;
-                // Один ползунок на два смысла — см. SyncSizeSliderTo.
                 if (currentTarget == BrushTool.Relief && currentLevel == ReliefLevel.River)
                     brushController.riverWidth = v;
-                else brushController.brushRadius = v;
+                else
+                    brushController.brushRadius = v;
             });
 
-            // Числа вида гор сюда НЕ выносятся, и в инспекторе слоя их тоже нет: они постоянные.
-            // Пока каждое было ползунком, вид на карте зависел от того, что случайно записано в
-            // сцене, — и дважды подряд расходился с превью, которое ДМ одобрил.
-
-            BuildBiomePaletteSection(t);
-
-            AddWideButton(t, "Отменить всё", () => mapRenderer?.UndoAllBrushStrokes());
+            MapOptionBarWidgets.Spacer(t);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Отменить всё", BarActionKind.Danger,
+                () => mapRenderer?.UndoAllBrushStrokes());
         }
 
-        /// <summary>Ряд «что рисуем» — пять вариантов кисти рельефа в две колонки. Вытеснение
-        /// друг друга живёт не здесь, а в BrushToolController.ApplyRelief; панель только выбирает.</summary>
-        void BuildLevelGrid(Transform t)
+        void BuildBiomeRow(Transform t)
         {
-            var gridGO = new GameObject("LevelGrid");
-            gridGO.transform.SetParent(t, false);
-            levelGridGO = gridGO;
-            var grid = gridGO.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(115f, 28f);
-            grid.spacing = new Vector2(6f, 6f);
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 2;
-            // Высота под ТРИ ряда: пять кнопок в две колонки. Число рядов приходится держать
-            // руками — у сетки высота не считается по содержимому, и недосчитанный ряд вылезает
-            // за отведённое место и наезжает на то, что ниже.
-            gridGO.AddComponent<LayoutElement>().preferredHeight = 28f * 3f + 6f * 2f;
+            biomeDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont,
+                BiomeDisplayName(BiomeMatrix.Get(biomeCell.t, biomeCell.m)), () => ToggleBiomePopover());
 
-            AddLevelButton(gridGO.transform, ReliefLevel.Mountain, "Горы");
-            AddLevelButton(gridGO.transform, ReliefLevel.Plain,    "Равнина");
-            AddLevelButton(gridGO.transform, ReliefLevel.Water,    "Водоём");
-            AddLevelButton(gridGO.transform, ReliefLevel.River,    "Реки");
-            AddLevelButton(gridGO.transform, ReliefLevel.Abyss,    "Бездна");
+            biomeSize = MapOptionBarWidgets.Slider(t, builtinFont, "Размер кисти", 1f, 120f, 42f, v =>
+            {
+                if (brushController != null) brushController.brushRadius = v;
+            });
+
+            MapOptionBarWidgets.Spacer(t);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Отменить всё", BarActionKind.Danger,
+                () => mapRenderer?.UndoAllBrushStrokes());
+
+            SetBiomeCell(biomeCell.t, biomeCell.m);
         }
 
-        void AddLevelButton(Transform parent, ReliefLevel level, string label)
+        void BuildSelectionRow(Transform t)
         {
-            bool ready = level != ReliefLevel.Abyss;
+            selectionCountLabel = MapOptionBarWidgets.Label(t, builtinFont, "выбрано 0",
+                MapOptionBarWidgets.TextSize, ThemeRole.Mut);
 
-            var go = new GameObject($"Level_{level}");
+            selectionReliefDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Не менять",
+                () => ToggleSelectionReliefPopover());
+            selectionBiomeDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Не менять",
+                () => ToggleSelectionBiomePopover());
+
+            selectionSize = MapOptionBarWidgets.Slider(t, builtinFont, "Размер выделения", 8f, 120f, 42f, v =>
+            {
+                if (selectionController != null) selectionController.SelectionRadius = v;
+            });
+
+            MapOptionBarWidgets.Spacer(t);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Применить", BarActionKind.Primary, ApplySelection);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Сбросить", BarActionKind.Normal, ResetSelection);
+        }
+
+        // ── Всплывашки ───────────────────────────────────────────────────────────
+
+        void ToggleBiomePopover()
+        {
+            popovers.Toggle("biome", biomeDropdown.Rect, 330f,
+                parent => BuildBiomePopover(parent), biomeDropdown.SetOpen);
+        }
+
+        /// <summary>Две колонки: слева готовые названия, справа матрица тепло × влага. Оба пути
+        /// ведут к ОДНОЙ величине — готовое название просто ставит свою клетку матрицы, иначе
+        /// два списка разошлись бы уже на первом расхождении.</summary>
+        void BuildBiomePopover(Transform parent)
+        {
+            var columns = new GameObject("Columns");
+            columns.transform.SetParent(parent, false);
+            columns.AddComponent<RectTransform>();
+            var h = columns.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 12f;
+            h.childControlWidth = true;
+            h.childForceExpandWidth = false;
+            h.childControlHeight = true;
+            h.childForceExpandHeight = false;
+            h.childAlignment = TextAnchor.UpperLeft;
+
+            BuildBiomePresets(columns.transform);
+            BuildBiomeMatrix(columns.transform);
+        }
+
+        void BuildBiomePresets(Transform parent)
+        {
+            var col = new GameObject("Presets");
+            col.transform.SetParent(parent, false);
+            col.AddComponent<RectTransform>();
+            var v = col.AddComponent<VerticalLayoutGroup>();
+            v.spacing = 4f;
+            v.childControlWidth = true;
+            v.childForceExpandWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandHeight = false;
+            col.AddComponent<LayoutElement>().preferredWidth = 170f;
+
+            MapOptionBarWidgets.Label(col.transform, builtinFont, "ГОТОВЫЕ",
+                MapOptionBarWidgets.CaptionSize, ThemeRole.Mut);
+
+            var grid = new GameObject("Grid");
+            grid.transform.SetParent(col.transform, false);
+            grid.AddComponent<RectTransform>();
+            var g = grid.AddComponent<GridLayoutGroup>();
+            g.cellSize = new Vector2(81f, 22f);
+            g.spacing = new Vector2(4f, 4f);
+            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            g.constraintCount = 2;
+            grid.AddComponent<LayoutElement>().preferredHeight = 4 * 22f + 3 * 4f;
+
+            foreach (var biome in PresetBiomes)
+            {
+                var cell = BiomeMatrix.RepresentativeClimate(biome);
+                if (!cell.HasValue) continue;   // биома нет в матрице — кнопке некуда вести
+                var (t, m) = cell.Value;
+                bool on = biomeCell == (t, m);
+
+                var go = new GameObject($"Preset_{biome}");
+                go.transform.SetParent(grid.transform, false);
+                var img = go.AddComponent<Image>();
+                ThemeService.Tag(img, on ? ThemeRole.Accent : ThemeRole.Elev);
+                var btn = go.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.onClick.AddListener(() =>
+                {
+                    SetBiomeCell(t, m);
+                    popovers.CloseCurrent();
+                });
+
+                var text = MapOptionBarWidgets.Label(go.transform, builtinFont, BiomeDisplayName(biome),
+                    MapOptionBarWidgets.TextSize, on ? ThemeRole.AccentInk : ThemeRole.Txt,
+                    TextAnchor.MiddleCenter, false, false);
+                text.raycastTarget = false;
+                var tr = text.GetComponent<RectTransform>();
+                tr.anchorMin = Vector2.zero;
+                tr.anchorMax = Vector2.one;
+                tr.sizeDelta = Vector2.zero;
+                tr.anchoredPosition = Vector2.zero;
+            }
+        }
+
+        void BuildBiomeMatrix(Transform parent)
+        {
+            var col = new GameObject("Matrix");
+            col.transform.SetParent(parent, false);
+            col.AddComponent<RectTransform>();
+            var v = col.AddComponent<VerticalLayoutGroup>();
+            v.spacing = 4f;
+            v.childControlWidth = true;
+            v.childForceExpandWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandHeight = false;
+
+            MapOptionBarWidgets.Label(col.transform, builtinFont, "ТЕПЛО →",
+                MapOptionBarWidgets.CaptionSize, ThemeRole.Mut);
+
+            var grid = new GameObject("Grid");
+            grid.transform.SetParent(col.transform, false);
+            grid.AddComponent<RectTransform>();
+            var g = grid.AddComponent<GridLayoutGroup>();
+            g.cellSize = new Vector2(20f, 20f);
+            g.spacing = new Vector2(2f, 2f);
+            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            g.constraintCount = 5;
+            grid.AddComponent<LayoutElement>().preferredHeight = 5 * 20f + 4 * 2f;
+
+            // Строки — влажность сверху вниз, столбцы — тепло слева направо: так подписаны оси
+            // в макете. В самой матрице порядок индексов обратный (Get(тепло, влага)).
+            for (int m = 4; m >= 0; m--)
+                for (int t = 0; t < 5; t++)
+                {
+                    int tt = t, mm = m;
+                    var biome = BiomeMatrix.Get(tt, mm);
+                    var go = new GameObject($"Cell_{tt}_{mm}");
+                    go.transform.SetParent(grid.transform, false);
+                    var img = go.AddComponent<Image>();
+                    bool on = biomeCell == (tt, mm);
+                    // Шахматка по чётности: без неё сетка серых квадратов сливается в поле.
+                    ThemeService.Tag(img, on ? ThemeRole.Accent
+                        : ((tt + mm) % 2 == 0 ? ThemeRole.Elev : ThemeRole.Panel2));
+                    var btn = go.AddComponent<Button>();
+                    btn.targetGraphic = img;
+                    btn.onClick.AddListener(() =>
+                    {
+                        SetBiomeCell(tt, mm);
+                        popovers.CloseCurrent();
+                    });
+                    MapOptionBarWidgets.OnHover(go,
+                        () => { if (matrixNameLabel != null) matrixNameLabel.text = BiomeDisplayName(biome); },
+                        () => { if (matrixNameLabel != null) matrixNameLabel.text = CurrentBiomeName; });
+                }
+
+            MapOptionBarWidgets.Label(col.transform, builtinFont, "↓ ВЛАГА",
+                MapOptionBarWidgets.CaptionSize, ThemeRole.Mut);
+            matrixNameLabel = MapOptionBarWidgets.Label(col.transform, builtinFont, CurrentBiomeName,
+                MapOptionBarWidgets.TextSize, ThemeRole.Accent);
+        }
+
+        Text matrixNameLabel;
+
+        string CurrentBiomeName => BiomeDisplayName(BiomeMatrix.Get(biomeCell.t, biomeCell.m));
+
+        void SetBiomeCell(int t, int m)
+        {
+            biomeCell = (t, m);
+            if (brushController != null) brushController.selectedClimateCell = (t, m);
+            biomeDropdown?.SetValue(CurrentBiomeName);
+            if (matrixNameLabel != null) matrixNameLabel.text = CurrentBiomeName;
+        }
+
+        void ToggleSelectionReliefPopover()
+        {
+            popovers.Toggle("selRelief", selectionReliefDropdown.Rect, 150f, parent =>
+            {
+                AddPopoverRow(parent, "Не менять", () => { selectionRelief = null; selectionReliefDropdown.SetValue("Не менять"); }, false);
+                foreach (var level in SelectionReliefOrder)
+                {
+                    var lv = level;
+                    bool abyss = lv == ReliefLevel.Abyss;
+                    AddPopoverRow(parent, ReliefLabels[System.Array.IndexOf(ReliefOrder, lv)], () =>
+                    {
+                        selectionRelief = lv;
+                        selectionReliefDropdown.SetValue(ReliefLabels[System.Array.IndexOf(ReliefOrder, lv)]);
+                    }, abyss);
+                }
+            }, selectionReliefDropdown.SetOpen);
+        }
+
+        void ToggleSelectionBiomePopover()
+        {
+            popovers.Toggle("selBiome", selectionBiomeDropdown.Rect, 186f, parent =>
+            {
+                AddPopoverRow(parent, "Не менять", () => { selectionBiome = null; selectionBiomeDropdown.SetValue("Не менять"); }, false);
+                // Только готовые названия: значения здесь задаются списком, а не мазком, и матрица
+                // 5 × 5 для выбора одного значения — лишний способ сделать то же самое.
+                foreach (var biome in PresetBiomes)
+                {
+                    var b = biome;
+                    AddPopoverRow(parent, BiomeDisplayName(b), () =>
+                    {
+                        selectionBiome = b;
+                        selectionBiomeDropdown.SetValue(BiomeDisplayName(b));
+                    }, false);
+                }
+            }, selectionBiomeDropdown.SetOpen);
+        }
+
+        /// <summary>Строка списка во всплывашке. Выключенная — видна, но не нажимается («Бездна»).</summary>
+        void AddPopoverRow(Transform parent, string label, System.Action onPick, bool disabled)
+        {
+            var go = new GameObject($"Row_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ready ? ThemeRole.Elev : ThemeRole.Panel2);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.interactable = ready;
-            btn.onClick.AddListener(() => OnLevelChanged(level));
+            ThemeService.Tag(img, ThemeRole.Panel2);
+            go.AddComponent<LayoutElement>().preferredHeight = 22f;
 
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, ready ? ThemeRole.Txt : ThemeRole.Mut);
-            text.alignment = TextAnchor.MiddleCenter;
-            var tr = textGO.GetComponent<RectTransform>();
+            if (!disabled)
+            {
+                var btn = go.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.onClick.AddListener(() =>
+                {
+                    onPick?.Invoke();
+                    popovers.CloseCurrent();
+                });
+            }
+
+            var text = MapOptionBarWidgets.Label(go.transform, builtinFont, label,
+                MapOptionBarWidgets.TextSize, disabled ? ThemeRole.Disabled : ThemeRole.Txt,
+                TextAnchor.MiddleLeft, false, false);
+            text.raycastTarget = false;
+            var tr = text.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
-
-            levelBg[level] = img;
-            levelTxt[level] = text;
+            tr.offsetMin = new Vector2(9f, 0f);
+            tr.offsetMax = new Vector2(-9f, 0f);
         }
 
-        /// <summary>Возвращает Text ПОДПИСИ слайдера — её текст может меняться на лету (у реки
-        /// «Размер» становится «Шириной реки», см. SyncSizeSliderTo).</summary>
-        /// <param name="format">Своя подпись значения. Без неё число читается как «N px» — верно для
-        /// размеров, но не для множителя высоты и не для «размаха тона», у которого ноль значит
-        /// «по массиву», а не «нисколько».</param>
-        Text BuildLabeledSlider(Transform t, string label, float min, float max, float def,
-                                out Slider slider, out Text valueLabel, out GameObject groupGO, bool isPercent,
-                                System.Action<float> onChanged, System.Func<float, string> format = null)
-        {
-            // Контейнер группирует "подпись+значение" и слайдер вплотную (иначе межэлементный
-            // отступ VLG разносит их так же, как соседние блоки, и группа теряется).
-            groupGO = new GameObject($"{label}Group");
-            groupGO.transform.SetParent(t, false);
-            var gvlg = groupGO.AddComponent<VerticalLayoutGroup>();
-            gvlg.spacing = 3f;
-            gvlg.childControlWidth = true;
-            gvlg.childForceExpandWidth = true;
-            gvlg.childControlHeight = true;
-            gvlg.childForceExpandHeight = false;
-            groupGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        // ── Названия биомов ──────────────────────────────────────────────────────
 
-            // Строка: подпись слева + значение справа (Accent).
-            var headGO = new GameObject($"{label}Head");
-            headGO.transform.SetParent(groupGO.transform, false);
-            headGO.AddComponent<LayoutElement>().preferredHeight = 16f;
+        /// <summary>Список «готовых» живёт в BiomeMatrix: это утверждение о матрице (каждое имя
+        /// обязано в ней найтись), и только там его проверяет стенд.</summary>
+        static Biome[] PresetBiomes => BiomeMatrix.Presets;
 
-            var labelGO = new GameObject("Label");
-            labelGO.transform.SetParent(headGO.transform, false);
-            var labelText = labelGO.AddComponent<Text>();
-            labelText.text = label;
-            labelText.font = builtinFont;
-            labelText.fontSize = 12;
-            ThemeService.Tag(labelText, ThemeRole.Txt);
-            labelText.alignment = TextAnchor.MiddleLeft;
-            var labelRect = labelGO.GetComponent<RectTransform>();
-            labelRect.anchorMin = new Vector2(0f, 0f);
-            labelRect.anchorMax = new Vector2(0.6f, 1f);
-            labelRect.offsetMin = Vector2.zero;
-            labelRect.offsetMax = Vector2.zero;
-
-            var valGO = new GameObject("Value");
-            valGO.transform.SetParent(headGO.transform, false);
-            valueLabel = valGO.AddComponent<Text>();
-            valueLabel.font = builtinFont;
-            valueLabel.fontSize = 11;
-            ThemeService.Tag(valueLabel, ThemeRole.Accent);
-            valueLabel.alignment = TextAnchor.MiddleRight;
-            var valRect = valGO.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.4f, 0f);
-            valRect.anchorMax = new Vector2(1f, 1f);
-            valRect.offsetMin = Vector2.zero;
-            valRect.offsetMax = Vector2.zero;
-
-            // Слайдер под строкой.
-            var sliderGO = new GameObject($"{label}Slider");
-            sliderGO.transform.SetParent(groupGO.transform, false);
-            slider = BuildSlider(sliderGO, def, min, max);
-            sliderGO.AddComponent<LayoutElement>().preferredHeight = 14f;
-
-            var valText = valueLabel;
-            System.Action<float> refresh = v =>
-                valText.text = format != null ? format(v)
-                             : isPercent ? $"{Mathf.RoundToInt(v * 100f)}%"
-                                         : $"{Mathf.RoundToInt(v)} px";
-            refresh(def);
-            slider.onValueChanged.AddListener(v => { refresh(v); onChanged?.Invoke(v); });
-            onChanged?.Invoke(def);
-            return labelText;
-        }
-
-        // ── Contextual biome palette (in-panel section, Brush + target = Biome) ───
-
-        void BuildBiomePaletteSection(Transform t)
-        {
-            var sectionGO = new GameObject("BiomePalette");
-            sectionGO.transform.SetParent(t, false);
-            var vlg = sectionGO.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 4f; vlg.childControlWidth = true; vlg.childForceExpandWidth = true;
-            vlg.childControlHeight = true; vlg.childForceExpandHeight = false;
-            sectionGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            AddCaption(sectionGO.transform, "БИОМ = ТЕМПЕРАТУРА × ВЛАЖНОСТЬ");
-
-            // 6×6 grid: top-left corner blank, top row = moisture captions, left column = temperature captions.
-            var gridGO = new GameObject("MatrixGrid");
-            gridGO.transform.SetParent(sectionGO.transform, false);
-            var grid = gridGO.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(38f, 24f);
-            grid.spacing = new Vector2(2f, 2f);
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 6;
-            gridGO.AddComponent<LayoutElement>().preferredHeight = 6 * 24f + 5 * 2f;
-
-            AddMatrixCorner(gridGO.transform);                              // (0,0) blank
-            for (int m = 0; m < 5; m++) AddMatrixCaption(gridGO.transform, MoistShort[m]); // moisture header
-            for (int tl = 0; tl < 5; tl++)
-            {
-                AddMatrixCaption(gridGO.transform, TempShort[tl]);          // temp row label
-                for (int ml = 0; ml < 5; ml++) AddMatrixSwatch(gridGO.transform, tl, ml);
-            }
-
-            biomePaletteRoot = sectionGO;
-            sectionGO.SetActive(false);
-        }
-
-        void AddMatrixCorner(Transform parent)
-        {
-            var go = new GameObject("Corner"); go.transform.SetParent(parent, false);
-            go.AddComponent<LayoutElement>();
-        }
-
-        void AddMatrixCaption(Transform parent, string label)
-        {
-            var go = new GameObject("Cap"); go.transform.SetParent(parent, false);
-            var txt = go.AddComponent<Text>();
-            txt.text = label; txt.font = builtinFont; txt.fontSize = 9;
-            ThemeService.Tag(txt, ThemeRole.Mut); txt.alignment = TextAnchor.MiddleCenter;
-        }
-
-        void AddMatrixSwatch(Transform parent, int tLevel, int mLevel)
-        {
-            var biome = BiomeMatrix.Get(tLevel, mLevel);
-            var go = new GameObject($"Swatch_{tLevel}_{mLevel}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            var swatchTheme = mapRenderer != null ? mapRenderer.paletteTheme : WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight;
-            img.color = WorldGen.Rendering.MapRaster.MapPalette.GetBiomeColor(swatchTheme, biome); // per-biome colour from the active map palette (matches map)
-            var outline = go.AddComponent<Outline>();
-            outline.effectColor = ThemeService.Get(ThemeRole.Accent);
-            outline.effectDistance = new Vector2(2f, -2f);
-            outline.enabled = false;
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => OnClimateCellSelected(tLevel, mLevel));
-            cellOutline[(tLevel, mLevel)] = outline;
-
-            var trigger = go.AddComponent<EventTrigger>();
-            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
-            enter.callback.AddListener(_ => ShowBiomeTooltip(biome, go));   // reuse existing tooltip
-            trigger.triggers.Add(enter);
-            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
-            exit.callback.AddListener(_ => HideBiomeTooltip());
-            trigger.triggers.Add(exit);
-        }
-
-        void OnClimateCellSelected(int tLevel, int mLevel)
-        {
-            if (brushController != null) brushController.selectedClimateCell = (tLevel, mLevel);
-            foreach (var kvp in cellOutline)
-            {
-                bool on = kvp.Key == (tLevel, mLevel);
-                kvp.Value.effectColor = ThemeService.Get(ThemeRole.Accent);
-                kvp.Value.enabled = on;
-            }
-        }
-
-        // ── Biome tooltip (hover a swatch → show its biome name) ──────────────────
-
-        void BuildBiomeTooltip(Transform canvasTransform)
-        {
-            biomeTooltipGO = new GameObject("BiomeTooltip");
-            biomeTooltipGO.transform.SetParent(canvasTransform, false);
-            var img = biomeTooltipGO.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Panel2);
-            img.raycastTarget = false;
-            var hlg = biomeTooltipGO.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(8, 8, 3, 3);
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
-            var fitter = biomeTooltipGO.AddComponent<ContentSizeFitter>();
-            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            var rect = biomeTooltipGO.GetComponent<RectTransform>();
-            rect.pivot = new Vector2(0.5f, 0f); // якорь снизу-по-центру: ставим над образцом
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(biomeTooltipGO.transform, false);
-            biomeTooltipText = textGO.AddComponent<Text>();
-            biomeTooltipText.font = builtinFont;
-            biomeTooltipText.fontSize = 11;
-            ThemeService.Tag(biomeTooltipText, ThemeRole.Txt);
-            biomeTooltipText.alignment = TextAnchor.MiddleCenter;
-            biomeTooltipText.raycastTarget = false;
-
-            biomeTooltipGO.SetActive(false);
-        }
-
-        void ShowBiomeTooltip(Biome biome, GameObject swatch)
-        {
-            if (biomeTooltipGO == null) return;
-            biomeTooltipText.text = BiomeDisplayName(biome);
-            biomeTooltipGO.SetActive(true);
-            biomeTooltipGO.transform.SetAsLastSibling(); // поверх остального на канвасе
-            // Оба на одном ScreenSpaceOverlay-канвасе → position в экранных пикселях; ставим над образцом.
-            biomeTooltipGO.GetComponent<RectTransform>().position = swatch.transform.position + new Vector3(0f, 22f, 0f);
-        }
-
-        void HideBiomeTooltip()
-        {
-            if (biomeTooltipGO != null) biomeTooltipGO.SetActive(false);
-        }
-
-        static string BiomeDisplayName(Biome b)
+        public static string BiomeDisplayName(Biome b)
         {
             switch (b)
             {
@@ -660,398 +626,6 @@ namespace WorldGen.Rendering
                 case Biome.TropicalForest: return "Тропический лес";
                 default: return b.ToString();
             }
-        }
-
-        // ── Selection & Override section (preserved from prior extraction) ────────
-
-        void BuildSelectionOverrideSection(Transform t)
-        {
-            selectionCountLabel = AddLabel(t, "Выбрано клеток: 0");
-
-            // Свой радиус кисти выделения (независим от кисти рельефа).
-            BuildLabeledSlider(t, "Размер выделения", 8f, 120f, 42f, out _, out _, out _, isPercent: false, v =>
-            {
-                if (selectionController != null) selectionController.SelectionRadius = v;
-            });
-
-            AddLabel(t, "─── Климат ───", bold: false, role: ThemeRole.Mut);
-            BuildLevelPickerRow(t, "Температура", TempShort, true, tempSegBg,
-                lvl => { selectedTempLevel = lvl; HighlightSeg(tempSegBg, lvl); }, out temperatureToggle);
-            BuildLevelPickerRow(t, "Влажность", MoistShort, true, moistSegBg,
-                lvl => { selectedMoistLevel = lvl; HighlightSeg(moistSegBg, lvl); }, out moistureToggle);
-            HighlightSeg(tempSegBg, selectedTempLevel);
-            HighlightSeg(moistSegBg, selectedMoistLevel);
-
-            AddLabel(t, "─── Ландшафт ───", bold: false, role: ThemeRole.Mut);
-            (elevationSlider, _, elevationToggle) = AddSliderRow(t, "Высота", 0.5f);
-
-            var waterOptions = new List<string>
-                { "Не менять", "Суша (ForceLand)", "Озеро (ForceLake)", "Океан (ForceOcean)" };
-            (waterDropdown, waterToggle) = AddDropdownRow(t, "Water-статус", waterOptions);
-
-            var landBiomes = new List<Biome>();
-            foreach (Biome b in System.Enum.GetValues(typeof(Biome)))
-                if (BiomeMatrix.RepresentativeClimate(b).HasValue) landBiomes.Add(b);   // land biomes only
-            selectionLandBiomes = landBiomes;
-            var biomeNames = new List<string>();
-            foreach (var b in landBiomes) biomeNames.Add(BiomeDisplayName(b));
-            (biomeDropdown, biomeToggle) = AddDropdownRow(t, "Задать климат биома", biomeNames);
-
-            AddWideButton(t, "Применить к выбору", ApplyOverride, ThemeRole.Accent);
-            AddWideButton(t, "Очистить все override", ClearAllOverridesOnSelection, ThemeRole.Danger);
-            AddWideButton(t, "Сбросить выбор", () => selectionController?.ClearSelection());
-        }
-
-        void BuildLevelPickerRow(Transform parent, string label, string[] names, bool defaultOn,
-                                 Dictionary<int, Image> segBg, System.Action<int> onPick, out Toggle toggle)
-        {
-            var rowGO = new GameObject($"{label}Row"); rowGO.transform.SetParent(parent, false);
-            var vlg = rowGO.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 3f; vlg.childControlWidth = true; vlg.childForceExpandWidth = true;
-            vlg.childControlHeight = true; vlg.childForceExpandHeight = false;
-            rowGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            var head = new GameObject("Head"); head.transform.SetParent(rowGO.transform, false);
-            var hh = head.AddComponent<HorizontalLayoutGroup>();
-            hh.spacing = 6f; hh.childControlWidth = false; hh.childControlHeight = false; hh.childForceExpandWidth = false;
-            head.AddComponent<LayoutElement>().preferredHeight = 18f;
-            toggle = AddToggle(head.transform, defaultOn);
-            var lbl = new GameObject("Label"); lbl.transform.SetParent(head.transform, false);
-            var lt = lbl.AddComponent<Text>(); lt.text = label; lt.font = builtinFont; lt.fontSize = 12;
-            ThemeService.Tag(lt, ThemeRole.Txt); lt.alignment = TextAnchor.MiddleLeft;
-            lbl.GetComponent<RectTransform>().sizeDelta = new Vector2(120f, 18f);
-
-            var seg = new GameObject("Seg"); seg.transform.SetParent(rowGO.transform, false);
-            var sh = seg.AddComponent<HorizontalLayoutGroup>();
-            sh.spacing = 2f; sh.childControlWidth = true; sh.childForceExpandWidth = true;
-            sh.childControlHeight = true; sh.childForceExpandHeight = true;
-            seg.AddComponent<LayoutElement>().preferredHeight = 24f;
-            for (int i = 0; i < 5; i++)
-            {
-                int level = i;
-                var b = new GameObject($"L{i}"); b.transform.SetParent(seg.transform, false);
-                var img = b.AddComponent<Image>(); ThemeService.Tag(img, ThemeRole.Elev);
-                var btn = b.AddComponent<Button>(); btn.targetGraphic = img;
-                btn.onClick.AddListener(() => onPick(level));
-                var tg = new GameObject("T"); tg.transform.SetParent(b.transform, false);
-                var tx = tg.AddComponent<Text>(); tx.text = names[i]; tx.font = builtinFont; tx.fontSize = 9;
-                ThemeService.Tag(tx, ThemeRole.Txt); tx.alignment = TextAnchor.MiddleCenter;
-                var tr = tg.GetComponent<RectTransform>(); tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one; tr.sizeDelta = Vector2.zero;
-                segBg[i] = img;
-            }
-        }
-
-        void HighlightSeg(Dictionary<int, Image> segBg, int level)
-        {
-            foreach (var kvp in segBg)
-                ThemeService.Tag(kvp.Value, kvp.Key == level ? ThemeRole.Accent : ThemeRole.Elev);
-        }
-
-        // ── Shared widget helpers ────────────────────────────────────────────────
-
-        Text AddCaption(Transform parent, string text)
-        {
-            var go = new GameObject("Caption");
-            go.transform.SetParent(parent, false);
-            var label = go.AddComponent<Text>();
-            label.text = text;
-            label.font = builtinFont;
-            label.fontSize = 10;
-            label.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(label, ThemeRole.Mut);
-            label.alignment = TextAnchor.MiddleLeft;
-            go.AddComponent<LayoutElement>().preferredHeight = 14f;
-            return label;
-        }
-
-        Text AddLabel(Transform parent, string text, bool bold = false, ThemeRole? role = null)
-        {
-            var go = new GameObject("Label");
-            go.transform.SetParent(parent, false);
-            var label = go.AddComponent<Text>();
-            label.text = text;
-            label.font = builtinFont;
-            label.fontSize = bold ? 15 : 12;
-            label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
-            ThemeService.Tag(label, role ?? ThemeRole.Txt);
-            label.alignment = TextAnchor.MiddleLeft;
-            go.AddComponent<LayoutElement>().preferredHeight = bold ? 20f : 16f;
-            return label;
-        }
-
-        void AddWideButton(Transform parent, string label, System.Action onClick, ThemeRole? role = null)
-        {
-            var go = new GameObject($"Btn_{label}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            var backgroundRole = role ?? ThemeRole.Elev;
-            ThemeService.Tag(img, backgroundRole);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            go.AddComponent<LayoutElement>().preferredHeight = 32f;
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, backgroundRole == ThemeRole.Accent ? ThemeRole.AccentInk : ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleCenter;
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
-        }
-
-        void BuildDropdownTemplate(Dropdown dropdown, GameObject dropdownGO)
-        {
-            var templateGO = new GameObject("Template");
-            templateGO.transform.SetParent(dropdownGO.transform, false);
-            var templateRect = templateGO.AddComponent<RectTransform>();
-            templateRect.anchorMin = new Vector2(0f, 0f);
-            templateRect.anchorMax = new Vector2(1f, 0f);
-            templateRect.pivot = new Vector2(0.5f, 1f);
-            templateRect.anchoredPosition = new Vector2(0f, 2f);
-            templateRect.sizeDelta = new Vector2(0f, 150f);
-
-            var templateBg = templateGO.AddComponent<Image>();
-            ThemeService.Tag(templateBg, ThemeRole.Panel2);
-            var templateCanvas = templateGO.AddComponent<Canvas>();
-            templateCanvas.overrideSorting = true;
-            templateCanvas.sortingOrder = 30000;
-            templateGO.AddComponent<GraphicRaycaster>();
-
-            var scrollRect = templateGO.AddComponent<ScrollRect>();
-            scrollRect.horizontal = false;
-            scrollRect.movementType = ScrollRect.MovementType.Clamped;
-
-            var viewportGO = new GameObject("Viewport");
-            viewportGO.transform.SetParent(templateGO.transform, false);
-            var viewportRect = viewportGO.AddComponent<RectTransform>();
-            viewportRect.anchorMin = Vector2.zero;
-            viewportRect.anchorMax = Vector2.one;
-            viewportRect.sizeDelta = Vector2.zero;
-            viewportRect.pivot = new Vector2(0f, 1f);
-            viewportGO.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.01f);
-            viewportGO.AddComponent<Mask>().showMaskGraphic = false;
-
-            var contentGO = new GameObject("Content");
-            contentGO.transform.SetParent(viewportGO.transform, false);
-            var contentRect = contentGO.AddComponent<RectTransform>();
-            contentRect.anchorMin = new Vector2(0f, 1f);
-            contentRect.anchorMax = new Vector2(1f, 1f);
-            contentRect.pivot = new Vector2(0.5f, 1f);
-            contentRect.sizeDelta = new Vector2(0f, 28f);
-
-            var itemGO = new GameObject("Item");
-            itemGO.transform.SetParent(contentGO.transform, false);
-            var itemRect = itemGO.AddComponent<RectTransform>();
-            itemRect.anchorMin = new Vector2(0f, 0.5f);
-            itemRect.anchorMax = new Vector2(1f, 0.5f);
-            itemRect.sizeDelta = new Vector2(0f, 26f);
-            var itemToggle = itemGO.AddComponent<Toggle>();
-
-            var itemBgGO = new GameObject("Item Background");
-            itemBgGO.transform.SetParent(itemGO.transform, false);
-            var itemBg = itemBgGO.AddComponent<Image>();
-            ThemeService.Tag(itemBg, ThemeRole.AccentSoft);
-            var itemBgRect = itemBgGO.GetComponent<RectTransform>();
-            itemBgRect.anchorMin = Vector2.zero;
-            itemBgRect.anchorMax = Vector2.one;
-            itemBgRect.sizeDelta = Vector2.zero;
-            itemToggle.targetGraphic = itemBg;
-
-            var itemCheckGO = new GameObject("Item Checkmark");
-            itemCheckGO.transform.SetParent(itemGO.transform, false);
-            var itemCheck = itemCheckGO.AddComponent<Image>();
-            ThemeService.Tag(itemCheck, ThemeRole.Accent);
-            var itemCheckRect = itemCheckGO.GetComponent<RectTransform>();
-            itemCheckRect.anchorMin = new Vector2(0f, 0.5f);
-            itemCheckRect.anchorMax = new Vector2(0f, 0.5f);
-            itemCheckRect.sizeDelta = new Vector2(16f, 16f);
-            itemCheckRect.anchoredPosition = new Vector2(10f, 0f);
-            itemToggle.graphic = itemCheck;
-
-            var itemLabelGO = new GameObject("Item Label");
-            itemLabelGO.transform.SetParent(itemGO.transform, false);
-            var itemLabel = itemLabelGO.AddComponent<Text>();
-            itemLabel.font = builtinFont;
-            itemLabel.fontSize = 12;
-            ThemeService.Tag(itemLabel, ThemeRole.Txt);
-            itemLabel.alignment = TextAnchor.MiddleLeft;
-            var itemLabelRect = itemLabelGO.GetComponent<RectTransform>();
-            itemLabelRect.anchorMin = new Vector2(0f, 0f);
-            itemLabelRect.anchorMax = new Vector2(1f, 1f);
-            itemLabelRect.offsetMin = new Vector2(28f, 1f);
-            itemLabelRect.offsetMax = new Vector2(-8f, -1f);
-
-            scrollRect.content = contentRect;
-            scrollRect.viewport = viewportRect;
-            dropdown.template = templateRect;
-            dropdown.itemText = itemLabel;
-            templateGO.SetActive(false);
-        }
-
-        (Slider, Text, Toggle) AddSliderRow(Transform parent, string label, float defaultValue)
-        {
-            var rowGO = new GameObject($"{label}Row");
-            rowGO.transform.SetParent(parent, false);
-            var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hLayout.spacing = 6f;
-            hLayout.childControlWidth = false;
-            hLayout.childControlHeight = false;
-            hLayout.childForceExpandWidth = false;
-
-            var toggle = AddToggle(rowGO.transform, true);
-
-            var labelGO = new GameObject("Label");
-            labelGO.transform.SetParent(rowGO.transform, false);
-            var labelText = labelGO.AddComponent<Text>();
-            labelText.text = label;
-            labelText.font = builtinFont;
-            labelText.fontSize = 12;
-            ThemeService.Tag(labelText, ThemeRole.Txt);
-            labelText.alignment = TextAnchor.MiddleLeft;
-            labelGO.GetComponent<RectTransform>().sizeDelta = new Vector2(84f, 20f);
-
-            var sliderGO = new GameObject("Slider");
-            sliderGO.transform.SetParent(rowGO.transform, false);
-            var slider = BuildSlider(sliderGO, defaultValue, 0f, 1f);
-            sliderGO.GetComponent<RectTransform>().sizeDelta = new Vector2(68f, 20f);
-
-            var valueGO = new GameObject("Value");
-            valueGO.transform.SetParent(rowGO.transform, false);
-            var valueText = valueGO.AddComponent<Text>();
-            valueText.text = defaultValue.ToString("F2");
-            valueText.font = builtinFont;
-            valueText.fontSize = 12;
-            ThemeService.Tag(valueText, ThemeRole.Txt);
-            valueText.alignment = TextAnchor.MiddleLeft;
-            valueGO.GetComponent<RectTransform>().sizeDelta = new Vector2(30f, 20f);
-
-            slider.onValueChanged.AddListener(v => valueText.text = v.ToString("F2"));
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 20f;
-            return (slider, valueText, toggle);
-        }
-
-        (Dropdown, Toggle) AddDropdownRow(Transform parent, string label, List<string> options)
-        {
-            var rowGO = new GameObject($"{label}Row");
-            rowGO.transform.SetParent(parent, false);
-            var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hLayout.spacing = 6f;
-            hLayout.childControlWidth = false;
-            hLayout.childControlHeight = false;
-            hLayout.childForceExpandWidth = false;
-
-            var toggle = AddToggle(rowGO.transform, false);
-
-            var labelGO = new GameObject("Label");
-            labelGO.transform.SetParent(rowGO.transform, false);
-            var labelText = labelGO.AddComponent<Text>();
-            labelText.text = label;
-            labelText.font = builtinFont;
-            labelText.fontSize = 12;
-            ThemeService.Tag(labelText, ThemeRole.Txt);
-            labelText.alignment = TextAnchor.MiddleLeft;
-            labelGO.GetComponent<RectTransform>().sizeDelta = new Vector2(84f, 22f);
-
-            var dropdownGO = new GameObject("Dropdown");
-            dropdownGO.transform.SetParent(rowGO.transform, false);
-            var dropdown = dropdownGO.AddComponent<Dropdown>();
-            var dropBg = dropdownGO.AddComponent<Image>();
-            ThemeService.Tag(dropBg, ThemeRole.Panel2);
-            dropdown.targetGraphic = dropBg;
-
-            var captionGO = new GameObject("Label");
-            captionGO.transform.SetParent(dropdownGO.transform, false);
-            var captionText = captionGO.AddComponent<Text>();
-            captionText.font = builtinFont;
-            captionText.fontSize = 11;
-            ThemeService.Tag(captionText, ThemeRole.Txt);
-            captionText.alignment = TextAnchor.MiddleLeft;
-            var captionRect = captionGO.GetComponent<RectTransform>();
-            captionRect.anchorMin = new Vector2(0.05f, 0f);
-            captionRect.anchorMax = new Vector2(1f, 1f);
-            captionRect.sizeDelta = Vector2.zero;
-            dropdown.captionText = captionText;
-
-            BuildDropdownTemplate(dropdown, dropdownGO);
-            dropdown.AddOptions(options);
-            dropdown.RefreshShownValue();
-            dropdownGO.GetComponent<RectTransform>().sizeDelta = new Vector2(118f, 22f);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 22f;
-            return (dropdown, toggle);
-        }
-
-        Toggle AddToggle(Transform parent, bool defaultOn)
-        {
-            var go = new GameObject("Toggle");
-            go.transform.SetParent(parent, false);
-            var toggle = go.AddComponent<Toggle>();
-            var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Elev);
-            toggle.targetGraphic = bg;
-            toggle.isOn = defaultOn;
-
-            var checkGO = new GameObject("Check");
-            checkGO.transform.SetParent(go.transform, false);
-            var checkImg = checkGO.AddComponent<Image>();
-            ThemeService.Tag(checkImg, ThemeRole.Accent);
-            var checkRect = checkGO.GetComponent<RectTransform>();
-            checkRect.anchorMin = new Vector2(0.15f, 0.15f);
-            checkRect.anchorMax = new Vector2(0.85f, 0.85f);
-            checkRect.sizeDelta = Vector2.zero;
-            toggle.graphic = checkImg;
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(18f, 18f);
-            return toggle;
-        }
-
-        Slider BuildSlider(GameObject sliderGO, float defaultValue, float min, float max)
-        {
-            var slider = sliderGO.AddComponent<Slider>();
-            slider.minValue = min;
-            slider.maxValue = max;
-            slider.value = defaultValue;
-
-            var bg = new GameObject("Bg");
-            bg.transform.SetParent(sliderGO.transform, false);
-            var bgImg = bg.AddComponent<Image>();
-            ThemeService.Tag(bgImg, ThemeRole.Elev);
-            var bgRect = bg.GetComponent<RectTransform>();
-            bgRect.anchorMin = new Vector2(0f, 0.25f);
-            bgRect.anchorMax = new Vector2(1f, 0.75f);
-            bgRect.sizeDelta = Vector2.zero;
-
-            var fill = new GameObject("Fill");
-            fill.transform.SetParent(sliderGO.transform, false);
-            var fillImg = fill.AddComponent<Image>();
-            ThemeService.Tag(fillImg, ThemeRole.Accent);
-            var fillRect = fill.GetComponent<RectTransform>();
-            fillRect.anchorMin = new Vector2(0f, 0.2f);
-            fillRect.anchorMax = new Vector2(0f, 0.8f);
-            fillRect.sizeDelta = Vector2.zero;
-            slider.fillRect = fillRect;
-
-            var handleArea = new GameObject("HandleArea");
-            handleArea.transform.SetParent(sliderGO.transform, false);
-            var haRect = handleArea.AddComponent<RectTransform>();
-            haRect.anchorMin = Vector2.zero;
-            haRect.anchorMax = Vector2.one;
-            haRect.sizeDelta = Vector2.zero;
-
-            var handle = new GameObject("Handle");
-            handle.transform.SetParent(handleArea.transform, false);
-            var handleImg = handle.AddComponent<Image>();
-            ThemeService.Tag(handleImg, ThemeRole.Accent);
-            var handleRect = handle.GetComponent<RectTransform>();
-            handleRect.sizeDelta = new Vector2(12f, 18f);
-            slider.handleRect = handleRect;
-            slider.targetGraphic = handleImg;
-            slider.direction = Slider.Direction.LeftToRight;
-            return slider;
         }
     }
 }

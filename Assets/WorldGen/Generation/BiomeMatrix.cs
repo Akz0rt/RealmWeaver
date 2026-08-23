@@ -15,6 +15,22 @@ namespace WorldGen.Generation
             /* t4 Жаркий    */ { Biome.Desert,     Biome.Desert,       Biome.Savanna, Biome.TropicalForest, Biome.TropicalForest },
         };
 
+        /// <summary>«Готовые» биомы — короткий список для выбора одним щелчком, вместо тыканья
+        /// в клетку матрицы. Живёт здесь, а не в панели, по двум причинам: это утверждение О
+        /// МАТРИЦЕ (каждое имя обязано в ней найтись), и только здесь его видит стенд.
+        ///
+        /// Список взят из макета панели инструментов, но именами НАСТОЯЩЕЙ матрицы: макет рисовал
+        /// свою сетку 5 × 5 из девяти выдуманных названий, а в движке биомов 21. Подменять матрицу
+        /// ради картинки значило бы либо соврать про то, что красит кисть, либо переписать данные.
+        /// «Болота» в проекте нет — вместо него в ряду «Ледники».</summary>
+        public static readonly Biome[] Presets =
+        {
+            Biome.Tundra, Biome.Steppe,
+            Biome.Taiga,  Biome.Forest,
+            Biome.TropicalForest, Biome.Desert,
+            Biome.Savanna, Biome.Glacier
+        };
+
         /// <summary>5 равных полос по [0,1] → индекс 0..4 (значение 1.0 попадает в 4).</summary>
         public static int Level5(float v) => Math.Clamp((int)(v * 5f), 0, 4);
 
