@@ -63,6 +63,10 @@ namespace WorldGen.Rendering
         ReliefLevel? selectionRelief;
         Biome? selectionBiome;
 
+        /// <summary>Каким жестом сейчас выделяют. Решает одно: показывать ли ползунок толщины —
+        /// у рамки толщины нет, у неё есть два угла.</summary>
+        SelectionGesture currentGesture = SelectionGesture.Lasso;
+
         /// <summary>Порядок клавиш ряда «Рельеф». Земля | вода — черта после «Бездны».</summary>
         static readonly ReliefLevel[] ReliefOrder =
         {
@@ -131,8 +135,15 @@ namespace WorldGen.Rendering
             OnTargetChanged(target);
         }
 
-        /// <summary>Показать «Выбор» — отдельный инструмент столбика.</summary>
-        public void ShowSelection() => SetMode(EditorMode.SelectionOverride);
+        /// <summary>Показать настройки выделения по жесту: лассо или рамка. Жест принадлежит
+        /// инструменту столбика — отдельного переключателя «Лассо / Бокс» в полосе нет, иначе
+        /// два контрола владели бы одним выбором.</summary>
+        public void ShowSelection(SelectionGesture gesture)
+        {
+            if (selectionController != null) selectionController.Gesture = gesture;
+            currentGesture = gesture;
+            SetMode(EditorMode.SelectionOverride);
+        }
 
         /// <summary>Имя инструмента. Совпадает с подписью в столбике и в полосе — иначе нажатое
         /// слева и написанное сверху расходились бы в словах.</summary>
@@ -152,7 +163,13 @@ namespace WorldGen.Rendering
         {
             currentMode = mode;
             bool selectionActive = mode == EditorMode.SelectionOverride;
-            if (selectionController != null) selectionController.enabled = selectionActive;
+            if (selectionController != null)
+            {
+                selectionController.enabled = selectionActive;
+                // Жест подтверждаем ЗАНОВО: контроллер один на два инструмента, и вернуться в
+                // него можно как из лассо, так и из рамки.
+                if (selectionActive) selectionController.Gesture = currentGesture;
+            }
             if (brushController != null) brushController.brushModeActive = !selectionActive;
 
             popovers?.CloseCurrent();
@@ -177,6 +194,9 @@ namespace WorldGen.Rendering
             if (reliefRow != null) reliefRow.SetActive(!selection && currentTarget == BrushTool.Relief);
             if (biomeRow != null) biomeRow.SetActive(!selection && currentTarget == BrushTool.Biome);
             if (selectionRow != null) selectionRow.SetActive(selection);
+            // Толщина обводки есть только у лассо: у рамки нет линии, вдоль которой мерить.
+            if (selectionSize != null)
+                selectionSize.Root.SetActive(selection && currentGesture == SelectionGesture.Lasso);
         }
 
         void OnLevelChanged(ReliefLevel level)
@@ -361,9 +381,9 @@ namespace WorldGen.Rendering
             selectionBiomeDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Не менять",
                 () => ToggleSelectionBiomePopover());
 
-            selectionSize = MapOptionBarWidgets.Slider(t, builtinFont, "Размер выделения", 8f, 120f, 42f, v =>
+            selectionSize = MapOptionBarWidgets.Slider(t, builtinFont, "Толщина обводки", 1f, 20f, 6f, v =>
             {
-                if (selectionController != null) selectionController.SelectionRadius = v;
+                if (selectionController != null) selectionController.LassoThickness = v;
             });
 
             MapOptionBarWidgets.Spacer(t);

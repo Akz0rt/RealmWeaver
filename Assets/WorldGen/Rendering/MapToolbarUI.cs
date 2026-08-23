@@ -45,17 +45,17 @@ namespace WorldGen.Rendering
         /// прямоугольник (MapOptionBarWidgets.OptionRow) — иначе он перестал бы гаснуть вместе
         /// с панелью, и опции двух инструментов стояли бы в полосе разом.</summary>
         public RectTransform OptionSlot { get; private set; }
-        MapTool activeTool = MapTool.Selection;
+        MapTool activeTool = MapTool.Lasso;
         GameObject barCanvasGO;   // the toolbar strip's own canvas (hidden/shown by SetChromeVisible)
 
         void Awake()
         {
             builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildUI();
-            // «Выбор» — стартовый инструмент, и это не произвол: он единственный ничего не меняет
-            // на карте. Начать с кисти значило бы, что первый же случайный щелчок по свежесозданному
-            // миру что-то в нём красит.
-            SelectTool(MapTool.Selection);
+            // «Лассо» — стартовый инструмент, и это не произвол: правило прежнее — стартовым
+            // обязан быть тот, что ничего не меняет на карте. Начать с кисти значило бы, что
+            // первый же случайный щелчок по свежесозданному миру что-то в нём красит.
+            SelectTool(MapTool.Lasso);
             // Докер слоёв раскрыт всегда: слои переехали из выпадашки в постоянную панель справа.
             // Свернуть его в корешок можно будет на узкой вкладке — это чекпоинт C.
             SetLayersPanelOpen(true);
@@ -295,7 +295,8 @@ namespace WorldGen.Rendering
                 case MapTool.Relief: return "Рельеф";
                 case MapTool.Biome:  return "Биом";
                 case MapTool.Poi:    return "Точка";
-                default:             return "Выбор";
+                case MapTool.Box:    return "Бокс";
+                default:             return "Лассо";
             }
         }
 
@@ -327,7 +328,8 @@ namespace WorldGen.Rendering
                 if (panel != null)
                 {
                     if (TryBrushOf(tool, out var brush)) panel.ShowBrush(brush);
-                    else panel.ShowSelection();
+                    else panel.ShowSelection(tool == MapTool.Box ? SelectionGesture.Box
+                                                                 : SelectionGesture.Lasso);
                 }
             }
 

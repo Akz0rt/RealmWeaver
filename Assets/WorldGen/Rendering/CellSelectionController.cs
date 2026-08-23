@@ -8,13 +8,18 @@ using WorldGen.Generation;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// Кистевое выделение области карты для последующего применения override (climate/biome/water/...):
-    /// - Зажать ЛКМ и водить - "закрашивает" область в радиусе кисти (как кисть рельефа) в выделение.
-    /// - Новый мазок БЕЗ Shift - начинает выделение заново.
-    /// - Новый мазок С Shift - добавляет область к уже выделенным (аккумуляция нескольких областей
-    ///   последовательно, потом применяешь override ко всему набору разом).
-    /// Радиус выделения - СВОЙ (selectionRadius, отдельный слайдер в панели), не от кисти рельефа.
-    /// Под курсором рисуется кольцо-превью области, которая выделится.
+    /// Выделение области карты для последующего применения (рельеф, биом). Два ЖЕСТА, и какой
+    /// сейчас — решает выбранный в столбике инструмент:
+    /// - ЛАССО: зажать ЛКМ и обвести область от руки. Мазок это ГРАНИЦА: контур замыкается сам,
+    ///   и выделяется его ВНУТРЕННОСТЬ плюс полоса вдоль самой линии (её ширина — «толщина
+    ///   обводки»). Заливка внутренности — то, чем лассо отличается от прежней кисти по радиусу:
+    ///   обвёл материк — выделен весь материк, а не только клетки под линией.
+    /// - БОКС: зажать ЛКМ и тянуть рамку по двум углам.
+    /// Оба жеста: без Shift новый мазок начинает выделение заново, с Shift — добавляет к нему.
+    /// Пока ведёшь, рисуется сама линия мазка (у бокса — рамка).
+    ///
+    /// Правила «что попало в выделение» живут в SelectionGeometry — чистой геометрии без Unity,
+    /// которую гоняет офлайновый стенд. Здесь только ввод и показ.
     ///
     /// Выбранные клетки подсвечиваются отдельным полупрозрачным overlay-mesh (не трогает основную
     /// карту) - см. RebuildOverlay. Хит-тест - через TryGetSiteHitPoint (работает и в GPU-режиме).
@@ -24,6 +29,10 @@ namespace WorldGen.Rendering
     /// стоит "Input Manager (Old)" вместо "Input System Package (New)" или "Both" - этот
     /// скрипт не будет работать, нужно переключить на New или Both.
     /// </summary>
+    /// <summary>Чем набирают выделение. Жест задаётся выбранным инструментом столбика — отдельного
+    /// переключателя «Лассо / Бокс» нет, иначе два контрола владели бы одним выбором.</summary>
+    public enum SelectionGesture { Lasso, Box }
+
     public class CellSelectionController : MonoBehaviour
     {
         [Header("Источники")]
@@ -32,13 +41,17 @@ namespace WorldGen.Rendering
         public Camera raycastCamera;
         [Tooltip("If assigned, cell selection is suppressed when POI interaction controller has claimed the input.")]
         public PoiInteractionController poiController;
-        [Tooltip("Радиус кисти выделения (мировые единицы) - НЕЗАВИСИМ от кисти рельефа, свой слайдер в панели.")]
-        public float selectionRadius = 42f;
-        [Tooltip("Высота кольца-курсора выделения над картой (Y).")]
+        [Tooltip("Ширина полосы вдоль линии лассо (мировые единицы). Внутренность контура берётся в любом случае — полоса нужна для клеток, чьи центры остались снаружи линии.")]
+        public float lassoThickness = 6f;
+        [Tooltip("Высота линии мазка над картой (Y).")]
         public float cursorHeight = 2f;
         public float cursorLineWidth = 1.6f;
 
-        public float SelectionRadius { get => selectionRadius; set => selectionRadius = Mathf.Max(1f, value); }
+        public float LassoThickness { get => lassoThickness; set => lassoThickness = Mathf.Max(1f, value); }
+
+        /// <summary>Чем сейчас выделяют. Ставит панель настроек по выбранному в столбике
+        /// инструменту: жест принадлежит инструменту, а не отдельному переключателю.</summary>
+        public SelectionGesture Gesture { get; set; } = SelectionGesture.Lasso;
 
         [Header("Внешний вид подсветки")]
         public Color selectionColor = new Color(1f, 1f, 0.2f, 0.45f);
@@ -50,12 +63,18 @@ namespace WorldGen.Rendering
         MeshFilter overlayMeshFilter;
         MeshRenderer overlayMeshRenderer;
         LineRenderer cursorRing;
-        const int CircleSegments = 48;
 
         /// <summary>Срабатывает при любом изменении набора выбранных клеток - UI-панель override должна подписаться на это, чтобы знать текущий выбор.</summary>
         public event System.Action<IReadOnlyCollection<VoronoiCell>> OnSelectionChanged;
 
         bool isDragging;
+        bool strokeAddsToSelection;                       // вёлся ли мазок с Shift
+        readonly List<Vector2> stroke = new List<Vector2>();
+        Vector2 boxStart;
+
+        /// <summary>Насколько далеко должна уехать мышь, чтобы мазок запомнил новую точку.
+        /// Без порога список растёт на каждый кадр стояния на месте, а форму это не уточняет.</summary>
+        const float StrokeMinStep = 3f;
 
         void Awake()
         {
@@ -77,44 +96,115 @@ namespace WorldGen.Rendering
             {
                 // Клик по UI не должен выделять клетки карты "сквозь" интерфейс.
                 if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
+                if (!TryGetSiteUnderCursor(out var start)) return;
+
                 isDragging = true;
-                // Новый мазок без Shift - выделяем заново; с Shift - добавляем к прошлым областям.
-                if (!shiftHeld) selectedCells.Clear();
-                AddAreaUnderCursor();
-                NotifyChanged();
+                strokeAddsToSelection = shiftHeld;
+                stroke.Clear();
+                stroke.Add(start);
+                boxStart = start;
+                DrawStrokePreview();
             }
             else if (Mouse.current.leftButton.isPressed && isDragging)
             {
-                // Тащим ЛКМ - продолжаем закрашивать область по пути (аккумулируем в текущий мазок).
-                if (AddAreaUnderCursor()) NotifyChanged();
+                if (TryGetSiteUnderCursor(out var point))
+                {
+                    // Рамке путь не нужен — только текущий второй угол; лассо копит путь, но с
+                    // порогом: без него список растёт каждый кадр стояния на месте, а форму
+                    // это не уточняет.
+                    if (Gesture == SelectionGesture.Box)
+                        stroke[0] = point;
+                    else if (Vector2.Distance(stroke[stroke.Count - 1], point) >= StrokeMinStep)
+                        stroke.Add(point);
+                    DrawStrokePreview();
+                }
             }
-            else if (Mouse.current.leftButton.wasReleasedThisFrame)
+            else if (Mouse.current.leftButton.wasReleasedThisFrame && isDragging)
             {
                 isDragging = false;
+                CommitStroke();
+                HideCursor();
             }
 
-            // Кольцо-курсор: показываем область, которая выделится под курсором.
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) HideCursor();
-            else UpdateCursor();
+            // Линия мазка живёт только пока ведут; в покое ничего не показываем — прежнее
+            // кольцо-курсор показывало радиус кисти, а у лассо и рамки радиуса нет.
+            if (!isDragging) HideCursor();
         }
 
-        /// <summary>Добавляет в выделение все клетки в радиусе выделения под курсором. true - если что-то добавилось.</summary>
-        bool AddAreaUnderCursor()
+        bool TryGetSiteUnderCursor(out Vector2 site)
         {
+            site = default;
             Vector2 mousePos = Mouse.current.position.ReadValue();
             Ray ray = raycastCamera.ScreenPointToRay(mousePos);
-            if (!mapRenderer.TryGetSiteHitPoint(ray, out Vector2 site)) return false;
-
-            bool any = false;
-            foreach (var cell in BrushOps.CellsInRadius(mapRenderer.Cells, site.x, site.y, selectionRadius, square: false))
-                if (selectedCells.Add(cell)) any = true;
-            return any;
+            return mapRenderer.TryGetSiteHitPoint(ray, out site);
         }
 
-        // ── Кольцо-курсор области выделения ──────────────────────────────────────
+        /// <summary>Мазок завершён — посчитать, что в него попало, и обновить набор.</summary>
+        void CommitStroke()
+        {
+            if (mapRenderer == null || mapRenderer.Cells == null || stroke.Count == 0) return;
+
+            var cells = mapRenderer.Cells;
+            var sites = new List<SelectionGeometry.Pt>(cells.Count);
+            for (int i = 0; i < cells.Count; i++)
+                sites.Add(new SelectionGeometry.Pt(cells[i].Site.X, cells[i].Site.Y));
+
+            List<int> hit;
+            if (Gesture == SelectionGesture.Box)
+            {
+                var end = stroke[stroke.Count - 1];
+                hit = SelectionGeometry.Box(sites,
+                    new SelectionGeometry.Pt(boxStart.x, boxStart.y),
+                    new SelectionGeometry.Pt(end.x, end.y));
+            }
+            else
+            {
+                var path = new List<SelectionGeometry.Pt>(stroke.Count);
+                foreach (var p in stroke) path.Add(new SelectionGeometry.Pt(p.x, p.y));
+                hit = SelectionGeometry.Lasso(sites, path, lassoThickness);
+            }
+
+            // Набор заменяем ИМЕННО ЗДЕСЬ, а не при нажатии: до отпускания ДМ ещё видит прежнее
+            // выделение и может передумать, а очистка на нажатии стирала бы его сразу, даже
+            // если мазок кончится ничем.
+            if (!strokeAddsToSelection) selectedCells.Clear();
+            foreach (int index in hit) selectedCells.Add(cells[index]);
+            stroke.Clear();
+            NotifyChanged();
+        }
+
+        /// <summary>Живая линия мазка: у лассо — сам путь, у бокса — рамка по двум углам.</summary>
+        void DrawStrokePreview()
+        {
+            if (cursorRing == null || stroke.Count == 0) return;
+            cursorRing.widthMultiplier = cursorLineWidth;
+
+            if (Gesture == SelectionGesture.Box)
+            {
+                var end = stroke[stroke.Count - 1];
+                cursorRing.loop = true;
+                cursorRing.positionCount = 4;
+                cursorRing.SetPosition(0, new Vector3(boxStart.x, cursorHeight, boxStart.y));
+                cursorRing.SetPosition(1, new Vector3(end.x, cursorHeight, boxStart.y));
+                cursorRing.SetPosition(2, new Vector3(end.x, cursorHeight, end.y));
+                cursorRing.SetPosition(3, new Vector3(boxStart.x, cursorHeight, end.y));
+            }
+            else
+            {
+                // loop = true не случайно: контур замыкается сам, и ДМ должен видеть ту фигуру,
+                // которая выделится, а не разомкнутую линию, которая обманет его на треть площади.
+                cursorRing.loop = true;
+                cursorRing.positionCount = stroke.Count;
+                for (int i = 0; i < stroke.Count; i++)
+                    cursorRing.SetPosition(i, new Vector3(stroke[i].x, cursorHeight, stroke[i].y));
+            }
+            cursorRing.enabled = true;
+        }
+
+        // ── Линия мазка ──────────────────────────────────────────────────────────
         void BuildCursor()
         {
-            var go = new GameObject("SelectionCursor");
+            var go = new GameObject("SelectionStroke");
             go.transform.SetParent(mapRenderer != null ? mapRenderer.transform : transform, false);
             cursorRing = go.AddComponent<LineRenderer>();
             cursorRing.useWorldSpace = false;
@@ -130,26 +220,6 @@ namespace WorldGen.Rendering
             cursorRing.startColor = c;
             cursorRing.endColor = c;
             cursorRing.enabled = false;
-        }
-
-        void UpdateCursor()
-        {
-            if (cursorRing == null || mapRenderer == null || raycastCamera == null || Mouse.current == null) return;
-            Vector2 mousePos = Mouse.current.position.ReadValue();
-            Ray ray = raycastCamera.ScreenPointToRay(mousePos);
-            if (!mapRenderer.TryGetSiteHitPoint(ray, out Vector2 site)) { HideCursor(); return; }
-
-            cursorRing.widthMultiplier = cursorLineWidth;
-            cursorRing.positionCount = CircleSegments;
-            for (int i = 0; i < CircleSegments; i++)
-            {
-                float a = (i / (float)CircleSegments) * Mathf.PI * 2f;
-                cursorRing.SetPosition(i, new Vector3(
-                    site.x + Mathf.Cos(a) * selectionRadius,
-                    cursorHeight,
-                    site.y + Mathf.Sin(a) * selectionRadius));
-            }
-            cursorRing.enabled = true;
         }
 
         void HideCursor()
