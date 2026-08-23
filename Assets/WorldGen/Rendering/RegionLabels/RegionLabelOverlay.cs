@@ -40,7 +40,6 @@ namespace WorldGen.Rendering.RegionLabels
         /// SetEditMode, the public API MapLayersPanel (Task 5) calls from its edit-mode button.</summary>
         bool editMode = false;
 
-        bool visible = true;
         RectTransform canvasRect;
         Font builtinFont;
 
@@ -79,7 +78,6 @@ namespace WorldGen.Rendering.RegionLabels
             if (labelMat != null) Destroy(labelMat);   // free the shared outline+underlay material instance
         }
 
-        public void SetVisible(bool on) { visible = on; if (canvasRect != null) canvasRect.gameObject.SetActive(on); }
 
         /// <summary>Sets the shared text color for all region labels (DM color picker in the layers panel).
         /// Alpha is driven per-frame by the LOD, so only RGB is applied here.</summary>
@@ -234,7 +232,11 @@ namespace WorldGen.Rendering.RegionLabels
 
         void LateUpdate()
         {
-            if (!visible || manager == null || cameraController == null) return;
+            // Выключателя слоя здесь больше нет: раз подпись поставлена, она видна всегда
+            // (решение ДМ 23 августа 2026 — вместе с ним из докера ушла галка «Названия»).
+            // Дальше подписи и вовсе перестанут быть слоем: они станут свойством объекта,
+            // биома или участка рельефа, и «показывать ли эту» будет решаться поштучно.
+            if (manager == null || cameraController == null) return;
 
             // Раньше этот холст прятался в режиме «Регионы», где подписи стран занимали его место.
             // Режима больше нет — прятать не от чего, видимостью правит только SetVisible.

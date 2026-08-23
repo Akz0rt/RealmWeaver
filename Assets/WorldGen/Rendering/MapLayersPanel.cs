@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
-using WorldGen.Rendering.RegionLabels;
 using WorldGen.Rendering.Theme;
 
 namespace WorldGen.Rendering
@@ -15,15 +14,17 @@ namespace WorldGen.Rendering
     /// списки живут во всплывашках из полосы опций, а правка названий областей уехала в
     /// инструмент «Подпись» (её включает сам выбор инструмента, отдельной галки нет).
     ///
+    /// НАЗВАНИЙ в этом списке нет и не будет (решение ДМ 23 августа 2026): раз подпись
+    /// поставлена, она видна всегда. Гасить её незачем — а дальше подписи и вовсе перестанут
+    /// быть отдельным слоем и станут свойством объекта, биома или участка рельефа, которое
+    /// задаётся в настройках самого объекта.
+    ///
     /// Слоёв «Вода», «Реки» и «Сетка клеток», нарисованных в макете, в движке не существует —
     /// пустых галок здесь нет намеренно.
     /// </summary>
     public class MapLayersPanel : MonoBehaviour
     {
         public WorldMapRenderer mapRenderer;
-        public RegionLabelOverlay regionLabelOverlay;
-
-        Toggle labelsToggle;
 
         Font builtinFont;
         /// <summary>Галки слоёв и то, какими они были по умолчанию. Значение помним, потому что
@@ -98,15 +99,6 @@ namespace WorldGen.Rendering
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
                                          || mapRenderer.MountainLayer.visible,
                 on => mapRenderer?.SetShowMountains(on));
-            labelsToggle = AddLayerToggleRow(t, "Названия", true, on => regionLabelOverlay?.SetVisible(on));
-        }
-
-        /// <summary>Зажечь слой названий, если он был потушен. Зовёт инструмент «Подпись»:
-        /// править невидимые подписи нельзя, а молча включать слой мимо галки docker'а — значит
-        /// оставить галку врущей. Поэтому включаем ЧЕРЕЗ галку, а не через оверлей.</summary>
-        public void ForceLabelsVisible()
-        {
-            if (labelsToggle != null && !labelsToggle.isOn) labelsToggle.isOn = true;
         }
 
         /// <summary>Заголовок докера: полоса 26 px фоном Panel2 с линией снизу, «СЛОИ» цветом

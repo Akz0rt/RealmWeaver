@@ -191,14 +191,9 @@ namespace WorldGen.Rendering
             // Правка названий включается САМИМ выбором инструмента. Отдельной галки
             // «Редактировать названия» больше нет: выбор инструмента и есть это решение.
             EnsureLabelRefs();
+            // Зажигать слой перед правкой больше не надо: подписи видны всегда, гасить их
+            // нечем — галку «Названия» ДМ убрал из докера 23 августа 2026.
             labelOverlay?.SetEditMode(labelsActive);
-            // Слой названий обязан быть зажжён, пока им правят: править невидимое нельзя.
-            // Включаем через докер, а не мимо него, — иначе его галка врала бы.
-            if (labelsActive)
-            {
-                var layers = FindFirstObjectByType<MapLayersPanel>(FindObjectsInactive.Include);
-                layers?.ForceLabelsVisible();
-            }
 
             popovers?.CloseCurrent();
             UpdateRowVisibility();
