@@ -31,7 +31,7 @@ namespace WorldGen.Rendering
     /// </summary>
     public class EditorBrushPanel : MonoBehaviour
     {
-        public enum EditorMode { SelectionOverride, Brush }
+        public enum EditorMode { SelectionOverride, Brush, Labels }
 
         [Header("Источники")]
         public WorldMapRenderer mapRenderer;
@@ -47,7 +47,15 @@ namespace WorldGen.Rendering
         MapOptionBarWidgets.PopoverHost popovers;
 
         GameObject rowRoot;
-        GameObject reliefRow, biomeRow, selectionRow;
+        GameObject reliefRow, biomeRow, selectionRow, labelRow;
+
+        /// <summary>Слой названий областей. Ищем сами, а не полем инспектора: сцену эта арка не
+        /// трогает, а ссылка нужна одному ряду опций. FindObjectsInactive.Include обязателен —
+        /// на чужом экране карта выключена.</summary>
+        RegionLabels.RegionLabelOverlay labelOverlay;
+        RegionLabels.RegionLabelManager labelManager;
+        MapOptionBarWidgets.BarDropdown labelListDropdown;
+        readonly List<Image> labelColorSwatches = new List<Image>();
 
         MapOptionBarWidgets.SegmentedBar reliefSegments;
         MapOptionBarWidgets.BarSlider reliefSize, biomeSize, selectionSize;
@@ -117,6 +125,9 @@ namespace WorldGen.Rendering
             popovers?.CloseCurrent();
             if (brushController != null) brushController.brushModeActive = false;
             if (selectionController != null) selectionController.enabled = false;
+            // И правку названий: она включается выбором инструмента, значит обязана гаснуть
+            // вместе с ним — иначе щелчок по карте на чужом экране переименовывал бы область.
+            labelOverlay?.SetEditMode(false);
         }
 
         void HandleSelectionChanged(IReadOnlyCollection<VoronoiCell> selected)
@@ -134,6 +145,9 @@ namespace WorldGen.Rendering
             SetMode(EditorMode.Brush);
             OnTargetChanged(target);
         }
+
+        /// <summary>Показать настройки инструмента «Подпись».</summary>
+        public void ShowLabels() => SetMode(EditorMode.Labels);
 
         /// <summary>Показать настройки выделения по жесту: лассо или рамка. Жест принадлежит
         /// инструменту столбика — отдельного переключателя «Лассо / Бокс» в полосе нет, иначе
@@ -163,6 +177,7 @@ namespace WorldGen.Rendering
         {
             currentMode = mode;
             bool selectionActive = mode == EditorMode.SelectionOverride;
+            bool labelsActive = mode == EditorMode.Labels;
             if (selectionController != null)
             {
                 selectionController.enabled = selectionActive;
@@ -170,7 +185,12 @@ namespace WorldGen.Rendering
                 // него можно как из лассо, так и из рамки.
                 if (selectionActive) selectionController.Gesture = currentGesture;
             }
-            if (brushController != null) brushController.brushModeActive = !selectionActive;
+            if (brushController != null) brushController.brushModeActive = mode == EditorMode.Brush;
+
+            // Правка названий включается САМИМ выбором инструмента. Отдельной галки
+            // «Редактировать названия» больше нет: выбор инструмента и есть это решение.
+            EnsureLabelRefs();
+            labelOverlay?.SetEditMode(labelsActive);
 
             popovers?.CloseCurrent();
             UpdateRowVisibility();
@@ -190,10 +210,12 @@ namespace WorldGen.Rendering
         /// при добавлении инструмента забыть спрятать легче, чем забыть показать.</summary>
         void UpdateRowVisibility()
         {
+            bool brush = currentMode == EditorMode.Brush;
             bool selection = currentMode == EditorMode.SelectionOverride;
-            if (reliefRow != null) reliefRow.SetActive(!selection && currentTarget == BrushTool.Relief);
-            if (biomeRow != null) biomeRow.SetActive(!selection && currentTarget == BrushTool.Biome);
+            if (reliefRow != null) reliefRow.SetActive(brush && currentTarget == BrushTool.Relief);
+            if (biomeRow != null) biomeRow.SetActive(brush && currentTarget == BrushTool.Biome);
             if (selectionRow != null) selectionRow.SetActive(selection);
+            if (labelRow != null) labelRow.SetActive(currentMode == EditorMode.Labels);
             // Толщина обводки есть только у лассо: у рамки нет линии, вдоль которой мерить.
             if (selectionSize != null)
                 selectionSize.Root.SetActive(selection && currentGesture == SelectionGesture.Lasso);
@@ -308,6 +330,8 @@ namespace WorldGen.Rendering
             BuildBiomeRow(biomeRow.transform);
             selectionRow = BuildRow("SelectionRow");
             BuildSelectionRow(selectionRow.transform);
+            labelRow = BuildRow("LabelRow");
+            BuildLabelRow(labelRow.transform);
         }
 
         /// <summary>Один ряд опций: растянут по прорези, элементы в строку, действия справа.</summary>
@@ -389,6 +413,150 @@ namespace WorldGen.Rendering
             MapOptionBarWidgets.Spacer(t);
             MapOptionBarWidgets.ActionButton(t, builtinFont, "Применить", BarActionKind.Primary, ApplySelection);
             MapOptionBarWidgets.ActionButton(t, builtinFont, "Сбросить", BarActionKind.Normal, ResetSelection);
+        }
+
+        // ── Подписи ──────────────────────────────────────────────────────────────
+
+        /// <summary>Цвета названий — из ролей темы, а не набор произвольных красок: подпись на
+        /// карте живёт в том же интерфейсе, что и всё остальное, и в светлой теме обязана
+        /// перекраситься вместе с ним.</summary>
+        static readonly ThemeRole[] LabelColorRoles =
+        {
+            ThemeRole.Txt, ThemeRole.Mut, ThemeRole.Accent, ThemeRole.AccentInk
+        };
+
+        void EnsureLabelRefs()
+        {
+            if (labelOverlay == null)
+                labelOverlay = FindFirstObjectByType<RegionLabels.RegionLabelOverlay>(FindObjectsInactive.Include);
+            if (labelManager == null)
+                labelManager = FindFirstObjectByType<RegionLabels.RegionLabelManager>(FindObjectsInactive.Include);
+        }
+
+        void BuildLabelRow(Transform t)
+        {
+            EnsureLabelRefs();
+
+            for (int i = 0; i < LabelColorRoles.Length; i++)
+            {
+                int index = i;
+                var go = new GameObject($"Swatch_{LabelColorRoles[i]}");
+                go.transform.SetParent(t, false);
+                var img = go.AddComponent<Image>();
+                ThemeService.Tag(img, LabelColorRoles[i]);
+                // AccentInk почти чёрный: без обводки его квадрат неотличим от фона полосы.
+                MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
+                MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
+                MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
+                MapOptionBarWidgets.Edge(go, RectTransform.Edge.Right);
+                var btn = go.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.transition = Selectable.Transition.None;   // не гасить настоящий цвет образца
+                btn.onClick.AddListener(() => PickLabelColor(index));
+                var le = go.AddComponent<LayoutElement>();
+                le.preferredWidth = 20f;
+                le.preferredHeight = 20f;
+                labelColorSwatches.Add(img);
+            }
+
+            labelListDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Названия · 0",
+                () => popovers.Toggle("labels", labelListDropdown.Rect, 240f,
+                    BuildLabelListPopover, labelListDropdown.SetOpen));
+
+            MapOptionBarWidgets.Slider(t, builtinFont, "Плотность", 0f, 100f,
+                mapRenderer != null ? mapRenderer.labelDensity * 100f : 40f,
+                v => { if (mapRenderer != null) mapRenderer.labelDensity = v / 100f; });
+
+            MapOptionBarWidgets.Spacer(t);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "+ Название", BarActionKind.Primary, () =>
+            {
+                EnsureLabelRefs();
+                labelOverlay?.ToggleAddMode();
+            });
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Пересоздать", BarActionKind.Normal, () =>
+            {
+                EnsureLabelRefs();
+                labelManager?.RerollNames();
+                UpdateLabelCount();
+            });
+
+            UpdateLabelCount();
+        }
+
+        void PickLabelColor(int index)
+        {
+            EnsureLabelRefs();
+            labelOverlay?.SetLabelColor(ThemeService.Get(LabelColorRoles[index]));
+        }
+
+        void UpdateLabelCount()
+        {
+            EnsureLabelRefs();
+            int n = labelManager != null ? labelManager.GetAll().Count : 0;
+            labelListDropdown?.SetValue($"Названия · {n}");
+        }
+
+        /// <summary>Список названий. Переименовывают их НА КАРТЕ — щелчком по самой подписи, —
+        /// поэтому здесь только перечень и пояснение, куда щёлкать: класть в узкую всплывашку
+        /// поле ввода на каждую строку значило бы делать второе место для той же правки.</summary>
+        void BuildLabelListPopover(Transform parent)
+        {
+            EnsureLabelRefs();
+
+            var hint = MapOptionBarWidgets.Label(parent, builtinFont,
+                "Щёлкните название на карте, чтобы переименовать",
+                MapOptionBarWidgets.TextSize, ThemeRole.Mut);
+            hint.horizontalOverflow = HorizontalWrapMode.Wrap;
+            var hintLE = hint.GetComponent<LayoutElement>();
+            hintLE.preferredWidth = 220f;
+            hintLE.preferredHeight = 30f;
+
+            if (labelManager == null) return;
+            foreach (var label in labelManager.GetAll())
+            {
+                var id = label.Id;
+                var go = new GameObject($"Label_{id}");
+                go.transform.SetParent(parent, false);
+                var img = go.AddComponent<Image>();
+                ThemeService.Tag(img, ThemeRole.Panel2);
+                go.AddComponent<LayoutElement>().preferredHeight = 22f;
+                var btn = go.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.onClick.AddListener(() =>
+                {
+                    labelManager?.SelectLabel(id);
+                    popovers.CloseCurrent();
+                });
+
+                var h = go.AddComponent<HorizontalLayoutGroup>();
+                h.padding = new RectOffset(9, 9, 0, 0);
+                h.spacing = 6f;
+                h.childControlWidth = true;
+                h.childForceExpandWidth = false;
+                h.childControlHeight = true;
+                h.childForceExpandHeight = true;
+                h.childAlignment = TextAnchor.MiddleLeft;
+
+                var name = MapOptionBarWidgets.Label(go.transform, builtinFont,
+                    string.IsNullOrEmpty(label.Text) ? "(без имени)" : label.Text,
+                    MapOptionBarWidgets.TextSize, ThemeRole.Txt);
+                name.raycastTarget = false;
+                name.GetComponent<LayoutElement>().flexibleWidth = 1f;
+
+                var kind = MapOptionBarWidgets.Label(go.transform, builtinFont, KindName(label.Kind),
+                    MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleRight);
+                kind.raycastTarget = false;
+            }
+        }
+
+        static string KindName(RegionLabels.RegionLabelData.LabelKind kind)
+        {
+            switch (kind)
+            {
+                case RegionLabels.RegionLabelData.LabelKind.Continent: return "материк";
+                case RegionLabels.RegionLabelData.LabelKind.Sea: return "море";
+                default: return "область";
+            }
         }
 
         // ── Всплывашки ───────────────────────────────────────────────────────────

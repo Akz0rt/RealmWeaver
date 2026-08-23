@@ -296,6 +296,7 @@ namespace WorldGen.Rendering
                 case MapTool.Biome:  return "Биом";
                 case MapTool.Poi:    return "Точка";
                 case MapTool.Box:    return "Бокс";
+                case MapTool.Label:  return "Подпись";
                 default:             return "Лассо";
             }
         }
@@ -328,6 +329,7 @@ namespace WorldGen.Rendering
                 if (panel != null)
                 {
                     if (TryBrushOf(tool, out var brush)) panel.ShowBrush(brush);
+                    else if (tool == MapTool.Label) panel.ShowLabels();
                     else panel.ShowSelection(tool == MapTool.Box ? SelectionGesture.Box
                                                                  : SelectionGesture.Lasso);
                 }
