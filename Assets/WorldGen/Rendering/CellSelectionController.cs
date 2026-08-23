@@ -107,7 +107,12 @@ namespace WorldGen.Rendering
             }
             else if (Mouse.current.leftButton.isPressed && isDragging)
             {
-                if (TryGetSiteUnderCursor(out var point))
+                // Пока курсор над интерфейсом — точки НЕ копим, но и жест не бросаем. Докер занял
+                // правые 240 px, полоса опций — верхние 34: провести мазок, не задев их, на узкой
+                // вкладке почти нельзя. Копи мы точки поверх панели — контур загнулся бы по пути
+                // мыши через панель, и выделилась бы не та площадь, которую ДМ видел линией.
+                bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+                if (!overUI && TryGetSiteUnderCursor(out var point))
                 {
                     // Рамке путь не нужен — только текущий второй угол; лассо копит путь, но с
                     // порогом: без него список растёт каждый кадр стояния на месте, а форму
@@ -227,7 +232,15 @@ namespace WorldGen.Rendering
             if (cursorRing != null) cursorRing.enabled = false;
         }
 
-        void OnDisable() => HideCursor();
+        void OnDisable()
+        {
+            HideCursor();
+            // Жест не переживает уход инструмента. Иначе мазок, начатый лассо, доводился бы
+            // рамкой: isDragging остался бы поднятым, и первый же кадр после возврата
+            // досчитал бы чужой мазок.
+            isDragging = false;
+            stroke.Clear();
+        }
 
         void OnDestroy()
         {

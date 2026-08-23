@@ -55,6 +55,7 @@ namespace WorldGen.Rendering
         RegionLabels.RegionLabelOverlay labelOverlay;
         RegionLabels.RegionLabelManager labelManager;
         MapOptionBarWidgets.BarDropdown labelListDropdown;
+        MapOptionBarWidgets.BarSlider labelDensity;
         readonly List<Image> labelColorSwatches = new List<Image>();
 
         MapOptionBarWidgets.SegmentedBar reliefSegments;
@@ -223,6 +224,10 @@ namespace WorldGen.Rendering
             if (biomeRow != null) biomeRow.SetActive(brush && currentTarget == BrushTool.Biome);
             if (selectionRow != null) selectionRow.SetActive(selection);
             if (labelRow != null) labelRow.SetActive(currentMode == EditorMode.Labels);
+            // Плотность перечитываем при КАЖДОМ показе: у загруженного проекта она своя, а
+            // построенный однажды ползунок помнил бы прежнюю.
+            if (currentMode == EditorMode.Labels && labelDensity != null && mapRenderer != null)
+                labelDensity.Retarget("Плотность", 0f, 100f, mapRenderer.labelDensity * 100f);
             // Толщина обводки есть только у лассо: у рамки нет линии, вдоль которой мерить.
             if (selectionSize != null)
                 selectionSize.Root.SetActive(selection && currentGesture == SelectionGesture.Lasso);
@@ -470,7 +475,7 @@ namespace WorldGen.Rendering
                 () => popovers.Toggle("labels", labelListDropdown.Rect, 240f,
                     BuildLabelListPopover, labelListDropdown.SetOpen));
 
-            MapOptionBarWidgets.Slider(t, builtinFont, "Плотность", 0f, 100f,
+            labelDensity = MapOptionBarWidgets.Slider(t, builtinFont, "Плотность", 0f, 100f,
                 mapRenderer != null ? mapRenderer.labelDensity * 100f : 40f,
                 v => { if (mapRenderer != null) mapRenderer.labelDensity = v / 100f; });
 
