@@ -7,12 +7,16 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// "Точки" tab — POI panel (Screen D). Left, full-height column, two segments:
-    ///   • «Создание» — always-visible generation controls (count spinner, generate, add-one
-    ///     arm-placement, clear-all); no overflow menu.
-    ///   • «Список» — search + filter chips + a scrollable row list (icon + name + "тип · край").
-    /// Two-way selection sync with the map via PoiManager events. Placement/marker logic lives in
-    /// PoiManager/PoiInteractionController.
+    /// Настройки инструмента «Точка» — ряд в полосе опций сверху, а не боковая панель:
+    /// сколько сгенерировать, кнопка «Генерировать», отбор по типу, список точек, «+ Добавить»
+    /// и «Очистить».
+    ///
+    /// Список точек и поиск по нему живут ВНУТРИ всплывашки, а не в полосе. Поиск в полосе съедал
+    /// бы 130 px её ширины постоянно, а нужен он в те минуты, когда ищут точку.
+    ///
+    /// Ряд опций живёт в СВОЕЙ канве и лишь прижимается к прорези полосы — см. doc
+    /// MapOptionBarWidgets.OptionRow: перевесить его под прорезь значит потерять его гашение
+    /// вместе с панелью.
     /// </summary>
     public class PoiToolPanel : MonoBehaviour
     {
@@ -20,24 +24,36 @@ namespace WorldGen.Rendering
         public PoiManager poiManager;
 
         Font builtinFont;
+        Transform canvasTransform;
+        MapOptionBarWidgets.PopoverHost popovers;
 
         int genCount = 5;
-        Text headerCountLabel;
-        Text genCountLabel;
-        InputField searchField;
         string searchText = "";
         PoiType? filterType = null;
 
+        GameObject rowRoot;
         Transform listContent;
-        GameObject armedHintGO;
+        InputField searchField;
+        MapOptionBarWidgets.BarDropdown filterDropdown, listDropdown;
         Image addBtnBg;
         Text addBtnLabel;
 
-        readonly List<Chip> chips = new List<Chip>();
-        readonly Dictionary<string, RowVisual> rowVisuals = new Dictionary<string, RowVisual>();
+        readonly Dictionary<string, Image> rowVisuals = new Dictionary<string, Image>();
 
-        class Chip { public PoiType? Type; public Image Bg; public Text Txt; }
-        struct RowVisual { public Image Bg; public Outline Outline; }
+        /// <summary>Отбор в всплывашке. Полный список типов из макета короче настоящего, поэтому
+        /// берём настоящий: отбор, умеющий меньше типов, чем бывает точек, прячет часть карты.</summary>
+        static readonly (PoiType? type, string label)[] Filters =
+        {
+            (null, "Все типы"),
+            (PoiType.City, "Города"),
+            (PoiType.Ruin, "Руины"),
+            (PoiType.Dungeon, "Подземелья"),
+            (PoiType.Fortress, "Крепости"),
+            (PoiType.Tower, "Башни"),
+            (PoiType.Temple, "Храмы"),
+            (PoiType.Encounter, "Встречи"),
+            (PoiType.Port, "Порты"),
+        };
 
         void Awake()
         {
@@ -64,20 +80,20 @@ namespace WorldGen.Rendering
                 poiManager.OnPoisChanged -= RebuildList;
                 poiManager.OnSelectionChanged -= HandleSelectionChanged;
                 poiManager.OnPlacementArmedChanged -= HandleArmedChanged;
-                poiManager.DisarmPlacement(); // не оставляем взвод активным при уходе с вкладки
+                poiManager.DisarmPlacement(); // не оставляем взвод активным при уходе с инструмента
             }
+            popovers?.CloseCurrent();
         }
 
-        // ── Event handlers ───────────────────────────────────────────────────────
+        // ── События ──────────────────────────────────────────────────────────────
 
         void HandleSelectionChanged(PoiData poi) => ApplyRowHighlight(poi?.Id);
 
         void HandleArmedChanged(bool armed)
         {
-            if (addBtnLabel != null) addBtnLabel.text = armed ? "Отмена (Esc)" : "+ Добавить точку";
-            if (addBtnBg != null) ThemeService.Tag(addBtnBg, armed ? ThemeRole.Accent : ThemeRole.Elev);
+            if (addBtnLabel != null) addBtnLabel.text = armed ? "Отмена (Esc)" : "+ Добавить";
+            if (addBtnBg != null) ThemeService.Tag(addBtnBg, armed ? ThemeRole.Accent : ThemeRole.AccentSoft);
             if (addBtnLabel != null) ThemeService.Tag(addBtnLabel, armed ? ThemeRole.AccentInk : ThemeRole.Txt);
-            if (armedHintGO != null) armedHintGO.SetActive(armed);
         }
 
         void OnSearchChanged(string value)
@@ -89,57 +105,95 @@ namespace WorldGen.Rendering
         void OnFilterChanged(PoiType? type)
         {
             filterType = type;
-            foreach (var chip in chips)
-            {
-                bool on = chip.Type == type;
-                ThemeService.Tag(chip.Bg, on ? ThemeRole.Accent : ThemeRole.Elev);
-                ThemeService.Tag(chip.Txt, on ? ThemeRole.AccentInk : ThemeRole.Txt);
-            }
+            filterDropdown?.SetValue(LabelOfFilter(type));
             RebuildList();
         }
 
-        // ── List rebuild ─────────────────────────────────────────────────────────
+        static string LabelOfFilter(PoiType? type)
+        {
+            foreach (var (t, label) in Filters)
+                if (t.Equals(type)) return label;
+            return "Все типы";
+        }
 
+        // ── Список ───────────────────────────────────────────────────────────────
+
+        /// <summary>Пересобрать список во всплывашке. Всплывашка живёт только пока раскрыта, и
+        /// после её закрытия listContent — уничтоженный объект: сравнение с null это ловит.</summary>
         void RebuildList()
         {
+            UpdateCountLabel();
             if (listContent == null) return;
+
             for (int i = listContent.childCount - 1; i >= 0; i--)
                 Destroy(listContent.GetChild(i).gameObject);
             rowVisuals.Clear();
 
-            if (poiManager != null)
+            if (poiManager == null) return;
+            string q = (searchText ?? "").Trim().ToLowerInvariant();
+            foreach (var poi in poiManager.GetAllPois())
             {
-                string q = (searchText ?? "").Trim().ToLowerInvariant();
-                foreach (var poi in poiManager.GetAllPois())
-                {
-                    if (filterType.HasValue && poi.Type != filterType.Value) continue;
-                    if (q.Length > 0 && !(poi.Name ?? "").ToLowerInvariant().Contains(q)) continue;
-                    BuildRow(poi);
-                }
-                ApplyRowHighlight(poiManager.GetSelectedPoi()?.Id);
+                if (filterType.HasValue && poi.Type != filterType.Value) continue;
+                if (q.Length > 0 && !(poi.Name ?? "").ToLowerInvariant().Contains(q)) continue;
+                BuildRow(poi);
             }
-
-            UpdateCountLabel();
+            ApplyRowHighlight(poiManager.GetSelectedPoi()?.Id);
         }
 
         void UpdateCountLabel()
         {
             int n = poiManager != null ? poiManager.GetAllPois().Count : 0;
-            if (headerCountLabel != null) headerCountLabel.text = n.ToString();
+            listDropdown?.SetValue($"Точки · {n}");
         }
 
         void ApplyRowHighlight(string selectedId)
         {
             foreach (var kvp in rowVisuals)
-            {
-                bool on = kvp.Key == selectedId;
-                kvp.Value.Bg.color = on ? ThemeService.Get(ThemeRole.AccentSoft) : new Color(0f, 0f, 0f, 0f);
-                kvp.Value.Outline.effectColor = ThemeService.Get(ThemeRole.Accent);
-                kvp.Value.Outline.enabled = on;
-            }
+                ThemeService.Tag(kvp.Value, kvp.Key == selectedId ? ThemeRole.AccentSoft : ThemeRole.Panel2);
         }
 
-        // ── UI Construction ──────────────────────────────────────────────────────
+        /// <summary>Строка списка: слева название, справа тип приглушённым. Значка и стороны света
+        /// здесь больше нет — во всплывашке 240 px строка в 42 px высотой съедала бы её целиком,
+        /// а тип точки и есть то, по чему её отличают в списке.</summary>
+        void BuildRow(PoiData poi)
+        {
+            var rowGO = new GameObject($"Row_{poi.Id}");
+            rowGO.transform.SetParent(listContent, false);
+            var bg = rowGO.AddComponent<Image>();
+            ThemeService.Tag(bg, ThemeRole.Panel2);
+            var btn = rowGO.AddComponent<Button>();
+            btn.targetGraphic = bg;
+            string id = poi.Id;
+            btn.onClick.AddListener(() =>
+            {
+                poiManager?.SelectPoi(id);
+                popovers.CloseCurrent();
+            });
+            rowGO.AddComponent<LayoutElement>().preferredHeight = 22f;
+
+            var h = rowGO.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(9, 9, 0, 0);
+            h.spacing = 6f;
+            h.childControlWidth = true;
+            h.childForceExpandWidth = false;
+            h.childControlHeight = true;
+            h.childForceExpandHeight = true;
+            h.childAlignment = TextAnchor.MiddleLeft;
+
+            var name = MapOptionBarWidgets.Label(rowGO.transform, builtinFont,
+                string.IsNullOrEmpty(poi.Name) ? "(без имени)" : poi.Name,
+                MapOptionBarWidgets.TextSize, ThemeRole.Txt);
+            name.raycastTarget = false;
+            name.GetComponent<LayoutElement>().flexibleWidth = 1f;
+
+            var type = MapOptionBarWidgets.Label(rowGO.transform, builtinFont, TypeName(poi.Type),
+                MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleRight);
+            type.raycastTarget = false;
+
+            rowVisuals[poi.Id] = bg;
+        }
+
+        // ── Сборка ───────────────────────────────────────────────────────────────
 
         void BuildUI()
         {
@@ -147,469 +201,212 @@ namespace WorldGen.Rendering
             canvasGO.transform.SetParent(transform, false);
             var canvas = canvasGO.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 60;
+            canvas.sortingOrder = MapChromeMetrics.SortOptions;
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
-            var canvasTransform = canvasGO.transform;
+            canvasTransform = canvasGO.transform;
+            popovers = new MapOptionBarWidgets.PopoverHost(canvasTransform);
 
-            var panelGO = new GameObject("PoiPanel");
-            panelGO.transform.SetParent(canvasTransform, false);
-            var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel);
-            var panelRect = panelGO.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0f, 0f);
-            panelRect.anchorMax = new Vector2(0f, 1f);
-            panelRect.pivot = new Vector2(0f, 1f);
-            panelRect.offsetMin = new Vector2(MapToolStrip.WidthPixels + 20f, 20f);
-            // The 40px menu-bar term is gone from this top inset — the rect PaneChromeFrame confines this
-            // canvas to is the pane's ContentArea, already below the menu bar AND below the tab strip. Full
-            // reasoning: MapLayersPanel.cs:74.
-            panelRect.offsetMax = new Vector2(
-                MapToolStrip.WidthPixels + 20f + 262f, -(MapToolbarUI.BarHeightPixels + 20f));
+            var toolbar = FindFirstObjectByType<MapToolbarUI>(FindObjectsInactive.Include);
+            var slot = toolbar != null ? toolbar.OptionSlot : null;
+            rowRoot = MapOptionBarWidgets.OptionRow(canvasTransform, slot);
+            var t = rowRoot.transform;
 
-            var layout = panelGO.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(12, 12, 12, 12);
-            layout.spacing = 6f;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandHeight = false;
-            // Тени нет — см. MapToolStrip: ДМ убрал размытую кайму у всех панелей карты.
+            BuildCountField(t);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Генерировать", BarActionKind.Normal,
+                () => poiManager?.GenerateAll(genCount));
 
-            BuildHeader(panelGO.transform);
-            BuildGenerationSegment(panelGO.transform);
-            AddSeparator(panelGO.transform);
-            BuildSearch(panelGO.transform);
-            BuildFilterChips(panelGO.transform);
-            BuildList(panelGO.transform);
+            filterDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Все типы",
+                () => popovers.Toggle("poiFilter", filterDropdown.Rect, 150f,
+                    BuildFilterPopover, filterDropdown.SetOpen));
+
+            listDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Точки · 0",
+                () => popovers.Toggle("poiList", listDropdown.Rect, 240f,
+                    BuildListPopover, OnListPopoverToggled));
+
+            MapOptionBarWidgets.Spacer(t);
+            BuildAddButton(t);
+            MapOptionBarWidgets.ActionButton(t, builtinFont, "Очистить", BarActionKind.Danger,
+                () => poiManager?.ClearAll());
         }
 
-        void BuildHeader(Transform t)
+        /// <summary>Поле количества. Целые числа и не меньше нуля — генератору отрицательное
+        /// количество сказать нечего, а пустое поле читаем как ноль, а не как «оставить прежнее»:
+        /// иначе стёртое поле молча генерировало бы прошлое число.</summary>
+        void BuildCountField(Transform t)
         {
-            var rowGO = new GameObject("Header");
-            rowGO.transform.SetParent(t, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 22f;
-
-            var titleGO = new GameObject("Title");
-            titleGO.transform.SetParent(rowGO.transform, false);
-            var title = titleGO.AddComponent<Text>();
-            title.text = "Точки интереса";
-            title.font = builtinFont;
-            title.fontSize = 14;
-            title.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(title, ThemeRole.Txt);
-            title.alignment = TextAnchor.MiddleLeft;
-            var titleRect = titleGO.GetComponent<RectTransform>();
-            titleRect.anchorMin = new Vector2(0f, 0f);
-            titleRect.anchorMax = new Vector2(1f, 1f);
-            titleRect.offsetMin = Vector2.zero;
-            titleRect.offsetMax = new Vector2(-6f, 0f);
-
-            var countGO = new GameObject("Count");
-            countGO.transform.SetParent(rowGO.transform, false);
-            headerCountLabel = countGO.AddComponent<Text>();
-            headerCountLabel.text = "0";
-            headerCountLabel.font = builtinFont;
-            headerCountLabel.fontSize = 12;
-            ThemeService.Tag(headerCountLabel, ThemeRole.Mut);
-            headerCountLabel.alignment = TextAnchor.MiddleRight;
-            var countRect = countGO.GetComponent<RectTransform>();
-            countRect.anchorMin = new Vector2(0.6f, 0f);
-            countRect.anchorMax = new Vector2(1f, 1f);
-            countRect.offsetMin = Vector2.zero;
-            countRect.offsetMax = Vector2.zero;
-        }
-
-        // ── Segment 1: creation (always visible) ─────────────────────────────────
-
-        void BuildGenerationSegment(Transform t)
-        {
-            AddCaption(t, "СОЗДАНИЕ");
-
-            // Количество: [-] N [+]
-            var countRow = new GameObject("CountRow");
-            countRow.transform.SetParent(t, false);
-            countRow.AddComponent<LayoutElement>().preferredHeight = 22f;
-
-            var lblGO = new GameObject("Label");
-            lblGO.transform.SetParent(countRow.transform, false);
-            var lbl = lblGO.AddComponent<Text>();
-            lbl.text = "Количество";
-            lbl.font = builtinFont;
-            lbl.fontSize = 12;
-            ThemeService.Tag(lbl, ThemeRole.Txt);
-            lbl.alignment = TextAnchor.MiddleLeft;
-            var lblRect = lblGO.GetComponent<RectTransform>();
-            lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.6f, 1f);
-            lblRect.offsetMin = Vector2.zero;
-            lblRect.offsetMax = Vector2.zero;
-
-            AddStepButton(countRow.transform, "−", new Vector2(-56f, 0f), () => { if (genCount > 0) genCount--; UpdateGenCountLabel(); });
-            var gcGO = new GameObject("N");
-            gcGO.transform.SetParent(countRow.transform, false);
-            genCountLabel = gcGO.AddComponent<Text>();
-            genCountLabel.text = genCount.ToString();
-            genCountLabel.font = builtinFont;
-            genCountLabel.fontSize = 12;
-            ThemeService.Tag(genCountLabel, ThemeRole.Txt);
-            genCountLabel.alignment = TextAnchor.MiddleCenter;
-            var gcRect = gcGO.GetComponent<RectTransform>();
-            gcRect.anchorMin = new Vector2(1f, 0.5f);
-            gcRect.anchorMax = new Vector2(1f, 0.5f);
-            gcRect.pivot = new Vector2(1f, 0.5f);
-            gcRect.anchoredPosition = new Vector2(-26f, 0f);
-            gcRect.sizeDelta = new Vector2(28f, 20f);
-            AddStepButton(countRow.transform, "+", new Vector2(0f, 0f), () => { genCount++; UpdateGenCountLabel(); });
-
-            AddWideButton(t, "Сгенерировать", ThemeRole.Accent, () => poiManager?.GenerateAll(genCount));
-
-            // «Добавить точку» — взвод arm-then-click (кнопка становится «Отмена»).
-            var addGO = new GameObject("AddButton");
-            addGO.transform.SetParent(t, false);
-            addBtnBg = addGO.AddComponent<Image>();
-            ThemeService.Tag(addBtnBg, ThemeRole.Elev);
-            addGO.AddComponent<Outline>().effectColor = ThemeService.Get(ThemeRole.Border);
-            var addBtn = addGO.AddComponent<Button>();
-            addBtn.targetGraphic = addBtnBg;
-            addBtn.onClick.AddListener(() => poiManager?.TogglePlacement());
-            addGO.AddComponent<LayoutElement>().preferredHeight = 30f;
-            var addTextGO = new GameObject("Text");
-            addTextGO.transform.SetParent(addGO.transform, false);
-            addBtnLabel = addTextGO.AddComponent<Text>();
-            addBtnLabel.text = "+ Добавить точку";
-            addBtnLabel.font = builtinFont;
-            addBtnLabel.fontSize = 12;
-            ThemeService.Tag(addBtnLabel, ThemeRole.Txt);
-            addBtnLabel.alignment = TextAnchor.MiddleCenter;
-            var atr = addTextGO.GetComponent<RectTransform>();
-            atr.anchorMin = Vector2.zero;
-            atr.anchorMax = Vector2.one;
-            atr.sizeDelta = Vector2.zero;
-
-            armedHintGO = new GameObject("ArmedHint");
-            armedHintGO.transform.SetParent(t, false);
-            var hint = armedHintGO.AddComponent<Text>();
-            hint.text = "Кликните по карте, чтобы добавить";
-            hint.font = builtinFont;
-            hint.fontSize = 10;
-            hint.fontStyle = FontStyle.Italic;
-            ThemeService.Tag(hint, ThemeRole.Accent);
-            hint.alignment = TextAnchor.MiddleCenter;
-            armedHintGO.AddComponent<LayoutElement>().preferredHeight = 13f;
-            armedHintGO.SetActive(false);
-
-            AddWideButton(t, "Очистить все", ThemeRole.Danger, () => poiManager?.ClearAll());
-        }
-
-        // ── Segment 2: search + list ─────────────────────────────────────────────
-
-        void BuildSearch(Transform t)
-        {
-            AddCaption(t, "СПИСОК");
-
-            var go = new GameObject("Search");
+            var go = new GameObject("CountField");
             go.transform.SetParent(t, false);
             var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel2);
-            searchField = go.AddComponent<InputField>();
-            searchField.targetGraphic = bg;
-            searchField.lineType = InputField.LineType.SingleLine;
-            go.AddComponent<LayoutElement>().preferredHeight = 26f;
+            ThemeService.Tag(bg, ThemeRole.Bg);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Right);
+            var le = go.AddComponent<LayoutElement>();
+            le.preferredWidth = 38f;
+            le.preferredHeight = MapChromeMetrics.ControlHeight;
 
             var textGO = new GameObject("Text");
             textGO.transform.SetParent(go.transform, false);
             var text = textGO.AddComponent<Text>();
             text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, ThemeRole.Txt);
+            text.fontSize = MapOptionBarWidgets.TextSize;
+            text.alignment = TextAnchor.MiddleCenter;
             text.supportRichText = false;
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = new Vector2(0f, 0f);
-            textRect.anchorMax = new Vector2(1f, 1f);
-            textRect.offsetMin = new Vector2(8f, 0f);
-            textRect.offsetMax = new Vector2(-8f, 0f);
+            ThemeService.Tag(text, ThemeRole.Txt);
+            var tr = textGO.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.offsetMin = new Vector2(7f, 3f);
+            tr.offsetMax = new Vector2(-7f, -3f);
+
+            var field = go.AddComponent<InputField>();
+            field.targetGraphic = bg;
+            field.textComponent = text;
+            field.contentType = InputField.ContentType.IntegerNumber;
+            field.lineType = InputField.LineType.SingleLine;
+            field.text = genCount.ToString();
+            field.onValueChanged.AddListener(v =>
+            {
+                genCount = int.TryParse(v, out var n) ? Mathf.Max(0, n) : 0;
+            });
+        }
+
+        void BuildAddButton(Transform t)
+        {
+            var go = new GameObject("AddButton");
+            go.transform.SetParent(t, false);
+            addBtnBg = go.AddComponent<Image>();
+            ThemeService.Tag(addBtnBg, ThemeRole.AccentSoft);
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = addBtnBg;
+            btn.onClick.AddListener(() => poiManager?.TogglePlacement());
+
+            addBtnLabel = MapOptionBarWidgets.Label(go.transform, builtinFont, "+ Добавить",
+                MapOptionBarWidgets.TextSize, ThemeRole.Txt, TextAnchor.MiddleCenter, false, false);
+            addBtnLabel.raycastTarget = false;
+            var tr = addBtnLabel.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.sizeDelta = Vector2.zero;
+            tr.anchoredPosition = Vector2.zero;
+
+            var le = go.AddComponent<LayoutElement>();
+            le.preferredWidth = 96f;   // ширина под «Отмена (Esc)», иначе кнопка прыгает при взводе
+            le.preferredHeight = MapChromeMetrics.ControlHeight;
+        }
+
+        // ── Всплывашки ───────────────────────────────────────────────────────────
+
+        void BuildFilterPopover(Transform parent)
+        {
+            foreach (var (type, label) in Filters)
+            {
+                var t = type;
+                AddPopoverRow(parent, label, () => OnFilterChanged(t));
+            }
+        }
+
+        void OnListPopoverToggled(bool open)
+        {
+            listDropdown.SetOpen(open);
+            if (!open) listContent = null;
+        }
+
+        void BuildListPopover(Transform parent)
+        {
+            BuildSearchField(parent);
+
+            var listGO = new GameObject("List");
+            listGO.transform.SetParent(parent, false);
+            listGO.AddComponent<RectTransform>();
+            var v = listGO.AddComponent<VerticalLayoutGroup>();
+            v.spacing = 2f;
+            v.childControlWidth = true;
+            v.childForceExpandWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandHeight = false;
+            listGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            listContent = listGO.transform;
+            RebuildList();
+        }
+
+        void BuildSearchField(Transform parent)
+        {
+            var go = new GameObject("Search");
+            go.transform.SetParent(parent, false);
+            var bg = go.AddComponent<Image>();
+            ThemeService.Tag(bg, ThemeRole.Bg);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Right);
+            go.AddComponent<LayoutElement>().preferredHeight = 24f;
+
+            var textGO = new GameObject("Text");
+            textGO.transform.SetParent(go.transform, false);
+            var text = textGO.AddComponent<Text>();
+            text.font = builtinFont;
+            text.fontSize = MapOptionBarWidgets.TextSize;
+            text.alignment = TextAnchor.MiddleLeft;
+            text.supportRichText = false;
+            ThemeService.Tag(text, ThemeRole.Txt);
+            var tr = textGO.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.offsetMin = new Vector2(8f, 3f);
+            tr.offsetMax = new Vector2(-8f, -3f);
+
+            var placeholderGO = new GameObject("Placeholder");
+            placeholderGO.transform.SetParent(go.transform, false);
+            var placeholder = placeholderGO.AddComponent<Text>();
+            placeholder.text = "Поиск по названию";
+            placeholder.font = builtinFont;
+            placeholder.fontSize = MapOptionBarWidgets.TextSize;
+            placeholder.alignment = TextAnchor.MiddleLeft;
+            ThemeService.Tag(placeholder, ThemeRole.Disabled);
+            var pr = placeholderGO.GetComponent<RectTransform>();
+            pr.anchorMin = Vector2.zero;
+            pr.anchorMax = Vector2.one;
+            pr.offsetMin = new Vector2(8f, 3f);
+            pr.offsetMax = new Vector2(-8f, -3f);
+
+            searchField = go.AddComponent<InputField>();
+            searchField.targetGraphic = bg;
             searchField.textComponent = text;
-
-            var phGO = new GameObject("Placeholder");
-            phGO.transform.SetParent(go.transform, false);
-            var ph = phGO.AddComponent<Text>();
-            ph.text = "Поиск…";
-            ph.font = builtinFont;
-            ph.fontSize = 12;
-            ph.fontStyle = FontStyle.Italic;
-            ThemeService.Tag(ph, ThemeRole.Mut);
-            var phRect = phGO.GetComponent<RectTransform>();
-            phRect.anchorMin = new Vector2(0f, 0f);
-            phRect.anchorMax = new Vector2(1f, 1f);
-            phRect.offsetMin = new Vector2(8f, 0f);
-            phRect.offsetMax = new Vector2(-8f, 0f);
-            searchField.placeholder = ph;
-
+            searchField.placeholder = placeholder;
+            searchField.lineType = InputField.LineType.SingleLine;
+            // Строку поиска всплывашка переживает: закрыл, открыл — тот же отбор, что и был.
+            searchField.text = searchText;
             searchField.onValueChanged.AddListener(OnSearchChanged);
         }
 
-        void BuildFilterChips(Transform t)
+        void AddPopoverRow(Transform parent, string label, System.Action onPick)
         {
-            // Строки чипов — прямые дети панели (без контейнера с ContentSizeFitter: тот внутри
-            // управляемого VLG раздувается и создаёт огромные пустые интервалы).
-            var row1 = MakeChipRow(t);
-            AddChip(row1, "Все", null);
-            AddChip(row1, "Города", PoiType.City);
-            AddChip(row1, "Руины", PoiType.Ruin);
-
-            var row2 = MakeChipRow(t);
-            AddChip(row2, "Подземелья", PoiType.Dungeon);
-            AddChip(row2, "Крепости", PoiType.Fortress);
-
-            var row3 = MakeChipRow(t);
-            AddChip(row3, "Башни", PoiType.Tower);
-            AddChip(row3, "Храмы", PoiType.Temple);
-            AddChip(row3, "Встречи", PoiType.Encounter);
-
-            var row4 = MakeChipRow(t);
-            AddChip(row4, "Порты", PoiType.Port);
-
-            OnFilterChanged(null); // подсветить "Все"
-        }
-
-        Transform MakeChipRow(Transform parent)
-        {
-            var rowGO = new GameObject("ChipRow");
-            rowGO.transform.SetParent(parent, false);
-            var hlg = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 6f;
-            hlg.childControlWidth = false;
-            hlg.childForceExpandWidth = false;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandHeight = false; // иначе строка сама «растягивается» и чипы становятся высокими
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 24f;
-            return rowGO.transform;
-        }
-
-        void AddChip(Transform row, string label, PoiType? type)
-        {
-            var go = new GameObject($"Chip_{label}");
-            go.transform.SetParent(row, false);
-            var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Elev);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = bg;
-            btn.onClick.AddListener(() => OnFilterChanged(type));
-            var hlg = go.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(10, 10, 3, 3);
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
-            go.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 11;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleCenter;
-
-            chips.Add(new Chip { Type = type, Bg = bg, Txt = text });
-        }
-
-        void BuildList(Transform t)
-        {
-            var scrollGO = new GameObject("ListScroll");
-            scrollGO.transform.SetParent(t, false);
-            var le = scrollGO.AddComponent<LayoutElement>();
-            le.flexibleHeight = 1f;
-            le.minHeight = 80f;
-            var scroll = scrollGO.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.vertical = true;
-            scroll.scrollSensitivity = 24f;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-
-            var viewportGO = new GameObject("Viewport");
-            viewportGO.transform.SetParent(scrollGO.transform, false);
-            var vpImg = viewportGO.AddComponent<Image>();
-            vpImg.color = new Color(0f, 0f, 0f, 0.001f); // прозрачный, но raycast-target для колеса
-            viewportGO.AddComponent<RectMask2D>();
-            var vpRect = viewportGO.GetComponent<RectTransform>();
-            vpRect.anchorMin = Vector2.zero;
-            vpRect.anchorMax = Vector2.one;
-            vpRect.offsetMin = Vector2.zero;
-            vpRect.offsetMax = Vector2.zero;
-            scroll.viewport = vpRect;
-
-            var contentGO = new GameObject("Content");
-            contentGO.transform.SetParent(viewportGO.transform, false);
-            var cvlg = contentGO.AddComponent<VerticalLayoutGroup>();
-            cvlg.spacing = 4f;
-            cvlg.childControlWidth = true;
-            cvlg.childForceExpandWidth = true;
-            cvlg.childControlHeight = true;
-            cvlg.childForceExpandHeight = false;
-            contentGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            var cRect = contentGO.GetComponent<RectTransform>();
-            cRect.anchorMin = new Vector2(0f, 1f);
-            cRect.anchorMax = new Vector2(1f, 1f);
-            cRect.pivot = new Vector2(0.5f, 1f);
-            cRect.sizeDelta = Vector2.zero;
-            scroll.content = cRect;
-
-            listContent = contentGO.transform;
-        }
-
-        void BuildRow(PoiData poi)
-        {
-            var rowGO = new GameObject($"Row_{poi.Id}");
-            rowGO.transform.SetParent(listContent, false);
-            var bg = rowGO.AddComponent<Image>();
-            bg.color = new Color(0f, 0f, 0f, 0f);
-            var outline = rowGO.AddComponent<Outline>();
-            outline.effectColor = ThemeService.Get(ThemeRole.Accent);
-            outline.effectDistance = new Vector2(1f, -1f);
-            outline.enabled = false;
-            var btn = rowGO.AddComponent<Button>();
-            btn.targetGraphic = bg;
-            string id = poi.Id;
-            btn.onClick.AddListener(() => poiManager?.SelectPoi(id));
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 42f;
-
-            var iconGO = new GameObject("Icon");
-            iconGO.transform.SetParent(rowGO.transform, false);
-            var icon = iconGO.AddComponent<Image>();
-            icon.sprite = PoiPlaceholderFactory.GetPlaceholder(poi.Type);
-            icon.preserveAspect = true;
-            var iconRect = iconGO.GetComponent<RectTransform>();
-            iconRect.anchorMin = new Vector2(0f, 0.5f);
-            iconRect.anchorMax = new Vector2(0f, 0.5f);
-            iconRect.pivot = new Vector2(0f, 0.5f);
-            iconRect.anchoredPosition = new Vector2(8f, 0f);
-            iconRect.sizeDelta = new Vector2(26f, 26f);
-
-            var nameGO = new GameObject("Name");
-            nameGO.transform.SetParent(rowGO.transform, false);
-            var nameText = nameGO.AddComponent<Text>();
-            nameText.text = string.IsNullOrEmpty(poi.Name) ? "(без имени)" : poi.Name;
-            nameText.font = builtinFont;
-            nameText.fontSize = 12;
-            nameText.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(nameText, ThemeRole.Txt);
-            nameText.alignment = TextAnchor.LowerLeft;
-            nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var nameRect = nameGO.GetComponent<RectTransform>();
-            nameRect.anchorMin = new Vector2(0f, 0.5f);
-            nameRect.anchorMax = new Vector2(1f, 1f);
-            nameRect.offsetMin = new Vector2(42f, 0f);
-            nameRect.offsetMax = new Vector2(-8f, -3f);
-
-            var subGO = new GameObject("Subtitle");
-            subGO.transform.SetParent(rowGO.transform, false);
-            var subText = subGO.AddComponent<Text>();
-            subText.text = $"{TypeName(poi.Type)} · {CompassLabel(poiManager != null ? poiManager.mapRenderer : null, poi)}";
-            subText.font = builtinFont;
-            subText.fontSize = 10;
-            ThemeService.Tag(subText, ThemeRole.Mut);
-            subText.alignment = TextAnchor.UpperLeft;
-            subText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var subRect = subGO.GetComponent<RectTransform>();
-            subRect.anchorMin = new Vector2(0f, 0f);
-            subRect.anchorMax = new Vector2(1f, 0.5f);
-            subRect.offsetMin = new Vector2(42f, 3f);
-            subRect.offsetMax = new Vector2(-8f, 0f);
-
-            rowVisuals[poi.Id] = new RowVisual { Bg = bg, Outline = outline };
-        }
-
-        // ── Shared helpers ───────────────────────────────────────────────────────
-
-        void AddSeparator(Transform t)
-        {
-            var go = new GameObject("Separator");
-            go.transform.SetParent(t, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Border);
-            go.AddComponent<LayoutElement>().preferredHeight = 1f;
-        }
-
-        Text AddCaption(Transform parent, string text)
-        {
-            var go = new GameObject("Caption");
-            go.transform.SetParent(parent, false);
-            var label = go.AddComponent<Text>();
-            label.text = text;
-            label.font = builtinFont;
-            label.fontSize = 10;
-            label.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(label, ThemeRole.Mut);
-            label.alignment = TextAnchor.MiddleLeft;
-            go.AddComponent<LayoutElement>().preferredHeight = 14f;
-            return label;
-        }
-
-        void AddWideButton(Transform parent, string label, ThemeRole role, System.Action onClick)
-        {
-            var go = new GameObject($"Btn_{label}");
+            var go = new GameObject($"Row_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, role);
+            ThemeService.Tag(img, ThemeRole.Panel2);
+            go.AddComponent<LayoutElement>().preferredHeight = 22f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            go.AddComponent<LayoutElement>().preferredHeight = 28f;
+            btn.onClick.AddListener(() =>
+            {
+                onPick?.Invoke();
+                popovers.CloseCurrent();
+            });
 
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, role == ThemeRole.Accent ? ThemeRole.AccentInk : ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleCenter;
-            var tr = textGO.GetComponent<RectTransform>();
+            var text = MapOptionBarWidgets.Label(go.transform, builtinFont, label,
+                MapOptionBarWidgets.TextSize, ThemeRole.Txt, TextAnchor.MiddleLeft, false, false);
+            text.raycastTarget = false;
+            var tr = text.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
+            tr.offsetMin = new Vector2(9f, 0f);
+            tr.offsetMax = new Vector2(-9f, 0f);
         }
-
-        void AddStepButton(Transform parent, string label, Vector2 anchoredPos, System.Action onClick)
-        {
-            var go = new GameObject($"Step_{label}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            var rect = go.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(1f, 0.5f);
-            rect.anchorMax = new Vector2(1f, 0.5f);
-            rect.pivot = new Vector2(1f, 0.5f);
-            rect.sizeDelta = new Vector2(22f, 20f);
-            rect.anchoredPosition = anchoredPos;
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 14;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleCenter;
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
-        }
-
-        void UpdateGenCountLabel()
-        {
-            if (genCountLabel != null) genCountLabel.text = genCount.ToString();
-        }
-
-        // ── Subtitle helpers ─────────────────────────────────────────────────────
 
         static string TypeName(PoiType t)
         {
@@ -625,29 +422,6 @@ namespace WorldGen.Rendering
                 case PoiType.Port: return "Порт";
                 default: return "Точка";
             }
-        }
-
-        static readonly string[] CompassLabels =
-        {
-            "Восточный", "Северо-восточный", "Северный", "Северо-западный",
-            "Западный", "Юго-западный", "Южный", "Юго-восточный",
-        };
-
-        /// <summary>Флейворное имя края по положению точки относительно центра карты. Раньше было
-        /// фолбэком к названию политического региона; регионы убраны, осталась только сторона света.</summary>
-        string CompassLabel(WorldMapRenderer mr, PoiData poi)
-        {
-            if (mr == null) return "Край";
-            float cx = mr.mapWidth * 0.5f, cy = mr.mapHeight * 0.5f;
-            float dx = poi.WorldPosition.X - cx;
-            float dy = poi.WorldPosition.Y - cy;
-            float maxSide = Mathf.Max(mr.mapWidth, mr.mapHeight);
-            float dist = Mathf.Sqrt(dx * dx + dy * dy);
-            if (dist < maxSide * 0.18f) return "Центральный регион";
-
-            float ang = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg;
-            int idx = ((Mathf.RoundToInt(ang / 45f) % 8) + 8) % 8;
-            return CompassLabels[idx] + " регион";
         }
     }
 }
