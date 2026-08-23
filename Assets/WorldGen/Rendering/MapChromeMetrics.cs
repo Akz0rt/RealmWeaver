@@ -43,15 +43,9 @@ namespace WorldGen.Rendering
         public const float PopoverGap = 6f;
         public const float BorderPx = 1f;
 
-        // ── Пороги отклика на ширину вкладки (чекпоинт C) ────────────────────────
-        /// <summary>Ширина, при которой видно всё.</summary>
-        public const float WideMin = 1280f;
-        /// <summary>Ниже этой ширины у настроек пропадают текстовые ярлыки, остаются значения.</summary>
-        public const float LabelsDropBelow = 1000f;
-        public const float SliderWide = 80f;
-        public const float SliderNarrow = 52f;
-        /// <summary>На этой ширине и уже докер складывается в корешок.</summary>
-        public const float DockerCollapseAtOrBelow = 800f;
+        // Пороги сужения живут НЕ здесь, а в MapChromeLayout (папка Generation): это правило,
+        // а не размер, и его проверяет офлайновый стенд. Двух источников у одного числа быть
+        // не должно — потому отсюда они и убраны.
 
         // ── Порядок канв ─────────────────────────────────────────────────────────
         //

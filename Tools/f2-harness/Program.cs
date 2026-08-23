@@ -68,6 +68,7 @@ static class Program
         selection.SelfTestLassoThickness();
         selection.SelfTestBoxCorners();
         selection.SelfTestLassoDegenerate();
+        new WorldGen.Rendering.MapChromeLayoutSelfTests().SelfTestBreakpoints();
         var settlement = new WorldGen.Rendering.SettlementSelfTests();
         settlement.SelfTestWallContour();
         settlement.SelfTestGates();

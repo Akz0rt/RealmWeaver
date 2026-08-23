@@ -29,7 +29,7 @@ namespace WorldGen.Rendering
     /// пользователь не задаёт вовсе, «всё остальное делается под капотом»; ступеней температуры
     /// и влажности в «Выборе» — климат задаётся биомом, одной величиной вместо двух.
     /// </summary>
-    public class EditorBrushPanel : MonoBehaviour
+    public class EditorBrushPanel : MonoBehaviour, IMapChromeResponsive
     {
         public enum EditorMode { SelectionOverride, Brush, Labels }
 
@@ -56,6 +56,11 @@ namespace WorldGen.Rendering
         RegionLabels.RegionLabelManager labelManager;
         MapOptionBarWidgets.BarDropdown labelListDropdown;
         MapOptionBarWidgets.BarSlider labelDensity;
+
+        /// <summary>Последнее полученное правило сужения. Хранится, потому что ползунки строятся
+        /// в Awake, а правило могло прийти раньше — и тогда новый ползунок родился бы широким
+        /// на узкой вкладке.</summary>
+        ChromeLayout lastChrome = new ChromeLayout(true, MapChromeLayout.SliderWide, false);
         readonly List<Image> labelColorSwatches = new List<Image>();
 
         MapOptionBarWidgets.SegmentedBar reliefSegments;
@@ -129,6 +134,23 @@ namespace WorldGen.Rendering
             // И правку названий: она включается выбором инструмента, значит обязана гаснуть
             // вместе с ним — иначе щелчок по карте на чужом экране переименовывал бы область.
             labelOverlay?.SetEditMode(false);
+        }
+
+        /// <summary>Ужаться под узкую вкладку. Правило одно на все ползунки панели — держать
+        /// их списком, а не перечислять по именам, значит не забыть новый.</summary>
+        public void ApplyChrome(ChromeLayout layout)
+        {
+            lastChrome = layout;
+            foreach (var slider in AllSliders())
+                slider?.ApplyChrome(layout);
+        }
+
+        IEnumerable<MapOptionBarWidgets.BarSlider> AllSliders()
+        {
+            yield return reliefSize;
+            yield return biomeSize;
+            yield return selectionSize;
+            yield return labelDensity;
         }
 
         void HandleSelectionChanged(IReadOnlyCollection<VoronoiCell> selected)
@@ -339,6 +361,8 @@ namespace WorldGen.Rendering
             BuildSelectionRow(selectionRow.transform);
             labelRow = BuildRow("LabelRow");
             BuildLabelRow(labelRow.transform);
+
+            ApplyChrome(lastChrome);   // ползунки родились — привести их к текущей ширине
         }
 
         /// <summary>Один ряд опций: растянут по прорези, элементы в строку, действия справа.</summary>

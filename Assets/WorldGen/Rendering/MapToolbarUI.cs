@@ -17,6 +17,13 @@ namespace WorldGen.Rendering
     /// Панель слоёв под это правило НЕ подпадает: слои — не инструмент, а вид. Она выпадает по
     /// кнопке «Слои» и гасится повторным нажатием, независимо от того, какой инструмент выбран.
     /// </summary>
+    /// <summary>Кто умеет ужиматься на узкой вкладке. Правило считает MapChromeLayout, а
+    /// разослать его — забота полосы: она единственная знает свою ширину.</summary>
+    public interface IMapChromeResponsive
+    {
+        void ApplyChrome(ChromeLayout layout);
+    }
+
     public class MapToolbarUI : MonoBehaviour
     {
         /// <summary>Высота полосы опций. Живёт в MapChromeMetrics вместе с остальной раскладкой;
@@ -39,6 +46,8 @@ namespace WorldGen.Rendering
         MapToolStrip toolStrip;
         WorldMapRenderer mapRendererCache;
         float nextMapInfoRefresh;
+        RectTransform optionBarRect;
+        float lastChromeWidth = -1f;
 
         /// <summary>Прорезь в полосе опций, куда панель выбранного инструмента прижимает свой ряд.
         /// Панели НЕ перевешивают ряд сюда: он остаётся ребёнком своей канвы и лишь копирует этот
@@ -118,12 +127,38 @@ namespace WorldGen.Rendering
             if (cameraController != null && zoomPercentLabel != null)
                 zoomPercentLabel.text = $"{Mathf.RoundToInt(cameraController.CurrentZoomPercent)}%";
 
+            ApplyChromeIfWidthChanged();
+
             // Число клеток меняется только при генерации и загрузке — каждый кадр его считать
             // незачем, раз в секунду хватает с запасом.
             if (Time.unscaledTime >= nextMapInfoRefresh)
             {
                 nextMapInfoRefresh = Time.unscaledTime + 1f;
                 RefreshMapInfo();
+            }
+        }
+
+        /// <summary>Разослать правило сужения, если ширина изменилась.
+        ///
+        /// Сравниваем с прошлой шириной, а не рассылаем каждый кадр: применение трогает раскладку
+        /// (пересчёт ширин ползунков), и делать это шестьдесят раз в секунду ради ширины, которая
+        /// меняется только когда ДМ тянет край вкладки, — чистая трата. Первый проход проходит
+        /// всегда: lastChromeWidth стартует с −1, а ширина неотрицательна.</summary>
+        void ApplyChromeIfWidthChanged()
+        {
+            if (optionBarRect == null) return;
+            float width = optionBarRect.rect.width;
+            if (width <= 0f || Mathf.Approximately(width, lastChromeWidth)) return;
+            lastChromeWidth = width;
+
+            var layout = MapChromeLayout.For(width);
+            foreach (var panel in DockedPanels)
+            {
+                if (panel == null) continue;
+                // GetComponent, а не поимённый перебор типов: панель, которая захочет ужиматься,
+                // объявляет об этом интерфейсом, и полосу править не придётся.
+                var responsive = panel.GetComponent<IMapChromeResponsive>();
+                responsive?.ApplyChrome(layout);
             }
         }
 
@@ -181,6 +216,7 @@ namespace WorldGen.Rendering
             // reasoning, shared by all six sites that dropped this term: MapLayersPanel.cs:74.
             barRect.anchoredPosition = Vector2.zero;
             barRect.sizeDelta = new Vector2(0f, MapChromeMetrics.OptionBarHeight);
+            optionBarRect = barRect;
             MapOptionBarWidgets.Edge(barGO, RectTransform.Edge.Bottom);
 
             var layout = barGO.AddComponent<HorizontalLayoutGroup>();

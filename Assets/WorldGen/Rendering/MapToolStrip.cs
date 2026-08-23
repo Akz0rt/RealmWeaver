@@ -56,6 +56,7 @@ namespace WorldGen.Rendering
         readonly Action<MapTool> onPick;
         readonly Font font;
 
+        Transform content;
         GameObject tooltipGO;
         Text tooltipText;
         RectTransform tooltipRect;
@@ -100,7 +101,27 @@ namespace WorldGen.Rendering
             rect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
             rect.sizeDelta = new Vector2(WidthPixels, 0f);
 
-            var layout = Root.AddComponent<VerticalLayoutGroup>();
+            // Столбик — окно прокрутки, а не просто колонка. Когда вкладку делят пополам, семь
+            // кнопок по 32 px в оставшуюся высоту не влезают, и уступать обязана НЕ кнопка:
+            // сжатая кнопка перестаёт быть квадратом под значок. Уступает видимая длина столбика.
+            var scroll = Root.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 20f;
+            Root.AddComponent<RectMask2D>();
+
+            var contentGO = new GameObject("Content");
+            contentGO.transform.SetParent(Root.transform, false);
+            var contentRect = contentGO.AddComponent<RectTransform>();
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.anchoredPosition = Vector2.zero;
+            contentRect.sizeDelta = Vector2.zero;
+            scroll.content = contentRect;
+            scroll.viewport = Root.GetComponent<RectTransform>();
+
+            var layout = contentGO.AddComponent<VerticalLayoutGroup>();
             int pad = Mathf.RoundToInt(MapChromeMetrics.ToolStripPad);
             layout.padding = new RectOffset(pad, pad, pad, pad);
             layout.spacing = MapChromeMetrics.ToolStripGap;
@@ -108,11 +129,16 @@ namespace WorldGen.Rendering
             layout.childForceExpandWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
-            Root.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            contentGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            // Высоту самого окна держит отдельный сторож: по содержимому, пока оно влезает,
+            // и по свободному месту, когда перестало.
+            var sizer = Root.AddComponent<ToolStripSizer>();
+            sizer.content = contentRect;
             // Тени (UiShadow) здесь НЕТ намеренно: ДМ убрал размытую кайму у панелей карты
             // 22 августа 2026. Не восстанавливать «для единообразия» — единообразие как раз в том,
             // что её нет ни у столбика, ни у настроек инструмента, ни у точек, ни у слоёв.
 
+            content = contentGO.transform;
             foreach (var (tool, letter, tip) in Brushes) AddButton(tool, letter, tip);
             AddSeparator();
             foreach (var (tool, letter, tip) in Others) AddButton(tool, letter, tip);
@@ -137,7 +163,7 @@ namespace WorldGen.Rendering
         void AddButton(MapTool tool, string letter, string tip)
         {
             var go = new GameObject($"Tool_{tool}");
-            go.transform.SetParent(Root.transform, false);
+            go.transform.SetParent(content, false);
             var img = go.AddComponent<Image>();
             ThemeService.Tag(img, ThemeRole.Elev);
             var btn = go.AddComponent<Button>();
@@ -190,7 +216,7 @@ namespace WorldGen.Rendering
         void AddSeparator()
         {
             var go = new GameObject("Separator");
-            go.transform.SetParent(Root.transform, false);
+            go.transform.SetParent(content, false);
             go.AddComponent<LayoutElement>().preferredHeight = MapChromeMetrics.SeparatorHeight;
 
             var lineGO = new GameObject("Line");
@@ -268,6 +294,34 @@ namespace WorldGen.Rendering
         void HideTooltip()
         {
             if (tooltipGO != null) tooltipGO.SetActive(false);
+        }
+    }
+
+    /// <summary>Держит высоту окна прокрутки столбика: по содержимому, пока оно влезает между
+    /// полосой опций и строкой состояния, и по свободному месту, когда перестало.
+    ///
+    /// Отдельным сторожем, а не разовым расчётом: высота хозяина меняется, когда ДМ делит вкладку
+    /// пополам, и посчитанная однажды высота осталась бы врать до перезапуска.</summary>
+    public sealed class ToolStripSizer : MonoBehaviour
+    {
+        public RectTransform content;
+        RectTransform self;
+
+        void Awake() => self = GetComponent<RectTransform>();
+
+        void LateUpdate()
+        {
+            if (content == null || self == null) return;
+            var host = self.parent as RectTransform;
+            if (host == null) return;
+
+            float available = host.rect.height
+                              - MapChromeMetrics.OptionBarHeight
+                              - MapChromeMetrics.StatusBarHeight;
+            if (available <= 0f) return;
+
+            float wanted = LayoutUtility.GetPreferredHeight(content);
+            self.sizeDelta = new Vector2(self.sizeDelta.x, Mathf.Min(wanted, available));
         }
     }
 }

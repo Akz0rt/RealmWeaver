@@ -18,7 +18,7 @@ namespace WorldGen.Rendering
     /// MapOptionBarWidgets.OptionRow: перевесить его под прорезь значит потерять его гашение
     /// вместе с панелью.
     /// </summary>
-    public class PoiToolPanel : MonoBehaviour
+    public class PoiToolPanel : MonoBehaviour, IMapChromeResponsive
     {
         [Header("Источники")]
         public PoiManager poiManager;
@@ -95,6 +95,12 @@ namespace WorldGen.Rendering
             if (addBtnBg != null) ThemeService.Tag(addBtnBg, armed ? ThemeRole.Accent : ThemeRole.AccentSoft);
             if (addBtnLabel != null) ThemeService.Tag(addBtnLabel, armed ? ThemeRole.AccentInk : ThemeRole.Txt);
         }
+
+        /// <summary>Ужаться под узкую вкладку. Ползунков в этом ряду нет — ужимать нечего;
+        /// метод есть, чтобы полоса не разбирала панели по типам, а спрашивала интерфейс.
+        /// Поле количества, кнопки и выпадашки не уступают ничего: настройки инструмента и
+        /// действия обязаны быть видны на любой ширине.</summary>
+        public void ApplyChrome(ChromeLayout layout) { }
 
         void OnSearchChanged(string value)
         {

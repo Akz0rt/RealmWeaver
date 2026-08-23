@@ -22,11 +22,18 @@ namespace WorldGen.Rendering
     /// Слоёв «Вода», «Реки» и «Сетка клеток», нарисованных в макете, в движке не существует —
     /// пустых галок здесь нет намеренно.
     /// </summary>
-    public class MapLayersPanel : MonoBehaviour
+    public class MapLayersPanel : MonoBehaviour, IMapChromeResponsive
     {
         public WorldMapRenderer mapRenderer;
 
         Font builtinFont;
+        GameObject panelGO;
+        GameObject spineGO;
+        Image spineButtonBg;
+        Text spineButtonTxt;
+        RectTransform panelRect;
+        bool collapsed;
+        bool openFromSpine;
         /// <summary>Галки слоёв и то, какими они были по умолчанию. Значение помним, потому что
         /// «Сбросить» возвращает ИМЕННО его: «Береговая линия» по умолчанию выключена, и сброс,
         /// включающий всё подряд, зажигал бы слой, которого в свежем мире не бывает.</summary>
@@ -52,12 +59,12 @@ namespace WorldGen.Rendering
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
 
-            var panelGO = new GameObject("LayersPanel");
+            panelGO = new GameObject("LayersPanel");
             panelGO.transform.SetParent(canvasTransform, false);
             var panelImg = panelGO.AddComponent<Image>();
             ThemeService.Tag(panelImg, ThemeRole.Panel);
             MapOptionBarWidgets.Edge(panelGO, RectTransform.Edge.Left);
-            var panelRect = panelGO.GetComponent<RectTransform>();
+            panelRect = panelGO.GetComponent<RectTransform>();
             // Докер прижат к ПРАВОМУ краю и растянут по высоте между полосой опций и строкой
             // состояния. Прежняя привязка была к левому верхнему углу и высота по содержимому:
             // выпадашке она годилась, панели — нет, у неё есть низ.
@@ -99,6 +106,98 @@ namespace WorldGen.Rendering
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
                                          || mapRenderer.MountainLayer.visible,
                 on => mapRenderer?.SetShowMountains(on));
+
+            BuildSpine(canvasTransform);
+            SetCollapsed(false);
+        }
+
+        /// <summary>Корешок свёрнутого докера: полоска 28 px у правого края с одной кнопкой.
+        /// Появляется, когда вкладку сузили до 800 px и уже, — панель в 240 px там съедала бы
+        /// треть карты. Раскрытая по корешку панель ложится ПОВЕРХ карты, а не раздвигает её.</summary>
+        void BuildSpine(Transform canvasTransform)
+        {
+            spineGO = new GameObject("LayersSpine");
+            spineGO.transform.SetParent(canvasTransform, false);
+            var bg = spineGO.AddComponent<Image>();
+            ThemeService.Tag(bg, ThemeRole.Panel);
+            MapOptionBarWidgets.Edge(spineGO, RectTransform.Edge.Left);
+
+            var rect = spineGO.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(1f, 1f);
+            rect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
+            rect.sizeDelta = new Vector2(MapChromeMetrics.DockerSpineWidth,
+                -(MapChromeMetrics.OptionBarHeight + MapChromeMetrics.StatusBarHeight));
+
+            var buttonGO = new GameObject("SpineButton");
+            buttonGO.transform.SetParent(spineGO.transform, false);
+            spineButtonBg = buttonGO.AddComponent<Image>();
+            var btn = buttonGO.AddComponent<Button>();
+            btn.targetGraphic = spineButtonBg;
+            btn.onClick.AddListener(() => SetOpenFromSpine(!openFromSpine));
+            var brect = buttonGO.GetComponent<RectTransform>();
+            brect.anchorMin = new Vector2(0f, 1f);
+            brect.anchorMax = new Vector2(1f, 1f);
+            brect.pivot = new Vector2(0.5f, 1f);
+            brect.anchoredPosition = new Vector2(0f, -3f);
+            brect.offsetMin = new Vector2(4f, brect.offsetMin.y);
+            brect.offsetMax = new Vector2(-4f, brect.offsetMax.y);
+            brect.sizeDelta = new Vector2(brect.sizeDelta.x, 22f);
+
+            // Буква вместо значка «три ромба» — по той же причине, что и в столбике инструментов:
+            // рисованных значков в проекте нет, а слот под них уже нужного размера.
+            var textGO = new GameObject("Text");
+            textGO.transform.SetParent(buttonGO.transform, false);
+            spineButtonTxt = textGO.AddComponent<Text>();
+            spineButtonTxt.text = "С";
+            spineButtonTxt.font = builtinFont;
+            spineButtonTxt.fontSize = 11;
+            spineButtonTxt.alignment = TextAnchor.MiddleCenter;
+            spineButtonTxt.raycastTarget = false;
+            var tr = textGO.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.sizeDelta = Vector2.zero;
+        }
+
+        /// <summary>Применить правило сужения. Свернувшись, докер НЕ теряет своего содержимого —
+        /// он лишь прячется за корешок; раскрытый им же и остаётся, пока вкладку не расширят.</summary>
+        public void ApplyChrome(ChromeLayout layout) => SetCollapsed(layout.DockerCollapsed);
+
+        void SetCollapsed(bool value)
+        {
+            collapsed = value;
+            if (spineGO != null) spineGO.SetActive(collapsed);
+
+            // Расширили вкладку — панель снова обычная, и «раскрыт ли корешок» забывается:
+            // иначе, сузив вкладку снова, ДМ получил бы панель, раскрытую сама собой.
+            if (!collapsed) openFromSpine = false;
+
+            if (panelGO != null) panelGO.SetActive(!collapsed || openFromSpine);
+            if (panelRect != null)
+            {
+                // Свёрнутый докер отодвигает раскрытую панель влево на ширину корешка: иначе
+                // панель накрыла бы кнопку, которой её закрывают.
+                float x = collapsed ? -MapChromeMetrics.DockerSpineWidth : 0f;
+                panelRect.anchoredPosition = new Vector2(x, -MapChromeMetrics.OptionBarHeight);
+            }
+            PaintSpine();
+        }
+
+        void SetOpenFromSpine(bool open)
+        {
+            openFromSpine = open;
+            if (panelGO != null) panelGO.SetActive(!collapsed || openFromSpine);
+            PaintSpine();
+        }
+
+        void PaintSpine()
+        {
+            if (spineButtonBg == null) return;
+            bool shown = collapsed && openFromSpine;
+            ThemeService.Tag(spineButtonBg, shown ? ThemeRole.Accent : ThemeRole.Elev);
+            ThemeService.Tag(spineButtonTxt, shown ? ThemeRole.AccentInk : ThemeRole.Mut);
         }
 
         /// <summary>Заголовок докера: полоса 26 px фоном Panel2 с линией снизу, «СЛОИ» цветом
@@ -242,11 +341,5 @@ namespace WorldGen.Rendering
             return toggle;
         }
 
-        void AddBorder(GameObject go, ThemeRole role)
-        {
-            var outline = go.AddComponent<Outline>();
-            outline.effectColor = ThemeService.Get(role);
-            outline.effectDistance = new Vector2(1f, -1f);
-        }
     }
 }

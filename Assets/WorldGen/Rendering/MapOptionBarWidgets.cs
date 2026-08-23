@@ -326,10 +326,13 @@ namespace WorldGen.Rendering
                 valueText.text = Mathf.RoundToInt(slider.value).ToString();
             }
 
-            /// <summary>Спрятать текстовый ярлык, оставив значение — узкая вкладка (чекпоинт C).</summary>
-            public void SetCaptionVisible(bool visible) => caption.gameObject.SetActive(visible);
-
-            public void SetTrackWidth(float width) => trackLayout.preferredWidth = width;
+            /// <summary>Применить правило сужения: на узкой вкладке у ползунка пропадает
+            /// словесный ярлык (значение остаётся видно) и укорачивается дорожка.</summary>
+            public void ApplyChrome(ChromeLayout layout)
+            {
+                if (caption != null) caption.gameObject.SetActive(layout.ShowSliderCaptions);
+                if (trackLayout != null) trackLayout.preferredWidth = layout.SliderWidth;
+            }
         }
 
         public static BarSlider Slider(Transform parent, Font font, string label,
@@ -354,7 +357,7 @@ namespace WorldGen.Rendering
             var trackGO = new GameObject("Track");
             trackGO.transform.SetParent(host.transform, false);
             var trackLE = trackGO.AddComponent<LayoutElement>();
-            trackLE.preferredWidth = MapChromeMetrics.SliderWide;
+            trackLE.preferredWidth = MapChromeLayout.SliderWide;
             trackLE.preferredHeight = MapChromeMetrics.ControlHeight;
 
             var slider = trackGO.AddComponent<UnityEngine.UI.Slider>();
