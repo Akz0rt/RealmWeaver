@@ -8,7 +8,15 @@ namespace WorldGen.Rendering.Theme
     {
         Bg, Panel, Panel2, Elev, Border, Txt, Mut, Accent, AccentInk, AccentSoft,
         MapOcean, MapLand, MapCoast, Dot, Danger,
-        RoomCommon, RoomSpecial
+        RoomCommon, RoomSpecial,
+        // Дописаны 23 августа 2026 под раскладку 3a редактора карты. В КОНЕЦ, а не по смыслу:
+        // роли ходят по коду именем, но перечисление могло бы лежать числом в сцене, и сдвиг
+        // значений уже однажды стоил отдельного разбора (см. историю режимов карты).
+        //
+        // Заведены потому, что в макете эти два цвета стояли голыми hex посреди таблицы ролей.
+        // Голый hex не переживает смену темы: в светлой он остался бы тёмным.
+        Disabled,    // текст выключенной кнопки и заглушка поля поиска
+        DangerInk    // текст опасной кнопки — по заливке AccentSoft
     }
 
     public enum Theme { Dark, Light }
@@ -46,6 +54,8 @@ namespace WorldGen.Rendering.Theme
             { ThemeRole.Danger,     Hex("#C9605A") },
             { ThemeRole.RoomCommon,  Hex("#3A3128") },
             { ThemeRole.RoomSpecial,Hex("#3B2E48") },
+            { ThemeRole.Disabled,   Hex("#5A5D66") },
+            { ThemeRole.DangerInk,  Hex("#E8908A") },
         };
 
         static readonly Dictionary<ThemeRole, Color> Light = new Dictionary<ThemeRole, Color>
@@ -67,6 +77,12 @@ namespace WorldGen.Rendering.Theme
             { ThemeRole.Danger,     Hex("#C9605A") },
             { ThemeRole.RoomCommon,  Hex("#EDE3D0") },
             { ThemeRole.RoomSpecial,Hex("#E9DEF2") },
+            // Светлых значений макет не даёт — он нарисован в тёмной теме. Выведены из соседей:
+            // Disabled — между Mut (#736A59) и Border (#D5CCB8), то есть заметно бледнее обычного
+            // приглушённого текста, но ещё различим; DangerInk — тёмно-красный, читается на светлой
+            // заливке AccentSoft (#E4E2F1), тогда как тёмный #E8908A на ней бы поплыл.
+            { ThemeRole.Disabled,   Hex("#A49B8B") },
+            { ThemeRole.DangerInk,  Hex("#9B3A34") },
         };
 
         static Color Hex(string hex)
