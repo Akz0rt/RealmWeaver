@@ -92,13 +92,16 @@ namespace WorldGen.Rendering
             if (panelRect == null) return;
 
             // Фиксированная позиция: правый верхний угол хозяина (якорь (1,1), pivot справа — см. BuildUI),
-            // верх — сразу под 46px тулбаром + отступ. Раньше панель докалась под легенду, но в Screen A
+            // верх — сразу под полосой опций + отступ. Раньше панель докалась под легенду, но в Screen A
             // легенда уехала в низ-лево, так что отвязываем.
+            //
+            // Отступ справа считается ОТ ДОКЕРА слоёв, а не от края окна: докер занимает правые
+            // 240 px постоянно, и карточка точки легла бы прямо под ним.
             // Слагаемое «40 меню» УБРАНО: оболочка workspace ограничивает этот канвас областью ContentArea
             // вкладки (PaneChromeFrame через MapSurfaceHost), а тот прямоугольник уже и ниже меню-бара, и
             // ниже полосы вкладок. Полное обоснование: MapLayersPanel.cs:74.
             float topY = -(MapToolbarUI.BarHeightPixels + 20f);
-            panelRect.anchoredPosition = new Vector2(-rightMargin, topY);
+            panelRect.anchoredPosition = new Vector2(-(rightMargin + MapChromeMetrics.DockerWidth), topY);
 
             // Высота берётся у РОДИТЕЛЯ, а не у Screen.height: родитель — это PaneChromeFrame (или сам канвас,
             // когда рамки ещё нет), т.е. ровно тот прямоугольник, в котором панель живёт. Со Screen.height
@@ -106,7 +109,8 @@ namespace WorldGen.Rendering
             // RectMask2D рамки её обрезал. Оба случая покрыты одним выражением, спец-веток нет.
             var host = panelRect.parent as RectTransform;
             float hostHeight = host != null ? host.rect.height : Screen.height;
-            float availableHeight = hostHeight + topY - bottomScreenMargin;
+            // Снизу вычитаем и строку состояния: без неё карточка ложилась бы поверх зума.
+            float availableHeight = hostHeight + topY - bottomScreenMargin - MapChromeMetrics.StatusBarHeight;
             float contentHeight = LayoutUtility.GetPreferredHeight(contentRect);
             float desiredHeight = Mathf.Min(contentHeight, Mathf.Max(availableHeight, 0f));
 
