@@ -26,7 +26,10 @@ namespace WorldGen.Rendering
         public RegionLabelManager regionLabelManager;
 
         Font builtinFont;
-        readonly List<Toggle> toggles = new List<Toggle>();
+        /// <summary>Галки слоёв и то, какими они были по умолчанию. Значение помним, потому что
+        /// «Сбросить» возвращает ИМЕННО его: «Береговая линия» по умолчанию выключена, и сброс,
+        /// включающий всё подряд, зажигал бы слой, которого в свежем мире не бывает.</summary>
+        readonly List<(Toggle toggle, bool defaultOn)> toggles = new List<(Toggle, bool)>();
 
         GameObject labelColorRow;   // "Цвет названий" swatches; shown only when edit mode is on
         static readonly Color[] LabelColorSwatches =
@@ -201,8 +204,9 @@ namespace WorldGen.Rendering
 
         void ResetLayers()
         {
-            foreach (var toggle in toggles)
-                toggle.isOn = true; // fires onValueChanged, which re-shows the layer and re-tints the row
+            // Присвоение поднимает onValueChanged — тот и покажет/спрячет слой, и перекрасит строку.
+            foreach (var (toggle, defaultOn) in toggles)
+                toggle.isOn = defaultOn;
         }
 
         /// <param name="countAsLayer">Считать ли строку слоем. «Сбросить» включает все слои разом,
@@ -224,7 +228,7 @@ namespace WorldGen.Rendering
             hLayout.childAlignment = TextAnchor.MiddleLeft;
 
             var toggle = AddCheckbox(rowGO.transform, defaultOn);
-            if (countAsLayer) toggles.Add(toggle);
+            if (countAsLayer) toggles.Add((toggle, defaultOn));
             var text = AddLabel(rowGO.transform, label);
 
             void ApplyRow(bool on)

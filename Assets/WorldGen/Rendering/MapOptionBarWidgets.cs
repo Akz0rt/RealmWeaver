@@ -568,6 +568,17 @@ namespace WorldGen.Rendering
 
             void LateUpdate()
             {
+                // Прорезь ищем ЗДЕСЬ, а не один раз при создании. Порядок Awake двух объектов
+                // сцены не определён: панель могла построиться раньше, чем MapToolbarUI создал
+                // прорезь, и тогда единожды прочитанный null остался бы навсегда — ряд опций
+                // лежал бы в левом нижнем углу нулевого размера, то есть полоса выглядела бы
+                // пустой. Тот же поиск спасает и после перезагрузки домена, которая обнуляет
+                // обычные поля, оставляя ссылки сцены живыми.
+                if (slot == null)
+                {
+                    var toolbar = FindFirstObjectByType<MapToolbarUI>(FindObjectsInactive.Include);
+                    slot = toolbar != null ? toolbar.OptionSlot : null;
+                }
                 if (slot == null || self == null) return;
                 slot.GetWorldCorners(corners);
                 float width = corners[2].x - corners[0].x;

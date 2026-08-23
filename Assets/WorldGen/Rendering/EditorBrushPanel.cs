@@ -278,9 +278,9 @@ namespace WorldGen.Rendering
             canvasTransform = canvasGO.transform;
             popovers = new MapOptionBarWidgets.PopoverHost(canvasTransform);
 
-            var toolbar = FindFirstObjectByType<MapToolbarUI>(FindObjectsInactive.Include);
-            var slot = toolbar != null ? toolbar.OptionSlot : null;
-            rowRoot = MapOptionBarWidgets.OptionRow(canvasTransform, slot);
+            // Прорезь не ищем: её найдёт сам ряд, и не один раз, а пока не найдёт. Порядок Awake
+            // двух объектов сцены не определён — см. doc OptionRowFollower.
+            rowRoot = MapOptionBarWidgets.OptionRow(canvasTransform, null);
 
             reliefRow = BuildRow("ReliefRow");
             BuildReliefRow(reliefRow.transform);
