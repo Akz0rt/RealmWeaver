@@ -21,7 +21,8 @@ namespace WorldGen.Rendering
     }
 
     /// <summary>
-    /// Вертикальный столбик инструментов у левого края карты.
+    /// Вертикальный столбик инструментов у левого края карты — палитра, как в графическом
+    /// редакторе: ширина 40 px, кнопка 32 × 32, внутри слот 18 × 18 под значок.
     ///
     /// НЕ MonoBehaviour и НЕ отдельный объект сцены — намеренно. Столбик строится внутри канваса
     /// верхней полосы (MapToolbarUI), и это не экономия на объекте, а обход целого класса возни:
@@ -29,38 +30,42 @@ namespace WorldGen.Rendering
     /// приходится отдельно находить и отдельно вписывать в эту рамку (см. SurfaceRegistry.Rewire).
     /// Живя в чужом канвасе, столбик получает рамку даром.
     ///
-    /// Подписи пока СЛОВАМИ, а не значками: рисованных иконок в проекте нет, а нарисованные
-    /// «на глазок» символы из встроенного шрифта читаются хуже слова. Когда ДМ нарисует значки,
-    /// они встанут на то же место — размер кнопки под квадратный значок уже заложен.
+    /// В слоте значка пока стоит БУКВА. Рисованных значков в проекте нет — заявка на отрисовку
+    /// шести штук отдана ДМ (план арки 2026-08-23-map-toolbar-3a). Слот сразу конечного размера,
+    /// поэтому подмена буквы на картинку ничего не сдвинет. Названия инструментов ушли из кнопок
+    /// в подсказку при наведении: в 40 px слово не влезает, а именно узкий столбик и делает
+    /// панель палитрой, а не списком кнопок.
     /// </summary>
     public sealed class MapToolStrip
     {
-        /// <summary>Ширина столбика. Панели настроек отступают на неё вправо (см. EditorBrushPanel,
-        /// PoiToolPanel) — иначе они легли бы поверх него.</summary>
-        public const float WidthPixels = 84f;
-
-        const float ButtonHeight = 32f;
-        const float SeparatorHeight = 9f;
+        /// <summary>Ширина столбика. Панели настроек отступают на неё вправо — иначе легли бы
+        /// поверх него. Число живёт в MapChromeMetrics вместе с остальной раскладкой.</summary>
+        public const float WidthPixels = MapChromeMetrics.ToolStripWidth;
 
         readonly Dictionary<MapTool, Image> buttonBg = new Dictionary<MapTool, Image>();
         readonly Dictionary<MapTool, Text> buttonTxt = new Dictionary<MapTool, Text>();
         readonly Action<MapTool> onPick;
         readonly Font font;
 
+        GameObject tooltipGO;
+        Text tooltipText;
+        RectTransform tooltipRect;
+
         public GameObject Root { get; }
 
         /// <summary>Порядок столбика: сперва кисти (они меняют карту), потом черта, потом то,
-        /// что карту не красит.</summary>
-        static readonly (MapTool tool, string label)[] Brushes =
+        /// что карту не красит. Буква — заглушка слота значка, подсказка — что всплывает при
+        /// наведении (название и, через точку, чем инструмент занят).</summary>
+        static readonly (MapTool tool, string letter, string tip)[] Brushes =
         {
-            (MapTool.Relief, "Рельеф"),
-            (MapTool.Biome,  "Биом"),
+            (MapTool.Relief, "Р", "Рельеф · земля и вода"),
+            (MapTool.Biome,  "Б", "Биом · тепло и влага"),
         };
 
-        static readonly (MapTool tool, string label)[] Others =
+        static readonly (MapTool tool, string letter, string tip)[] Others =
         {
-            (MapTool.Selection,    "Выбор"),
-            (MapTool.Poi,          "Точка"),
+            (MapTool.Selection, "В", "Выбор · точное выделение"),
+            (MapTool.Poi,       "Т", "Точка · точки интереса"),
         };
 
         public MapToolStrip(Transform parent, Font font, Action<MapTool> onPick)
@@ -72,20 +77,22 @@ namespace WorldGen.Rendering
             Root.transform.SetParent(parent, false);
             var bg = Root.AddComponent<Image>();
             ThemeService.Tag(bg, ThemeRole.Panel);
+            MapOptionBarWidgets.Edge(Root, RectTransform.Edge.Right);
 
             var rect = Root.GetComponent<RectTransform>();
-            // Прижат к левому краю, от низа полосы до низа области. anchorMax.y = 1 и растяжка по
-            // высоте НЕ используются: столбику нужна высота ПО СОДЕРЖИМОМУ, иначе полоса фона
-            // тянется до самого низа карты и закрывает её без всякой пользы.
+            // Прижат к левому краю, под полосой опций. anchorMax.y = 1 и растяжка по высоте НЕ
+            // используются: столбику нужна высота ПО СОДЕРЖИМОМУ, иначе полоса фона тянется до
+            // самого низа карты и закрывает её без всякой пользы.
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -MapToolbarUI.BarHeightPixels);
+            rect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
             rect.sizeDelta = new Vector2(WidthPixels, 0f);
 
             var layout = Root.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(6, 6, 8, 8);
-            layout.spacing = 4f;
+            int pad = Mathf.RoundToInt(MapChromeMetrics.ToolStripPad);
+            layout.padding = new RectOffset(pad, pad, pad, pad);
+            layout.spacing = MapChromeMetrics.ToolStripGap;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
             layout.childControlHeight = true;
@@ -95,9 +102,11 @@ namespace WorldGen.Rendering
             // 22 августа 2026. Не восстанавливать «для единообразия» — единообразие как раз в том,
             // что её нет ни у столбика, ни у настроек инструмента, ни у точек, ни у слоёв.
 
-            foreach (var (tool, label) in Brushes) AddButton(tool, label);
+            foreach (var (tool, letter, tip) in Brushes) AddButton(tool, letter, tip);
             AddSeparator();
-            foreach (var (tool, label) in Others) AddButton(tool, label);
+            foreach (var (tool, letter, tip) in Others) AddButton(tool, letter, tip);
+
+            BuildTooltip(parent);
         }
 
         /// <summary>Подсветить выбранный инструмент. Зовёт владелец ПОСЛЕ того, как переключил
@@ -109,11 +118,12 @@ namespace WorldGen.Rendering
             {
                 bool on = kvp.Key == tool;
                 ThemeService.Tag(kvp.Value, on ? ThemeRole.Accent : ThemeRole.Elev);
-                ThemeService.Tag(buttonTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Txt);
+                // Значок (пока буква) в покое приглушённый, на золотой заливке — тёмный.
+                ThemeService.Tag(buttonTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Mut);
             }
         }
 
-        void AddButton(MapTool tool, string label)
+        void AddButton(MapTool tool, string letter, string tip)
         {
             var go = new GameObject($"Tool_{tool}");
             go.transform.SetParent(Root.transform, false);
@@ -122,20 +132,43 @@ namespace WorldGen.Rendering
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onPick?.Invoke(tool));
-            go.AddComponent<LayoutElement>().preferredHeight = ButtonHeight;
+            var le = go.AddComponent<LayoutElement>();
+            le.preferredHeight = MapChromeMetrics.ToolButton;
+            le.minHeight = MapChromeMetrics.ToolButton;   // кнопка не сжимается, столбик скроллится
 
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
+            // Слот под значок: квадрат 18 × 18 по центру кнопки. Сейчас в нём буква, потом —
+            // картинка того же размера. Текст растянут по слоту, а не по кнопке, чтобы подмена
+            // не потребовала трогать раскладку.
+            var slotGO = new GameObject("IconSlot");
+            slotGO.transform.SetParent(go.transform, false);
+            var slotRect = slotGO.AddComponent<RectTransform>();
+            slotRect.anchorMin = new Vector2(0.5f, 0.5f);
+            slotRect.anchorMax = new Vector2(0.5f, 0.5f);
+            slotRect.pivot = new Vector2(0.5f, 0.5f);
+            slotRect.anchoredPosition = Vector2.zero;
+            slotRect.sizeDelta = new Vector2(MapChromeMetrics.ToolIcon, MapChromeMetrics.ToolIcon);
+
+            var textGO = new GameObject("Letter");
+            textGO.transform.SetParent(slotGO.transform, false);
             var text = textGO.AddComponent<Text>();
-            text.text = label;
+            text.text = letter;
             text.font = font;
-            text.fontSize = 11;
+            text.fontSize = 13;
+            text.fontStyle = FontStyle.Bold;
             text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.Txt);
+            text.raycastTarget = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            ThemeService.Tag(text, ThemeRole.Mut);
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
             tr.sizeDelta = Vector2.zero;
+            tr.anchoredPosition = Vector2.zero;
+
+            MapOptionBarWidgets.OnHover(go,
+                () => ShowTooltip(tip, go.GetComponent<RectTransform>()),
+                HideTooltip);
 
             buttonBg[tool] = img;
             buttonTxt[tool] = text;
@@ -147,18 +180,83 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject("Separator");
             go.transform.SetParent(Root.transform, false);
-            go.AddComponent<LayoutElement>().preferredHeight = SeparatorHeight;
+            go.AddComponent<LayoutElement>().preferredHeight = MapChromeMetrics.SeparatorHeight;
 
             var lineGO = new GameObject("Line");
             lineGO.transform.SetParent(go.transform, false);
             var img = lineGO.AddComponent<Image>();
+            img.raycastTarget = false;
             ThemeService.Tag(img, ThemeRole.Border);
             var tr = lineGO.GetComponent<RectTransform>();
             tr.anchorMin = new Vector2(0f, 0.5f);
             tr.anchorMax = new Vector2(1f, 0.5f);
             tr.pivot = new Vector2(0.5f, 0.5f);
-            tr.sizeDelta = new Vector2(0f, 1f);
+            tr.sizeDelta = new Vector2(0f, MapChromeMetrics.BorderPx);
             tr.anchoredPosition = Vector2.zero;
+        }
+
+        // ── Подсказка ────────────────────────────────────────────────────────────
+
+        /// <summary>Одна подсказка на весь столбик, а не по штуке на кнопку: показана всё равно
+        /// не больше одной. Живёт ПОСЛЕДНИМ ребёнком канваса, иначе её накрывает полоса опций.</summary>
+        void BuildTooltip(Transform canvasTransform)
+        {
+            tooltipGO = new GameObject("ToolTooltip");
+            tooltipGO.transform.SetParent(canvasTransform, false);
+            tooltipGO.transform.SetAsLastSibling();
+            var img = tooltipGO.AddComponent<Image>();
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Elev);
+            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Top);
+            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Bottom);
+            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Left);
+            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Right);
+
+            tooltipRect = tooltipGO.GetComponent<RectTransform>();
+            tooltipRect.anchorMin = new Vector2(0f, 1f);
+            tooltipRect.anchorMax = new Vector2(0f, 1f);
+            tooltipRect.pivot = new Vector2(0f, 0.5f);
+
+            var textGO = new GameObject("Text");
+            textGO.transform.SetParent(tooltipGO.transform, false);
+            tooltipText = textGO.AddComponent<Text>();
+            tooltipText.font = font;
+            tooltipText.fontSize = MapOptionBarWidgets.TextSize;
+            tooltipText.alignment = TextAnchor.MiddleLeft;
+            tooltipText.raycastTarget = false;
+            tooltipText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            tooltipText.verticalOverflow = VerticalWrapMode.Overflow;
+            ThemeService.Tag(tooltipText, ThemeRole.Txt);
+            var tr = textGO.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.offsetMin = new Vector2(8f, 4f);
+            tr.offsetMax = new Vector2(-8f, -4f);
+
+            tooltipGO.SetActive(false);
+        }
+
+        void ShowTooltip(string tip, RectTransform button)
+        {
+            if (tooltipGO == null) return;
+            tooltipText.text = tip;
+            tooltipGO.SetActive(true);
+            // Ширина по тексту: отступы 4 / 8 из макета.
+            tooltipRect.sizeDelta = new Vector2(tooltipText.preferredWidth + 16f,
+                                                tooltipText.preferredHeight + 8f);
+
+            // Справа от кнопки, напротив её центра. Считаем по мировым углам, а не по числам
+            // раскладки: канвас может быть вписан в рамку вкладки, и тогда локальные координаты
+            // столбика уже не совпадают с оконными.
+            var corners = new Vector3[4];
+            button.GetWorldCorners(corners);
+            float centerY = (corners[0].y + corners[1].y) * 0.5f;
+            tooltipRect.position = new Vector3(corners[2].x + MapChromeMetrics.PopoverGap, centerY, corners[2].z);
+        }
+
+        void HideTooltip()
+        {
+            if (tooltipGO != null) tooltipGO.SetActive(false);
         }
     }
 }
