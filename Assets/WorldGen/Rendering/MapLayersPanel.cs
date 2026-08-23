@@ -23,6 +23,8 @@ namespace WorldGen.Rendering
         public WorldMapRenderer mapRenderer;
         public RegionLabelOverlay regionLabelOverlay;
 
+        Toggle labelsToggle;
+
         Font builtinFont;
         /// <summary>Галки слоёв и то, какими они были по умолчанию. Значение помним, потому что
         /// «Сбросить» возвращает ИМЕННО его: «Береговая линия» по умолчанию выключена, и сброс,
@@ -96,7 +98,15 @@ namespace WorldGen.Rendering
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
                                          || mapRenderer.MountainLayer.visible,
                 on => mapRenderer?.SetShowMountains(on));
-            AddLayerToggleRow(t, "Названия",        true, on => regionLabelOverlay?.SetVisible(on));
+            labelsToggle = AddLayerToggleRow(t, "Названия", true, on => regionLabelOverlay?.SetVisible(on));
+        }
+
+        /// <summary>Зажечь слой названий, если он был потушен. Зовёт инструмент «Подпись»:
+        /// править невидимые подписи нельзя, а молча включать слой мимо галки docker'а — значит
+        /// оставить галку врущей. Поэтому включаем ЧЕРЕЗ галку, а не через оверлей.</summary>
+        public void ForceLabelsVisible()
+        {
+            if (labelsToggle != null && !labelsToggle.isOn) labelsToggle.isOn = true;
         }
 
         /// <summary>Заголовок докера: полоса 26 px фоном Panel2 с линией снизу, «СЛОИ» цветом
@@ -157,8 +167,8 @@ namespace WorldGen.Rendering
         /// <param name="countAsLayer">Считать ли строку слоем. «Сбросить» включает все слои разом,
         /// и правка названий в этот набор не входит: сброс видимости не должен молча включать
         /// режим редактирования.</param>
-        void AddLayerToggleRow(Transform parent, string label, bool defaultOn, System.Action<bool> onChanged,
-                               bool countAsLayer = true)
+        Toggle AddLayerToggleRow(Transform parent, string label, bool defaultOn, System.Action<bool> onChanged,
+                                 bool countAsLayer = true)
         {
             var rowGO = new GameObject($"{label}LayerRow");
             rowGO.transform.SetParent(parent, false);
@@ -186,6 +196,7 @@ namespace WorldGen.Rendering
             }
             toggle.onValueChanged.AddListener(v => ApplyRow(v));
             ApplyRow(defaultOn);
+            return toggle;
         }
 
         // ── Widget helpers ──

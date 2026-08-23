@@ -191,6 +191,13 @@ namespace WorldGen.Rendering
             // «Редактировать названия» больше нет: выбор инструмента и есть это решение.
             EnsureLabelRefs();
             labelOverlay?.SetEditMode(labelsActive);
+            // Слой названий обязан быть зажжён, пока им правят: править невидимое нельзя.
+            // Включаем через докер, а не мимо него, — иначе его галка врала бы.
+            if (labelsActive)
+            {
+                var layers = FindFirstObjectByType<MapLayersPanel>(FindObjectsInactive.Include);
+                layers?.ForceLabelsVisible();
+            }
 
             popovers?.CloseCurrent();
             UpdateRowVisibility();
