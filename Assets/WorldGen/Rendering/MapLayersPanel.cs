@@ -108,7 +108,11 @@ namespace WorldGen.Rendering
                 on => mapRenderer?.SetShowMountains(on));
 
             BuildSpine(canvasTransform);
-            SetCollapsed(false);
+            // ИМЕННО collapsed, а не false: правило сужения могло прийти РАНЬШЕ, чем панель
+            // построилась (полоса рассылает его из своего Update, а наш Awake ждёт, пока объект
+            // включат). Поставь мы здесь false — на узкой вкладке докер развернулся бы обратно
+            // и остался бы таким до первого движения края.
+            SetCollapsed(collapsed);
         }
 
         /// <summary>Корешок свёрнутого докера: полоска 28 px у правого края с одной кнопкой.
@@ -162,7 +166,10 @@ namespace WorldGen.Rendering
         }
 
         /// <summary>Применить правило сужения. Свернувшись, докер НЕ теряет своего содержимого —
-        /// он лишь прячется за корешок; раскрытый им же и остаётся, пока вкладку не расширят.</summary>
+        /// он лишь прячется за корешок; раскрытый им же и остаётся, пока вкладку не расширят.
+        ///
+        /// Может прийти до того, как панель построена: тогда запомнится одно поле, а разложится
+        /// оно в конце BuildUI.</summary>
         public void ApplyChrome(ChromeLayout layout) => SetCollapsed(layout.DockerCollapsed);
 
         void SetCollapsed(bool value)

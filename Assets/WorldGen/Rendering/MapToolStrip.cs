@@ -321,6 +321,10 @@ namespace WorldGen.Rendering
             if (available <= 0f) return;
 
             float wanted = LayoutUtility.GetPreferredHeight(content);
+            // Ноль здесь — не «столбик пустой», а «раскладка ещё не пересчиталась»: в кадре
+            // сборки этот сторож может отработать раньше неё. Записав ноль, мы схлопнули бы
+            // столбик, а RectMask2D срезал бы все кнопки до следующего кадра.
+            if (wanted <= 0f) return;
             self.sizeDelta = new Vector2(self.sizeDelta.x, Mathf.Min(wanted, available));
         }
     }
