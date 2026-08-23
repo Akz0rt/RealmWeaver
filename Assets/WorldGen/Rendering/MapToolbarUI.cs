@@ -19,7 +19,9 @@ namespace WorldGen.Rendering
     /// </summary>
     public class MapToolbarUI : MonoBehaviour
     {
-        public const float BarHeightPixels = 46f;
+        /// <summary>Высота полосы опций. Живёт в MapChromeMetrics вместе с остальной раскладкой;
+        /// имя оставлено прежним, потому что по нему считают отступ несколько панелей.</summary>
+        public const float BarHeightPixels = MapChromeMetrics.OptionBarHeight;
 
         [Header("Источники")]
         public MapCameraController cameraController;
@@ -32,9 +34,17 @@ namespace WorldGen.Rendering
 
         Font builtinFont;
         Text zoomPercentLabel;
-        Image layersButtonBg;
-        Text layersButtonTxt;
+        Text mapInfoLabel;
+        Text toolTitleLabel;
         MapToolStrip toolStrip;
+        WorldMapRenderer mapRendererCache;
+        float nextMapInfoRefresh;
+
+        /// <summary>Прорезь в полосе опций, куда панель выбранного инструмента прижимает свой ряд.
+        /// Панели НЕ перевешивают ряд сюда: он остаётся ребёнком своей канвы и лишь копирует этот
+        /// прямоугольник (MapOptionBarWidgets.OptionRow) — иначе он перестал бы гаснуть вместе
+        /// с панелью, и опции двух инструментов стояли бы в полосе разом.</summary>
+        public RectTransform OptionSlot { get; private set; }
         MapTool activeTool = MapTool.Selection;
         GameObject barCanvasGO;   // the toolbar strip's own canvas (hidden/shown by SetChromeVisible)
 
@@ -46,7 +56,9 @@ namespace WorldGen.Rendering
             // на карте. Начать с кисти значило бы, что первый же случайный щелчок по свежесозданному
             // миру что-то в нём красит.
             SelectTool(MapTool.Selection);
-            SetLayersPanelOpen(false);
+            // Докер слоёв раскрыт всегда: слои переехали из выпадашки в постоянную панель справа.
+            // Свернуть его в корешок можно будет на узкой вкладке — это чекпоинт C.
+            SetLayersPanelOpen(true);
         }
 
         /// <summary>Все три панели карты. Ходят по этому списку и SetChromeVisible, и SelectTool,
@@ -88,7 +100,11 @@ namespace WorldGen.Rendering
             if (visible)
             {
                 SelectTool(activeTool);   // вернуть панель активного инструмента, остальные погасить
-                SetLayersPanelOpen(false);
+                // И докер — ЯВНО. Ветка «спрятать» ниже гасит ВСЕ панели из DockedPanels, включая
+                // слои, а SelectTool про слои ничего не знает: они не инструмент. Без этой строки
+                // докер исчезал бы навсегда после первого же ухода на экран генерации и обратно.
+                SetLayersPanelOpen(true);
+                RefreshMapInfo();
             }
             else
             {
@@ -101,6 +117,27 @@ namespace WorldGen.Rendering
         {
             if (cameraController != null && zoomPercentLabel != null)
                 zoomPercentLabel.text = $"{Mathf.RoundToInt(cameraController.CurrentZoomPercent)}%";
+
+            // Число клеток меняется только при генерации и загрузке — каждый кадр его считать
+            // незачем, раз в секунду хватает с запасом.
+            if (Time.unscaledTime >= nextMapInfoRefresh)
+            {
+                nextMapInfoRefresh = Time.unscaledTime + 1f;
+                RefreshMapInfo();
+            }
+        }
+
+        /// <summary>Сведения о карте в строке состояния. Рендерер ищем сами, а не через поле
+        /// инспектора: сцену эта арка не трогает, а ссылка нужна ровно ради одной подписи.
+        /// FindObjectsInactive.Include обязателен — на чужом экране карта выключена.</summary>
+        void RefreshMapInfo()
+        {
+            if (mapInfoLabel == null) return;
+            if (mapRendererCache == null)
+                mapRendererCache = FindFirstObjectByType<WorldMapRenderer>(FindObjectsInactive.Include);
+            int count = mapRendererCache != null && mapRendererCache.Cells != null
+                ? mapRendererCache.Cells.Count : 0;
+            mapInfoLabel.text = count > 0 ? $"Вороного · {count} клеток" : "Вороного";
         }
 
         void BuildUI()
@@ -110,15 +147,28 @@ namespace WorldGen.Rendering
             canvasGO.transform.SetParent(transform, false);
             var canvas = canvasGO.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 40; // above the map, below floating panels (which use higher orders elsewhere)
+            canvas.sortingOrder = MapChromeMetrics.SortChrome; // над картой, под панелями опций
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
 
-            var barGO = new GameObject("ToolbarBar");
+            BuildOptionBar(canvasTransform);
+            BuildStatusBar(canvasTransform);
+
+            // Столбик — сосед полосы внутри ТОГО ЖЕ канваса, а не отдельный объект сцены: так его
+            // задаром обрезает рамка вкладки (подробнее — в doc самого MapToolStrip).
+            toolStrip = new MapToolStrip(canvasTransform, builtinFont, SelectTool);
+        }
+
+        /// <summary>Полоса опций сверху: название выбранного инструмента, черта, дальше — прорезь,
+        /// куда его панель кладёт свои настройки. Кнопки «Слои» здесь больше нет (слои переехали
+        /// в докер справа), зума — тоже (он уехал в строку состояния).</summary>
+        void BuildOptionBar(Transform canvasTransform)
+        {
+            var barGO = new GameObject("OptionBar");
             barGO.transform.SetParent(canvasTransform, false);
             var barImg = barGO.AddComponent<Image>();
-            ThemeService.Tag(barImg, ThemeRole.Panel);
+            ThemeService.Tag(barImg, ThemeRole.Panel2);
             var barRect = barGO.GetComponent<RectTransform>();
             barRect.anchorMin = new Vector2(0f, 1f);
             barRect.anchorMax = new Vector2(1f, 1f);
@@ -130,153 +180,96 @@ namespace WorldGen.Rendering
             // keeping the dodge double-counted 40 pixels and showed as a gap under the tab strip. Full
             // reasoning, shared by all six sites that dropped this term: MapLayersPanel.cs:74.
             barRect.anchoredPosition = Vector2.zero;
-            barRect.sizeDelta = new Vector2(0f, BarHeightPixels);
+            barRect.sizeDelta = new Vector2(0f, MapChromeMetrics.OptionBarHeight);
+            MapOptionBarWidgets.Edge(barGO, RectTransform.Edge.Bottom);
 
-            BuildLayersButton(barGO.transform);
-            BuildZoomControls(barGO.transform);
-
-            // Столбик — сосед полосы внутри ТОГО ЖЕ канваса, а не отдельный объект сцены: так его
-            // задаром обрезает рамка вкладки (подробнее — в doc самого MapToolStrip).
-            toolStrip = new MapToolStrip(canvasTransform, builtinFont, SelectTool);
-        }
-
-        void BuildLayersButton(Transform parent)
-        {
-            var go = new GameObject("LayersButton");
-            go.transform.SetParent(parent, false);
-            layersButtonBg = go.AddComponent<Image>();
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = layersButtonBg;
-            btn.onClick.AddListener(() => SetLayersPanelOpen(!LayersPanelOpen));
-
-            var rect = go.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
-            rect.pivot = new Vector2(0f, 0.5f);
-            rect.anchoredPosition = new Vector2(12f, 0f);
-            rect.sizeDelta = new Vector2(88f, 30f);
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            layersButtonTxt = textGO.AddComponent<Text>();
-            layersButtonTxt.text = "Слои";
-            layersButtonTxt.font = builtinFont;
-            layersButtonTxt.fontSize = 12;
-            layersButtonTxt.alignment = TextAnchor.MiddleCenter;
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
-        }
-
-        void BuildZoomControls(Transform parent)
-        {
-            var rowGO = new GameObject("ZoomControls");
-            rowGO.transform.SetParent(parent, false);
-            var rowRect = rowGO.AddComponent<RectTransform>();
-            rowRect.anchorMin = new Vector2(1f, 0.5f);
-            rowRect.anchorMax = new Vector2(1f, 0.5f);
-            rowRect.pivot = new Vector2(1f, 0.5f);
-            rowRect.anchoredPosition = new Vector2(-12f, 0f);
-            rowRect.sizeDelta = new Vector2(220f, 34f);
-
-            var layout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = 6f;
-            // childControlWidth=true is required for each button's LayoutElement.preferredWidth to
-            // take effect; with it false the widths were ignored and "+"/"По размеру" got pushed
-            // off the right edge. forceExpand=false keeps them at their preferred size.
+            var layout = barGO.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(8, 8, 0, 0);
+            layout.spacing = 8f;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = false;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
-            layout.childAlignment = TextAnchor.MiddleRight;
+            layout.childAlignment = TextAnchor.MiddleLeft;
+
+            toolTitleLabel = MapOptionBarWidgets.Label(barGO.transform, builtinFont, "",
+                MapOptionBarWidgets.TitleSize, ThemeRole.Txt, TextAnchor.MiddleLeft, true);
+            MapOptionBarWidgets.Divider(barGO.transform, 20f);
+
+            // Прорезь под опции инструмента. Своих детей у неё нет: панель инструмента копирует
+            // её прямоугольник, оставаясь в своей канве (см. doc свойства OptionSlot).
+            var slotGO = new GameObject("OptionSlot");
+            slotGO.transform.SetParent(barGO.transform, false);
+            OptionSlot = slotGO.AddComponent<RectTransform>();
+            var slotLE = slotGO.AddComponent<LayoutElement>();
+            slotLE.flexibleWidth = 1f;
+            slotLE.preferredHeight = MapChromeMetrics.OptionBarHeight;
+        }
+
+        /// <summary>Строка состояния снизу: зум слева, сведения о карте справа.</summary>
+        void BuildStatusBar(Transform canvasTransform)
+        {
+            var barGO = new GameObject("StatusBar");
+            barGO.transform.SetParent(canvasTransform, false);
+            var barImg = barGO.AddComponent<Image>();
+            ThemeService.Tag(barImg, ThemeRole.Panel);
+            var barRect = barGO.GetComponent<RectTransform>();
+            barRect.anchorMin = new Vector2(0f, 0f);
+            barRect.anchorMax = new Vector2(1f, 0f);
+            barRect.pivot = new Vector2(0.5f, 0f);
+            barRect.anchoredPosition = Vector2.zero;
+            barRect.sizeDelta = new Vector2(0f, MapChromeMetrics.StatusBarHeight);
+            MapOptionBarWidgets.Edge(barGO, RectTransform.Edge.Top);
+
+            var layout = barGO.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(8, 8, 0, 0);
+            layout.spacing = 6f;
+            layout.childControlWidth = true;
+            layout.childForceExpandWidth = false;
+            layout.childControlHeight = true;
+            layout.childForceExpandHeight = false;
+            layout.childAlignment = TextAnchor.MiddleLeft;
 
             // "-" zooms out (sees more, orthographicSize grows -> multiplier > 1), "+" zooms in
             // (sees less/magnified, orthographicSize shrinks -> multiplier < 1). See
             // MapCameraController.ZoomBy's doc comment.
-            AddIconButton(rowGO.transform, "−", () => cameraController?.ZoomBy(cameraController.buttonZoomStep));
-            zoomPercentLabel = AddZoomLabel(rowGO.transform, () => cameraController?.ResetZoom());
-            AddIconButton(rowGO.transform, "+", () => cameraController?.ZoomBy(1f / cameraController.buttonZoomStep));
-            AddFitButton(rowGO.transform, () => cameraController?.ResetZoom());
+            AddStatusButton(barGO.transform, "−", 20f, 18f, 12,
+                () => cameraController?.ZoomBy(cameraController.buttonZoomStep));
+            zoomPercentLabel = MapOptionBarWidgets.Label(barGO.transform, builtinFont, "100%",
+                MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleCenter);
+            zoomPercentLabel.GetComponent<LayoutElement>().preferredWidth = 34f;
+            AddStatusButton(barGO.transform, "+", 20f, 18f, 12,
+                () => cameraController?.ZoomBy(1f / cameraController.buttonZoomStep));
+            AddStatusButton(barGO.transform, "По размеру", 74f, 18f, MapOptionBarWidgets.TextSize,
+                () => cameraController?.ResetZoom());
+
+            MapOptionBarWidgets.Spacer(barGO.transform);
+            mapInfoLabel = MapOptionBarWidgets.Label(barGO.transform, builtinFont, "Вороного",
+                MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleRight);
         }
 
-        void AddIconButton(Transform parent, string label, System.Action onClick)
+        void AddStatusButton(Transform parent, string label, float width, float height, int fontSize,
+                             System.Action onClick)
         {
-            var go = new GameObject($"ZoomBtn_{label}");
+            var go = new GameObject($"Status_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
             ThemeService.Tag(img, ThemeRole.Elev);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick?.Invoke());
-            go.AddComponent<LayoutElement>().preferredWidth = 30f;
-            go.GetComponent<LayoutElement>().preferredHeight = 30f;
+            var le = go.AddComponent<LayoutElement>();
+            le.preferredWidth = width;
+            le.preferredHeight = height;
 
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 16;
-            text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
-        }
-
-        Text AddZoomLabel(Transform parent, System.Action onClick)
-        {
-            var go = new GameObject("ZoomPercent");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            go.AddComponent<LayoutElement>().preferredWidth = 50f;
-            go.GetComponent<LayoutElement>().preferredHeight = 30f;
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = "100%";
-            text.font = builtinFont;
-            text.fontSize = 12;
-            text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
-            return text;
-        }
-
-        void AddFitButton(Transform parent, System.Action onClick)
-        {
-            var go = new GameObject("FitButton");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            go.AddComponent<LayoutElement>().preferredWidth = 90f;
-            go.GetComponent<LayoutElement>().preferredHeight = 30f;
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = "По размеру";
-            text.font = builtinFont;
-            text.fontSize = 11;
-            text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
+            var text = MapOptionBarWidgets.Label(go.transform, builtinFont, label, fontSize,
+                ThemeRole.Txt, TextAnchor.MiddleCenter, false, false);
+            text.raycastTarget = false;
+            var tr = text.GetComponent<RectTransform>();
+            tr.anchorMin = Vector2.zero;
+            tr.anchorMax = Vector2.one;
+            tr.sizeDelta = Vector2.zero;
+            tr.anchoredPosition = Vector2.zero;
         }
 
         // ── Инструменты ──────────────────────────────────────────────────────────
@@ -293,6 +286,19 @@ namespace WorldGen.Rendering
             }
         }
 
+        /// <summary>Как инструмент подписан в полосе опций. Слово одно и то же, что и в подсказке
+        /// столбика, — иначе полоса и столбик называли бы одно разными словами.</summary>
+        static string TitleOf(MapTool tool)
+        {
+            switch (tool)
+            {
+                case MapTool.Relief: return "Рельеф";
+                case MapTool.Biome:  return "Биом";
+                case MapTool.Poi:    return "Точка";
+                default:             return "Выбор";
+            }
+        }
+
         public void SelectTool(MapTool tool)
         {
             activeTool = tool;
@@ -302,8 +308,8 @@ namespace WorldGen.Rendering
             // сперва новую, её OnEnable мог бы отработать раньше OnDisable старой, и уборка
             // уходящей затёрла бы то, что пришедшая только что выставила.
             //
-            // Панель слоёв в этот перебор НЕ входит: она не инструмент, её видимостью правит
-            // кнопка «Слои», и участие здесь означало бы, что любой выбор инструмента её гасит.
+            // Панель слоёв в этот перебор НЕ входит: она не инструмент, а вид, и участие здесь
+            // означало бы, что любой выбор инструмента гасит докер.
             bool wantPoi = tool == MapTool.Poi;
             GameObject leaving = wantPoi ? editorBrushPanel : poiToolPanel;
             GameObject arriving = wantPoi ? poiToolPanel : editorBrushPanel;
@@ -325,6 +331,15 @@ namespace WorldGen.Rendering
                 }
             }
 
+            if (toolTitleLabel != null)
+            {
+                toolTitleLabel.text = TitleOf(tool);
+                // Ширина подписи задана в LayoutElement и сама не пересчитается: без этой строки
+                // черта после названия стояла бы по самому длинному из прежних имён.
+                var le = toolTitleLabel.GetComponent<LayoutElement>();
+                if (le != null) le.preferredWidth = toolTitleLabel.preferredWidth;
+            }
+
             toolStrip?.Highlight(tool);
         }
 
@@ -332,13 +347,13 @@ namespace WorldGen.Rendering
 
         public bool LayersPanelOpen => mapLayersPanel != null && mapLayersPanel.activeSelf;
 
+        /// <summary>Раскрыть или свернуть докер слоёв. Кнопки «Слои» в полосе больше нет: слои
+        /// стали постоянной панелью справа, и в чекпоинте A этот метод зовут только показ и
+        /// сокрытие всего чрома. Сворачивать докер в корешок будет чекпоинт C — под узкую
+        /// вкладку; метод оставлен ради него.</summary>
         public void SetLayersPanelOpen(bool open)
         {
             if (mapLayersPanel != null) mapLayersPanel.SetActive(open);
-            if (layersButtonBg != null)
-                ThemeService.Tag(layersButtonBg, open ? ThemeRole.Accent : ThemeRole.Elev);
-            if (layersButtonTxt != null)
-                ThemeService.Tag(layersButtonTxt, open ? ThemeRole.AccentInk : ThemeRole.Txt);
         }
     }
 }
