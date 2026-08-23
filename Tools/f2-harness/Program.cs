@@ -62,6 +62,12 @@ static class Program
         battle.SelfTestAuthored();
         battle.SelfTestCount();
         new WorldGen.Generation.BiomePresetsSelfTests().SelfTestBiomePresets();
+        var selection = new WorldGen.Generation.SelectionGeometrySelfTests();
+        selection.SelfTestLassoFillsInterior();
+        selection.SelfTestLassoConcave();
+        selection.SelfTestLassoThickness();
+        selection.SelfTestBoxCorners();
+        selection.SelfTestLassoDegenerate();
         var settlement = new WorldGen.Rendering.SettlementSelfTests();
         settlement.SelfTestWallContour();
         settlement.SelfTestGates();

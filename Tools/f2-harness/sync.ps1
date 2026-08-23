@@ -27,7 +27,8 @@ $files = @(
   'PoiData.cs', 'PoiMigrationSelfTests.cs', 'PoiMigration.cs',
   'SettlementBrushOps.cs', 'SettlementBrushOpsSelfTests.cs',
   'SettlementUndo.cs', 'SettlementUndoSelfTests.cs',
-  'BiomeClassifier.cs', 'BiomeMatrix.cs', 'BiomePresetsSelfTests.cs'
+  'BiomeClassifier.cs', 'BiomeMatrix.cs', 'BiomePresetsSelfTests.cs',
+  'SelectionGeometry.cs', 'SelectionGeometrySelfTests.cs'
 )
 foreach ($f in $files) { Copy-Item (Join-Path $src $f) (Join-Path $gen $f) }
 
