@@ -7,12 +7,17 @@ using WorldGen.Rendering.Theme;
 namespace WorldGen.Rendering
 {
     /// <summary>
-    /// Выпадающая панелька видимости слоёв. Показывается кнопкой «Слои» в верхней полосе
-    /// (MapToolbarUI) и прячется повторным нажатием — слоями пользуются редко и налету, поэтому
-    /// постоянного места под картой они больше не занимают (решение ДМ 22 августа 2026).
-    /// Раньше была содержимым вкладки «Карта». Laid out to match
-    /// design_handoff_realmweaver_ui screens/*/01-main.png ("Слои" card): a "СЛОИ" header with a
-    /// "Сбросить" link, tight checkbox+label rows, checked rows tinted with accent-soft.
+    /// Докер видимости слоёв — постоянная панель 240 px у правого края карты (раскладка 3a,
+    /// design_handoff_map_toolbar). До 23 августа 2026 была выпадашкой по кнопке «Слои», а ещё
+    /// раньше — содержимым вкладки «Карта».
+    ///
+    /// Докер держит ТОЛЬКО слои: списки инструментов в него не кладутся, они живут во всплывашках
+    /// из полосы опций. Исключение на время — правка названий областей внизу под чертой: она
+    /// уедет в отдельный инструмент «Подпись» (чекпоинт B арки), а выкинуть её раньше нельзя,
+    /// потому что инструмента ещё нет, а функция живая.
+    ///
+    /// Слоёв «Вода», «Реки» и «Сетка клеток», нарисованных в макете, в движке не существует —
+    /// пустых галок здесь нет намеренно.
     /// </summary>
     public class MapLayersPanel : MonoBehaviour
     {
@@ -46,10 +51,10 @@ namespace WorldGen.Rendering
             canvasGO.transform.SetParent(transform, false);
             var canvas = canvasGO.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            // 61, а не 60 как у панелей настроек: выпадашка обязана лечь ПОВЕРХ настроек
-            // выбранного инструмента, а при равном порядке кто выше решала бы очерёдность в
-            // иерархии — то есть случай.
-            canvas.sortingOrder = 61;
+            // НИЖЕ панелей опций (SortOptions): всплывашка из полосы опций обязана лечь поверх
+            // докера — они пересекаются в правом верхнем углу. Пока слои были выпадашкой, порядок
+            // был обратный: выпадашка должна была накрывать настройки инструмента.
+            canvas.sortingOrder = MapChromeMetrics.SortDocker;
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
@@ -58,72 +63,111 @@ namespace WorldGen.Rendering
             panelGO.transform.SetParent(canvasTransform, false);
             var panelImg = panelGO.AddComponent<Image>();
             ThemeService.Tag(panelImg, ThemeRole.Panel);
-            AddBorder(panelGO, ThemeRole.Border);
+            MapOptionBarWidgets.Edge(panelGO, RectTransform.Edge.Left);
             var panelRect = panelGO.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0f, 1f);
-            panelRect.anchorMax = new Vector2(0f, 1f);
-            panelRect.pivot = new Vector2(0f, 1f);
-            // Below the 46px toolbar, +20 margin. The 40px menu-bar term this line also carried is GONE, and
-            // this comment is the canonical statement of why — the other four sites (EditorBrushPanel,
-            // PoiToolPanel, PoiEditPanel) point here.
+            // Докер прижат к ПРАВОМУ краю и растянут по высоте между полосой опций и строкой
+            // состояния. Прежняя привязка была к левому верхнему углу и высота по содержимому:
+            // выпадашке она годилась, панели — нет, у неё есть низ.
             //
-            // The workspace shell confines this canvas to a pane (PaneChromeFrame, driven from
-            // MapSurfaceHost), and the rect the frame is driven to is the pane's ContentArea — NOT the
-            // window. That rect is below the menu bar twice over: WorkspaceBuilder insets RootRow by
-            // MenuBarInset (WorkspaceBuilder.cs:286) before any pane exists, AND ContentArea is the second
-            // child of the pane's VerticalLayoutGroup, under TabStripView (WorkspaceBuilder.BuildPane, :495).
-            // So a menu-bar term here double-counted 40 pixels that were already excluded and pushed the
-            // panel 40px down inside every pane. The toolbar clearance stays real: MapToolbarUI's bar is
-            // flush with the ContentArea's top (MapToolbarUI.cs:115).
-            // Под самой полосой (без прежнего отступа 20 сверху: выпадашка должна касаться полосы,
-            // а не висеть отдельным островом) и ПРАВЕЕ столбика инструментов. Правее — намеренно:
-            // выпадашка накрывает панель настроек, и это нормально, а вот накрой она столбик — и
-            // пришлось бы закрывать её, только чтобы сменить инструмент.
-            panelRect.anchoredPosition = new Vector2(
-                MapToolStrip.WidthPixels + 12f, -MapToolbarUI.BarHeightPixels);
-            panelRect.sizeDelta = new Vector2(216f, 0f);
+            // Отступов от меню-бара здесь нет и не должно быть: оболочка вписывает эту канву в
+            // ContentArea вкладки (PaneChromeFrame из MapSurfaceHost), а он уже ниже меню-бара
+            // дважды — WorkspaceBuilder отступает на MenuBarInset до всяких вкладок, и сам
+            // ContentArea лежит под полосой вкладок. Прежний терм считал эти 40 px второй раз.
+            panelRect.anchorMin = new Vector2(1f, 0f);
+            panelRect.anchorMax = new Vector2(1f, 1f);
+            panelRect.pivot = new Vector2(1f, 1f);
+            panelRect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
+            panelRect.sizeDelta = new Vector2(MapChromeMetrics.DockerWidth,
+                -(MapChromeMetrics.OptionBarHeight + MapChromeMetrics.StatusBarHeight));
 
             var layout = panelGO.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(10, 10, 8, 8);
-            layout.spacing = 3f;
+            layout.padding = new RectOffset(0, 0, 0, 0);
+            layout.spacing = 0f;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
-            panelGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            // ContentSizeFitter'а по высоте здесь НЕТ: докер держит свою высоту сам, а подгонка
+            // под содержимое схлопнула бы его до высоты списка.
             // Тени нет — см. MapToolStrip: ДМ убрал размытую кайму у всех панелей карты.
 
             var t = panelGO.transform;
             BuildHeaderRow(t);
-            AddLayerToggleRow(t, "Рельеф",           true, on => mapRenderer?.SetShowReliefLayer(on));
-            AddLayerToggleRow(t, "Биом / климат",    true, on => mapRenderer?.SetShowBiomeLayer(on));
-            AddLayerToggleRow(t, "Береговая линия",  false, on => mapRenderer?.SetShowCoastlineLayer(on));
+
+            // Слои — только настоящие слои движка. «Воды», «Рек» и «Сетки клеток» из макета в
+            // движке нет, и выдумывать под них пустые галки нельзя: галка, которая ничего не
+            // переключает, врёт громче, чем её отсутствие.
+            AddLayerToggleRow(t, "Рельеф",          true, on => mapRenderer?.SetShowReliefLayer(on));
+            AddLayerToggleRow(t, "Биомы",           true, on => mapRenderer?.SetShowBiomeLayer(on));
+            AddLayerToggleRow(t, "Береговая линия", false, on => mapRenderer?.SetShowCoastlineLayer(on));
             // Прячет только РИСУНОК гор: рельеф под ним остаётся горным (в режиме «Рельеф» полоса
             // видна). Значение по умолчанию берём у самого слоя, а не константой — иначе строка
             // соврала бы про снятую в инспекторе галку.
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
                                          || mapRenderer.MountainLayer.visible,
                 on => mapRenderer?.SetShowMountains(on));
-            AddLayerToggleRow(t, "Названия регионов", true, on => regionLabelOverlay?.SetVisible(on));
-            AddLayerToggleRow(t, "Редактировать названия", false, on =>
-            {
-                regionLabelOverlay?.SetEditMode(on);
-                if (labelColorRow != null) labelColorRow.SetActive(on);   // color picker appears only in edit mode
-            });
-            AddSliderRow(t, "Плотность названий", 0f, 1f,
-                mapRenderer != null ? mapRenderer.labelDensity : 0.4f,
-                v => { if (mapRenderer != null) mapRenderer.labelDensity = v; });
-            AddActionButtonRow(t, "Пересоздать названия", () => regionLabelManager?.RerollNames(),
-                "+ Название", () => regionLabelOverlay?.ToggleAddMode());
-            AddColorSwatchRow(t);   // "Цвет названий" — hidden until edit mode is on
+            AddLayerToggleRow(t, "Названия",        true, on => regionLabelOverlay?.SetVisible(on));
+
+            BuildLabelSection(t);
         }
 
+        /// <summary>Правка названий областей. ВРЕМЕННО живёт внизу докера под чертой: по решению
+        /// ДМ она уезжает в отдельный инструмент «Подпись» (чекпоинт B арки 3a), а докер обязан
+        /// держать только галки видимости. Выкинуть её раньше, чем появится инструмент, значит
+        /// на время лишить ДМ живой функции.</summary>
+        void BuildLabelSection(Transform parent)
+        {
+            var lineGO = new GameObject("LabelSectionLine");
+            lineGO.transform.SetParent(parent, false);
+            var lineImg = lineGO.AddComponent<Image>();
+            lineImg.raycastTarget = false;
+            ThemeService.Tag(lineImg, ThemeRole.Border);
+            var lineLE = lineGO.AddComponent<LayoutElement>();
+            lineLE.preferredHeight = MapChromeMetrics.BorderPx;
+            lineLE.minHeight = MapChromeMetrics.BorderPx;
+
+            var groupGO = new GameObject("LabelSection");
+            groupGO.transform.SetParent(parent, false);
+            var vlg = groupGO.AddComponent<VerticalLayoutGroup>();
+            vlg.padding = new RectOffset(10, 10, 8, 8);
+            vlg.spacing = 4f;
+            vlg.childControlWidth = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandHeight = false;
+            groupGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var gt = groupGO.transform;
+
+            AddLayerToggleRow(gt, "Редактировать названия", false, on =>
+            {
+                regionLabelOverlay?.SetEditMode(on);
+                if (labelColorRow != null) labelColorRow.SetActive(on);   // цвета видны только в правке
+            }, countAsLayer: false);
+            AddSliderRow(gt, "Плотность названий", 0f, 1f,
+                mapRenderer != null ? mapRenderer.labelDensity : 0.4f,
+                v => { if (mapRenderer != null) mapRenderer.labelDensity = v; });
+            AddActionButtonRow(gt, "Пересоздать названия", () => regionLabelManager?.RerollNames(),
+                "+ Название", () => regionLabelOverlay?.ToggleAddMode());
+            AddColorSwatchRow(gt);   // "Цвет названий" — hidden until edit mode is on
+        }
+
+        /// <summary>Заголовок докера: полоса 26 px фоном Panel2 с линией снизу, «СЛОИ» цветом
+        /// Accent капсом. Разрядки, что стоит в макете, движок не умеет — набираем без неё.
+        /// Ссылка «Сбросить» оставлена справа: макет её не рисует, но она рабочая, а убирать
+        /// живую функцию без просьбы ДМ незачем.</summary>
         void BuildHeaderRow(Transform parent)
         {
             var rowGO = new GameObject("Header");
             rowGO.transform.SetParent(parent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 18f;
+            var bg = rowGO.AddComponent<Image>();
+            ThemeService.Tag(bg, ThemeRole.Panel2);
+            MapOptionBarWidgets.Edge(rowGO, RectTransform.Edge.Bottom);
+            var le = rowGO.AddComponent<LayoutElement>();
+            le.preferredHeight = MapChromeMetrics.DockerHeaderHeight;
+            le.minHeight = MapChromeMetrics.DockerHeaderHeight;
+
             var hl = rowGO.AddComponent<HorizontalLayoutGroup>();
+            hl.padding = new RectOffset(10, 10, 0, 0);
             hl.childControlWidth = true;
             hl.childForceExpandWidth = false;
             hl.childControlHeight = true;
@@ -136,9 +180,8 @@ namespace WorldGen.Rendering
             title.text = "СЛОИ";
             title.font = builtinFont;
             title.fontSize = 11;
-            title.fontStyle = FontStyle.Bold;
             title.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(title, ThemeRole.Mut);
+            ThemeService.Tag(title, ThemeRole.Accent);
             titleGO.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
             var resetGO = new GameObject("Reset");
@@ -148,7 +191,7 @@ namespace WorldGen.Rendering
             reset.font = builtinFont;
             reset.fontSize = 11;
             reset.alignment = TextAnchor.MiddleRight;
-            ThemeService.Tag(reset, ThemeRole.Accent);
+            ThemeService.Tag(reset, ThemeRole.Mut);
             resetGO.AddComponent<LayoutElement>().preferredWidth = 64f;
             var resetBtn = resetGO.AddComponent<Button>();
             resetBtn.targetGraphic = reset;
@@ -162,15 +205,18 @@ namespace WorldGen.Rendering
                 toggle.isOn = true; // fires onValueChanged, which re-shows the layer and re-tints the row
         }
 
-        void AddLayerToggleRow(Transform parent, string label, bool defaultOn, System.Action<bool> onChanged)
+        /// <param name="countAsLayer">Считать ли строку слоем. «Сбросить» включает все слои разом,
+        /// и правка названий в этот набор не входит: сброс видимости не должен молча включать
+        /// режим редактирования.</param>
+        void AddLayerToggleRow(Transform parent, string label, bool defaultOn, System.Action<bool> onChanged,
+                               bool countAsLayer = true)
         {
             var rowGO = new GameObject($"{label}LayerRow");
             rowGO.transform.SetParent(parent, false);
-            var rowBg = rowGO.AddComponent<Image>();
             rowGO.AddComponent<LayoutElement>().preferredHeight = 24f;
             var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hLayout.padding = new RectOffset(6, 6, 0, 0);
-            hLayout.spacing = 8f;
+            hLayout.padding = new RectOffset(10, 10, 0, 0);
+            hLayout.spacing = 10f;
             hLayout.childControlWidth = true;
             hLayout.childForceExpandWidth = false;
             hLayout.childControlHeight = true;
@@ -178,13 +224,16 @@ namespace WorldGen.Rendering
             hLayout.childAlignment = TextAnchor.MiddleLeft;
 
             var toggle = AddCheckbox(rowGO.transform, defaultOn);
-            toggles.Add(toggle);
-            AddLabel(rowGO.transform, label);
+            if (countAsLayer) toggles.Add(toggle);
+            var text = AddLabel(rowGO.transform, label);
 
             void ApplyRow(bool on)
             {
                 onChanged?.Invoke(on);
-                ThemeService.Tag(rowBg, ThemeRole.AccentSoft, on ? 1f : 0f); // checked row → subtle accent-soft tint
+                // Выключенный слой — приглушённый текст строки. Прежней подкраски строки целиком
+                // (AccentSoft на включённой) больше нет: в макете включённость показывает только
+                // галка, а полоса заливки в списке из шести строк читалась как выделение.
+                ThemeService.Tag(text, on ? ThemeRole.Txt : ThemeRole.Mut);
             }
             toggle.onValueChanged.AddListener(v => ApplyRow(v));
             ApplyRow(defaultOn);
@@ -399,21 +448,28 @@ namespace WorldGen.Rendering
             go.transform.SetParent(parent, false);
             var toggle = go.AddComponent<Toggle>();
             var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Elev);
-            AddBorder(go, ThemeRole.Border);
+            // Выключенная галка в макете ПРОЗРАЧНАЯ, с одной обводкой: заливка Elev делала её
+            // похожей на маленькую кнопку.
+            ThemeService.Tag(bg, ThemeRole.Panel);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
+            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Right);
             toggle.targetGraphic = bg;
             toggle.isOn = defaultOn;
             var le = go.AddComponent<LayoutElement>();
-            le.preferredWidth = 16f;
-            le.preferredHeight = 16f;
+            // 10 × 10 из макета. Квадрат маленький, поэтому «включено» — заливка ЦЕЛИКОМ, а не
+            // точка внутри: на десяти пикселях внутренняя метка сливается с обводкой.
+            le.preferredWidth = 10f;
+            le.preferredHeight = 10f;
 
             var checkGO = new GameObject("Check");
             checkGO.transform.SetParent(go.transform, false);
             var checkImg = checkGO.AddComponent<Image>();
             ThemeService.Tag(checkImg, ThemeRole.Accent);
             var checkRect = checkGO.GetComponent<RectTransform>();
-            checkRect.anchorMin = new Vector2(0.18f, 0.18f);
-            checkRect.anchorMax = new Vector2(0.82f, 0.82f);
+            checkRect.anchorMin = Vector2.zero;
+            checkRect.anchorMax = Vector2.one;
             checkRect.sizeDelta = Vector2.zero;
             toggle.graphic = checkImg;
             return toggle;
