@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace WorldGen.Rendering
 {
     /// <summary>
@@ -30,6 +32,35 @@ namespace WorldGen.Rendering
         }
     }
 
+    /// <summary>
+    /// Прямоугольник в пикселях экрана — СВОЙ, а не UnityEngine.Rect.
+    ///
+    /// Причина ровно одна: офлайновый стенд компилирует эту папку со своими заглушками, а Rect
+    /// в них нет. Завести его заглушкой значило бы проверять свой Rect вместо настоящего — тот же
+    /// приём, которым SelectionGeometry держится без Unity. Настоящий Rect собирается на той
+    /// стороне, в SurfaceRegistry, из этих четырёх чисел.
+    ///
+    /// Поля как у Unity: X/Y — ЛЕВЫЙ НИЖНИЙ угол, Y растёт ВВЕРХ.
+    /// </summary>
+    public readonly struct PixelRect
+    {
+        public readonly float X;
+        public readonly float Y;
+        public readonly float Width;
+        public readonly float Height;
+
+        public PixelRect(float x, float y, float width, float height)
+        {
+            X = x;
+            Y = y;
+            Width = width;
+            Height = height;
+        }
+
+        public float XMax => X + Width;
+        public float YMax => Y + Height;
+    }
+
     public static class MapChromeLayout
     {
         public const float LabelsDropBelow = 1000f;
@@ -48,6 +79,26 @@ namespace WorldGen.Rendering
                 showSliderCaptions: captions,
                 sliderWidth: captions ? SliderWide : SliderNarrow,
                 dockerCollapsed: width <= DockerCollapseAtOrBelow);
+        }
+
+        /// <summary>Отрезать у прямоугольника вкладки место под чром: карта рисуется только
+        /// в том, что осталось.
+        ///
+        /// Числа отступов приходят СНАРУЖИ, а не берутся из MapChromeMetrics: метрики лежат
+        /// в папке Rendering, которой стенд не видит, а дублировать их здесь значило бы завести
+        /// второй источник одного числа. Правило — геометрия, числа — у метрик.
+        ///
+        /// Y растёт вверх, поэтому полоса опций (СВЕРХУ) отнимается от верхнего края, а строка
+        /// состояния (СНИЗУ) — от нижнего. Если вкладка уже самого чрома, получается прямоугольник
+        /// НУЛЕВОГО размера, а не отрицательного и не вывернутого: камера с таким видоискателем
+        /// просто ничего не рисует, а вывернутый дал бы мусор на весь экран.</summary>
+        public static PixelRect CarveViewport(PixelRect pane, float left, float top, float right, float bottom)
+        {
+            float xMin = pane.X + left;
+            float xMax = pane.XMax - right;
+            float yMin = pane.Y + bottom;
+            float yMax = pane.YMax - top;
+            return new PixelRect(xMin, yMin, Mathf.Max(0f, xMax - xMin), Mathf.Max(0f, yMax - yMin));
         }
     }
 }

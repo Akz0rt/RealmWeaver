@@ -29,7 +29,8 @@ $files = @(
   'SettlementUndo.cs', 'SettlementUndoSelfTests.cs',
   'BiomeClassifier.cs', 'BiomeMatrix.cs', 'BiomePresetsSelfTests.cs',
   'SelectionGeometry.cs', 'SelectionGeometrySelfTests.cs',
-  'MapChromeLayout.cs', 'MapChromeLayoutSelfTests.cs'
+  'MapChromeLayout.cs', 'MapChromeLayoutSelfTests.cs',
+  'MapFit.cs', 'MapFitSelfTests.cs'
 )
 foreach ($f in $files) { Copy-Item (Join-Path $src $f) (Join-Path $gen $f) }
 
