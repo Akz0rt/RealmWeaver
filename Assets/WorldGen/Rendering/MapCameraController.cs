@@ -15,10 +15,17 @@ namespace WorldGen.Rendering
         public WorldMapRenderer mapRenderer;
         public Camera targetCamera;
 
-        /// <summary>Множитель к половине большей стороны карты для «По размеру» (100%).
-        /// 0.5 = карта край-в-край; больше = запас по краям (карта не упирается в тулбар/грани).
-        /// Тот же множитель применяет WorldMapRenderer.PositionCameraOverMap при первой установке.</summary>
-        public const float FitFactor = 0.7f;
+        /// <summary>«По размеру» считает MapFit.NaturalSize — по ОБЕИМ сторонам карты и форме
+        /// видоискателя. Прежний множитель FitFactor (доля большей стороны) убран совсем, а не
+        /// оставлен рядом: иначе два источника одного числа разошлись бы, а компилятор находит
+        /// всех читателей только у УДАЛЁННОГО поля.</summary>
+        public static float FitSizeFor(Camera cam, float mapWidth, float mapHeight)
+        {
+            float aspect = cam != null && cam.pixelHeight > 0f
+                ? (float)cam.pixelWidth / cam.pixelHeight
+                : 0f;
+            return MapFit.NaturalSize(mapWidth, mapHeight, aspect, MapFit.FitMargin);
+        }
 
         [Header("Настройки зума")]
         [Tooltip("Минимальный orthographicSize (максимальное приближение), доля от naturalFitSize. Меньше = можно приблизить сильнее.")]
@@ -40,6 +47,7 @@ namespace WorldGen.Rendering
         Vector3 naturalFitPosition;
         bool dragging;
         Vector2 lastMousePos;
+        Vector2 lastViewportPixels = Vector2.zero;
 
         public float NaturalFitSize => naturalFitSize;
 
@@ -72,16 +80,51 @@ namespace WorldGen.Rendering
         {
             if (mapRenderer == null) return;
             float maxSide = Mathf.Max(mapRenderer.mapWidth, mapRenderer.mapHeight);
-            naturalFitSize = maxSide * FitFactor;
+            naturalFitSize = FitSizeFor(targetCamera, mapRenderer.mapWidth, mapRenderer.mapHeight);
+            // Камера стоит над ЦЕНТРОМ карты, и вырез этого не меняет: Camera.rect вписывает всю
+            // картинку В видоискатель, а не обрезает картинку, выстроенную по центру экрана, —
+            // поэтому центр карты приходится на центр вырезанного прямоугольника. Отступы чрома
+            // при этом разные с обеих сторон (40 против 240, 34 против 24), так что если бы rect
+            // работал обрезкой, «По размеру» клало бы карту заметно вбок — это и проверяется глазом
+            // на чекпоинте.
             naturalFitPosition = new Vector3(mapRenderer.mapWidth * 0.5f, maxSide * 1.5f, mapRenderer.mapHeight * 0.5f);
+            lastViewportPixels = ViewportPixels();
         }
+
+        /// <summary>Размер видоискателя в пикселях — он же признак «вкладку потянули».
+        /// Camera.pixelWidth/Height уже учитывают rect, то есть ВЫРЕЗ под чром.</summary>
+        Vector2 ViewportPixels()
+            => targetCamera != null ? new Vector2(targetCamera.pixelWidth, targetCamera.pixelHeight) : Vector2.zero;
 
         void Update()
         {
             if (mapRenderer == null || targetCamera == null) return;
 
+            RecomputeFitIfViewportChanged();
             HandleScrollZoom();
             HandleRightMouseDragPan();
+        }
+
+        /// <summary>Пересчитать «По размеру», если видоискатель изменился.
+        ///
+        /// Раньше хватало подписки на OnWorldRegenerated: размер зависел только от карты. Теперь он
+        /// зависит и от ФОРМЫ видоискателя, а она меняется без всякой генерации — потянули край
+        /// вкладки, сдвинули разделитель, свернулся докер, изменили размер окна. Без этого «По
+        /// размеру» считалось бы по форме, которой уже нет.
+        ///
+        /// Сравниваем с прошлым размером, а не считаем каждый кадр, — тем же приёмом, которым
+        /// MapToolbarUI рассылает правило сужения. Своего оповещения от оболочки не заводим: лишняя
+        /// связь двух объектов сцены означала бы и порядок Awake, который в этой арке кусал дважды.
+        ///
+        /// Видимое следствие, которое НЕ баг: «100 %» в строке состояния — это и есть «по размеру»,
+        /// поэтому при растягивании вкладки процент меняется, хотя карта не двигается.</summary>
+        void RecomputeFitIfViewportChanged()
+        {
+            var now = ViewportPixels();
+            if (now == lastViewportPixels || now.x <= 0f || now.y <= 0f) return;
+            lastViewportPixels = now;
+            if (naturalFitSize <= 0f) return;   // карты ещё нет — считать нечего
+            naturalFitSize = FitSizeFor(targetCamera, mapRenderer.mapWidth, mapRenderer.mapHeight);
         }
 
         void HandleScrollZoom()
@@ -146,7 +189,15 @@ namespace WorldGen.Rendering
             lastMousePos = currentMousePos;
 
             // Camera looks straight down (Euler(90,0,0)) - screen X maps to world X, screen Y maps to world Z (inverted).
-            float worldPerPixel = (targetCamera.orthographicSize * 2f / Screen.height) * panSensitivity;
+            //
+            // Делим на высоту ВИДОИСКАТЕЛЯ, а не экрана. orthographicSize — половина высоты именно
+            // видоискателя, поэтому мировых единиц в пикселе ровно 2·size / pixelHeight. На Screen.height
+            // это было ошибкой и ДО выреза: оболочка ужимает rect под вкладку (SurfaceRegistry.ApplyViewport),
+            // и карта тащилась МЕДЛЕННЕЕ курсора — незаметно, пока вкладка теряла по высоте только
+            // полосу меню, и заметно теперь, когда ей отрезаны ещё полоса опций и строка состояния.
+            // pixelHeight уже учитывает rect, так что одно и то же выражение верно в любой вкладке.
+            float viewportHeight = Mathf.Max(1f, targetCamera.pixelHeight);
+            float worldPerPixel = (targetCamera.orthographicSize * 2f / viewportHeight) * panSensitivity;
             Vector3 move = new Vector3(-delta.x * worldPerPixel, 0f, -delta.y * worldPerPixel);
 
             Vector3 newPos = targetCamera.transform.position + move;
