@@ -103,6 +103,15 @@ namespace WorldGen.Rendering
         /// Called by MapScreenController so the toolbar + panels don't leak onto the generation/POI-editor
         /// screens. При показе возвращается панель ТЕКУЩЕГО инструмента; выпадашка слоёв — нет:
         /// она закрывается, как всякая выпадашка, а не переживает уход с экрана.</summary>
+        /// <summary>Нарисован ли чром прямо сейчас. Спрашивает SurfaceRegistry, прежде чем
+        /// отрезать карте место под панели.
+        ///
+        /// Отвечает САМ ОБЪЕКТ, а не отдельный флаг рядом: флаг пришлось бы помнить гасить во всех
+        /// местах, где чром уходит, а забытый флаг здесь даёт не кривую панель, а отрезанную полосу,
+        /// которую никто не закрашивает — то есть мусор на экране. Так вырез и чром разойтись
+        /// не могут в принципе.</summary>
+        public bool ChromeVisible => barCanvasGO != null && barCanvasGO.activeSelf;
+
         public void SetChromeVisible(bool visible)
         {
             if (barCanvasGO != null) barCanvasGO.SetActive(visible);

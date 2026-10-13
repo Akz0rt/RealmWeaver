@@ -1127,8 +1127,16 @@ namespace WorldGen.Workspace.Rendering
         /// field directly, for the same reason.</summary>
         void SetBackgroundsEnabled(RectTransform container, bool enabled)
         {
+            // ContentArea остаётся закрашенной В ЛЮБОМ состоянии — её одну из трёх мы больше не гасим.
+            // Причина в вырезе (ApplyViewport): камера теперь чистит только внутренний прямоугольник,
+            // а четыре полосы чрома не чистит никто. Эта заливка (ThemeRole.Bg, непрозрачная) лежит
+            // ровно по площади вкладки, то есть ровно под этими полосами. Погасишь её — и любая щель
+            // между панелями или шов в один пиксель покажет НЕОЧИЩЕННЫЙ кадровый буфер: тот самый
+            // «мусор вместо пикселей», ради которого эти заливки и существуют (см. комментарий в Hide).
+            // Две бо́льшие заливки (сама вкладка и RootRow) гаснут по-прежнему: их площадь ContentArea
+            // перекрывает целиком, и платить за них незачем.
             var contentImg = container.GetComponent<Image>();
-            if (contentImg != null) contentImg.enabled = enabled;
+            if (contentImg != null) contentImg.enabled = true;
 
             var paneImg = container.parent != null ? container.parent.GetComponent<Image>() : null;
             if (paneImg != null) paneImg.enabled = enabled;
@@ -1198,16 +1206,39 @@ namespace WorldGen.Workspace.Rendering
 
             float screenW = Mathf.Max(1f, Screen.width);
             float screenH = Mathf.Max(1f, Screen.height);
-            float xMin = corners[0].x / screenW;
-            float yMin = corners[0].y / screenH;
-            float xMax = corners[2].x / screenW;
-            float yMax = corners[2].y / screenH;
-
             // Hide() no longer disables the camera (see its comment), so this is no longer the counterpart to
             // anything this class does — it is kept purely as belt against some OTHER path having disabled the
             // scene's only camera, which would otherwise leave a Show() with a correct rect and no render.
             mapCamera.enabled = true;
-            mapCamera.rect = new Rect(xMin, yMin, Mathf.Max(0f, xMax - xMin), Mathf.Max(0f, yMax - yMin));
+
+            // Карте отрезано СВОЁ место: чром больше не лежит поверх неё (решение ДМ от 13.10.2026).
+            // Вырез делается ЗДЕСЬ и только здесь, потому что это единственный владелец mapCamera.rect
+            // и он уже пересчитывается на каждый сдвиг вкладки (см. ApplyViewportForRender).
+            //
+            // Ширину докера спрашиваем у того же правила, что и панели (MapChromeLayout), по ШИРИНЕ
+            // ВКЛАДКИ, которая уже лежит в corners: своего оповещения от полосы опций не заводим —
+            // порядок Awake двух объектов сцены не определён, и в этой арке он кусал уже дважды.
+            // Раскрытый ПОВЕРХ карты докер на узкой вкладке не вырезается намеренно (чекпоинт C):
+            // он плавающий, иначе карта дёргалась бы на каждое нажатие корешка.
+            var paneRect = new PixelRect(corners[0].x, corners[0].y,
+                corners[2].x - corners[0].x, corners[2].y - corners[0].y);
+            if (toolbar != null && toolbar.ChromeVisible)
+            {
+                float dockerWidth = MapChromeLayout.For(paneRect.Width).DockerCollapsed
+                    ? MapChromeMetrics.DockerSpineWidth
+                    : MapChromeMetrics.DockerWidth;
+                paneRect = MapChromeLayout.CarveViewport(paneRect,
+                    left: MapChromeMetrics.ToolStripWidth,
+                    top: MapChromeMetrics.OptionBarHeight,
+                    right: dockerWidth,
+                    bottom: MapChromeMetrics.StatusBarHeight);
+            }
+
+            // Вырез считается в ПИКСЕЛЯХ (отступы чрома — пиксели), а в доли экрана переводится
+            // один раз, уже готовым прямоугольником: смешивать доли с пикселями в одном выражении —
+            // верный способ получить вырез в тысячу раз меньше нужного.
+            mapCamera.rect = new Rect(paneRect.X / screenW, paneRect.Y / screenH,
+                paneRect.Width / screenW, paneRect.Height / screenH);
 
             // The chrome rides the SAME corners the viewport was just derived from — one GetWorldCorners read,
             // two consumers. Driving the frames from here rather than from Show() is what makes divider-drag
