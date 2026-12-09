@@ -221,6 +221,10 @@ namespace WorldGen.Rendering
             var le = rowGO.AddComponent<LayoutElement>();
             le.preferredHeight = MapChromeMetrics.DockerHeaderHeight;
             le.minHeight = MapChromeMetrics.DockerHeaderHeight;
+            // Ноль ЯВНО, а не «не задано»: внутренний HorizontalLayoutGroup с childForceExpandHeight
+            // сам объявляет flexibleHeight = 1, и докер отдавал заголовку ВЕСЬ остаток высоты —
+            // «СЛОИ · Сбросить» растягивались почти на всю вкладку. Остаток должен уйти в пустоту под галками.
+            le.flexibleHeight = 0f;
 
             var hl = rowGO.AddComponent<HorizontalLayoutGroup>();
             hl.padding = new RectOffset(10, 10, 0, 0);
