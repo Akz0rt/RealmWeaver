@@ -362,12 +362,46 @@ namespace WorldGen.PlayerPrep.Data
         /// Один предмет бывает и у класса, и у предыстории (Плут-Солдат приходит с коротким луком
         /// дважды); в файле он должен лежать один раз, поэтому источник у такой строки составной, а
         /// список складывается с проверкой на повтор, а не конкатенацией.</summary>
-        public static List<EquipmentOption> StartingEquipment(ClassDef cls, BackgroundDef bg, RulesData rules)
+        public static List<EquipmentOption> StartingEquipment(ClassDef cls, BackgroundDef bg, RulesData rules,
+                                                              string classOption = "A", string backgroundOption = "A")
         {
             var result = new List<EquipmentOption>();
-            if (cls != null) foreach (var id in cls.StartingEquipment) Offer(result, rules, id, "класс");
-            if (bg != null) foreach (var id in bg.Equipment) Offer(result, rules, id, "предыстория");
+            foreach (var id in OptionOf(ChoiceOps.EquipmentOptionsOf(cls), classOption)?.Items ?? new List<string>())
+                Offer(result, rules, id, "класс");
+            foreach (var id in OptionOf(ChoiceOps.EquipmentOptionsOf(bg), backgroundOption)?.Items ?? new List<string>())
+                Offer(result, rules, id, "предыстория");
             return result;
+        }
+
+        static EquipmentOptionDef OptionOf(List<EquipmentOptionDef> options, string id)
+            => options.FirstOrDefault(o => o.Id == id);
+
+        /// <summary>Какой набор выбран в слоте ("class" | "background"); не выбран — «A»: по правилам
+        /// и по совету новичку берут вещи, а не золото.</summary>
+        public static string EquipmentChoiceOf(CharacterFile file, string slot)
+        {
+            if (file?.EquipmentChoice != null && file.EquipmentChoice.TryGetValue(slot, out var v)
+                && !string.IsNullOrEmpty(v)) return v;
+            return "A";
+        }
+
+        /// <summary>Выбор набора — и сразу пересборка вещей и золота: показ не должен расходиться с файлом.</summary>
+        public static void SetEquipmentChoice(CharacterFile file, RulesData rules, string slot, string optionId)
+        {
+            if (file == null) return;
+            file.EquipmentChoice ??= new Dictionary<string, string>();
+            file.EquipmentChoice[slot] = optionId;
+            ResetEquipment(file, rules);
+        }
+
+        /// <summary>Золото выбранных наборов класса и предыстории.</summary>
+        public static int StartingGold(CharacterFile file, RulesData rules)
+        {
+            if (file == null || rules == null) return 0;
+            var cls = rules.Classes.FirstOrDefault(c => c.Id == file.ClassId);
+            var bg = rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId);
+            return (OptionOf(ChoiceOps.EquipmentOptionsOf(cls), EquipmentChoiceOf(file, "class"))?.Gold ?? 0)
+                 + (OptionOf(ChoiceOps.EquipmentOptionsOf(bg), EquipmentChoiceOf(file, "background"))?.Gold ?? 0);
         }
 
         /// <summary>Тот же набор, но по идентификаторам из файла. Отдельная перегрузка нужна потому,
@@ -377,7 +411,8 @@ namespace WorldGen.PlayerPrep.Data
             if (file == null || rules == null) return new List<EquipmentOption>();
             return StartingEquipment(
                 rules.Classes.FirstOrDefault(c => c.Id == file.ClassId),
-                rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId), rules);
+                rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId), rules,
+                EquipmentChoiceOf(file, "class"), EquipmentChoiceOf(file, "background"));
         }
 
         static void Offer(List<EquipmentOption> into, RulesData rules, string id, string source)
@@ -420,6 +455,7 @@ namespace WorldGen.PlayerPrep.Data
             file.Equipment.RemoveAll(id => !ids.Contains(id));
             foreach (var o in offered)
                 if (!file.Equipment.Contains(o.Id)) file.Equipment.Add(o.Id);
+            file.Gold = StartingGold(file, rules);
         }
 
         /// <summary>Названия вещей, которых после перехода в класс next в наборе не окажется.
@@ -428,7 +464,8 @@ namespace WorldGen.PlayerPrep.Data
         static List<string> EquipmentLostTo(CharacterFile file, RulesData rules, ClassDef next)
         {
             var bg = rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId);
-            var keeps = new HashSet<string>(StartingEquipment(next, bg, rules).Select(o => o.Id));
+            var keeps = new HashSet<string>(StartingEquipment(next, bg, rules,
+                EquipmentChoiceOf(file, "class"), EquipmentChoiceOf(file, "background")).Select(o => o.Id));
             return file.Equipment.Where(id => !keeps.Contains(id))
                 .Select(id => rules.Items.FirstOrDefault(i => i.Id == id)?.Name ?? id)
                 .ToList();

@@ -1040,6 +1040,75 @@ namespace WorldGen.PlayerPrep.Data
             return rules;
         }
 
+        // ── Наборы снаряжения А/Б ────────────────────────────────────────────────────────────────
+
+        // Числа свои, не справочника: класс A {chain-mail} 4 / B 155; Солдат A {rope} 14 / B 50;
+        // Мудрец A {book} 8 / B 50. Все суммы попарно различны — мутант, перепутавший слагаемые, виден.
+        static (RulesData rules, CharacterFile file) EquipmentWorld()
+        {
+            var r = new RulesData { Id = "t", Title = "т", Attribution = "CC" };
+            r.Items.Add(new ItemDef { Id = "chain-mail", Name = "Кольчуга", Kind = "armor", ArmorBase = 16, MaxDexBonus = 0 });
+            r.Items.Add(new ItemDef { Id = "rope", Name = "Верёвка", Kind = "gear" });
+            r.Items.Add(new ItemDef { Id = "book", Name = "Книга", Kind = "gear" });
+            System.Collections.Generic.List<EquipmentOptionDef> Opts(string item, int a, int b) =>
+                new System.Collections.Generic.List<EquipmentOptionDef> {
+                    new EquipmentOptionDef { Id = "A", Items = { item }, Gold = a },
+                    new EquipmentOptionDef { Id = "B", Gold = b } };
+            r.Classes.Add(new ClassDef { Id = "warrior", Name = "Воин", HitDie = "d10",
+                EquipmentOptions = Opts("chain-mail", 4, 155) });
+            r.Backgrounds.Add(new BackgroundDef { Id = "soldier", Name = "Солдат", EquipmentOptions = Opts("rope", 14, 50) });
+            r.Backgrounds.Add(new BackgroundDef { Id = "sage", Name = "Мудрец", EquipmentOptions = Opts("book", 8, 50) });
+            var f = new CharacterFile { RulesId = "t", ClassId = "warrior", BackgroundId = "soldier" };
+            return (r, f);
+        }
+
+        [ContextMenu("Self-Test: снаряжение — по умолчанию наборы A")]
+        public void SelfTestEquipmentDefaultsToA()
+        {
+            var (r, f) = EquipmentWorld();
+            WizardOps.ResetEquipment(f, r);
+            bool ok = f.Equipment.SequenceEqual(new[] { "chain-mail", "rope" }) && f.Gold == 4 + 14
+                   && WizardOps.EquipmentChoiceOf(f, "class") == "A";
+            if (!ok) Debug.LogError($"FAIL наборы A: [{string.Join(",", f.Equipment)}], золото {f.Gold}");
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: снаряжение — набор B класса убирает его вещи и даёт его золото")]
+        public void SelfTestClassOptionBDropsClassItems()
+        {
+            var (r, f) = EquipmentWorld();
+            WizardOps.ResetEquipment(f, r);
+            WizardOps.SetEquipmentChoice(f, r, "class", "B");
+            bool ok = f.Equipment.SequenceEqual(new[] { "rope" }) && f.Gold == 155 + 14
+                   && f.EquipmentChoice["class"] == "B";
+            if (!ok) Debug.LogError($"FAIL набор B: [{string.Join(",", f.Equipment)}], золото {f.Gold}");
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: снаряжение — смена предыстории не возвращает вещи класса при наборе B")]
+        public void SelfTestBackgroundChangeKeepsClassB()
+        {
+            var (r, f) = EquipmentWorld();
+            WizardOps.SetEquipmentChoice(f, r, "class", "B");
+            WizardOps.ApplyBackgroundChange(f, r, "sage");
+            WizardOps.ResetEquipment(f, r);
+            bool ok = f.Equipment.SequenceEqual(new[] { "book" }) && f.Gold == 155 + 8;
+            if (!ok) Debug.LogError($"FAIL смена предыстории при B: [{string.Join(",", f.Equipment)}], золото {f.Gold}");
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: снаряжение — справочник без наборов читает старый список как A")]
+        public void SelfTestLegacyStartingEquipmentIsOptionA()
+        {
+            var (r, f) = EquipmentWorld();
+            r.Classes[0].EquipmentOptions = null;
+            r.Classes[0].StartingEquipment = new System.Collections.Generic.List<string> { "book" };
+            WizardOps.ResetEquipment(f, r);
+            bool ok = f.Equipment.SequenceEqual(new[] { "book", "rope" }) && f.Gold == 14;
+            if (!ok) Debug.LogError($"FAIL старый список: [{string.Join(",", f.Equipment)}], золото {f.Gold}");
+            Done(ok);
+        }
+
         static void Done(bool ok, [System.Runtime.CompilerServices.CallerMemberName] string name = null)
         { if (ok) Debug.Log($"PASS {name}"); }
     }

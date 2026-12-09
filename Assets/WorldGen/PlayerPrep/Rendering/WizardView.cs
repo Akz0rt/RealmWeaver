@@ -550,7 +550,7 @@ namespace WorldGen.PlayerPrep.Rendering
                 AddLabel(details, "Навыки: " + JoinSkillNames(chosen.SkillIds), 17, null, null);
                 AddLabel(details, "Прибавки к характеристикам (разложите на шаге 5): "
                                   + JoinAbilityNames(chosen.AbilityChoices), 17, null, null);
-                AddLabel(details, "Снаряжение: " + JoinItemNames(chosen.Equipment), 16, null, null);
+                AddLabel(details, "Снаряжение: " + JoinItemNames(ChoiceOps.EquipmentOptionsOf(chosen).FirstOrDefault(o => o.Id == "A")?.Items ?? new List<string>()), 16, null, null);
 
                 var feat = rules.Feats.FirstOrDefault(f => f.Id == chosen.OriginFeatId);
                 if (feat != null)
