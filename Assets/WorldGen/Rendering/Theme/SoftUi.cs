@@ -72,7 +72,42 @@ namespace WorldGen.Rendering.Theme
             return t;
         }
 
+        /// <summary>Подпись основным цветом (Txt). Перегрузка для частых простых подписей.</summary>
+        public static Text Label(Transform parent, string text, int size, TextAnchor anchor = TextAnchor.MiddleLeft) =>
+            Label(parent, text, size, ThemeRole.Txt, bold: false, anchor: anchor);
+
+        /// <summary>LayoutElement объекта — существующий или новый. Детали набора уже несут свой
+        /// LayoutElement; второй, добавленный вызывающим, спорил бы с первым молча.</summary>
+        public static LayoutElement LayoutOf(GameObject go)
+        {
+            var le = go.GetComponent<LayoutElement>();
+            return le != null ? le : go.AddComponent<LayoutElement>();
+        }
+
+        /// <summary>Перекрасить подпись кнопки набора (например, выбранный чип). Переживает смену темы
+        /// и выключение/включение кнопки.</summary>
+        public static void SetInk(Button button, ThemeRole role)
+        {
+            var state = button != null ? button.GetComponent<SoftButtonState>() : null;
+            if (state != null) state.SetInk(role);
+        }
+
+        /// <summary>Сменить заливку кнопки набора (например, выбранный вариант — Selected).</summary>
+        public static void SetFill(Button button, ThemeRole role)
+        {
+            var state = button != null ? button.GetComponent<SoftButtonState>() : null;
+            if (state != null) state.SetFill(role);
+        }
+
         // ── Кнопки ───────────────────────────────────────────────────────────────────────────
+
+        /// <summary>Обычная кнопка, сразу включённая или выключенная.</summary>
+        public static Button Button(Transform parent, string label, Action onClick, bool enabled)
+        {
+            var b = Button(parent, label, onClick);
+            if (!enabled) SetEnabled(b, false);
+            return b;
+        }
 
         /// <summary>Кнопка высотой 34 со скруглением 10. Ширина — по подписи (отступы 14); если
         /// родитель зажал ширину, подпись ужимается до 11, а не обрезается молча.</summary>
@@ -361,12 +396,25 @@ namespace WorldGen.Rendering.Theme
             hover.Init(button, fill, SoftUi.FillOf(kind), SoftUi.HoverOf(kind), fade: kind == SoftButtonKind.Primary);
         }
 
+        ThemeRole? inkOverride, fillOverride;
+
         public void SetEnabled(bool enabled)
         {
             button.interactable = enabled;
-            var baseFill = enabled || kind != SoftButtonKind.Primary ? SoftUi.FillOf(kind) : ThemeRole.Elev;
+            Repaint();
+        }
+
+        public void SetInk(ThemeRole role) { inkOverride = role; Repaint(); }
+
+        public void SetFill(ThemeRole role) { fillOverride = role; Repaint(); }
+
+        void Repaint()
+        {
+            bool enabled = button.interactable;
+            var baseFill = fillOverride ?? SoftUi.FillOf(kind);
+            if (!enabled && kind == SoftButtonKind.Primary) baseFill = ThemeRole.Elev;
             hover.SetNormal(baseFill);
-            ThemeService.Tag(text, enabled ? SoftUi.InkOf(kind) : ThemeRole.Disabled);
+            ThemeService.Tag(text, enabled ? (inkOverride ?? SoftUi.InkOf(kind)) : ThemeRole.Disabled);
         }
     }
 

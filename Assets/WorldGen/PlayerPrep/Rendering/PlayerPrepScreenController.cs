@@ -3,6 +3,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using WorldGen.Rendering.Theme;
 using WorldGen.Notes.Rendering;
 using WorldGen.PlayerPrep.Data;
 
@@ -57,15 +58,14 @@ namespace WorldGen.PlayerPrep.Rendering
         /// «Открыть лист», а правки листа — когда он нажимает «Изменить».</summary>
         string savedSnapshot;
 
-        const float HeaderHeight = 56f;
+        const float HeaderHeight = 48f;
         // Строка авторства — 480 знаков, кеглем 13 на ширине 1920 это две-три строки. Высота полосы
         // взята с запасом и КОНСТАНТОЙ, а не из Text.preferredHeight: в Awake раскладки ещё не было,
         // и preferredHeight там врёт (та же ловушка, что описана в задаче 11 про ContentSizeFitter).
-        const float FooterHeight = 132f;
-        const int AttributionFontSize = 13;
-
-        static readonly Color Muted = new Color(0.55f, 0.53f, 0.50f);
-        static readonly Color HairLine = new Color(0.20f, 0.20f, 0.22f);
+        // «Мягкий» вид ужал полосу со 132 до 72: кегль 11, а канва при ScaleWithScreenSize всегда
+        // 1920 единиц в ширину, так что 480 знаков ложатся в две строки на любом окне.
+        const float FooterHeight = 72f;
+        const int AttributionFontSize = 11;
 
         RectTransform contentRt;
         RulesData rules;        // null = справочник не загрузился, работать не с чем
@@ -185,7 +185,7 @@ namespace WorldGen.PlayerPrep.Rendering
             var bgRt = bg.GetComponent<RectTransform>();
             bgRt.anchorMin = Vector2.zero; bgRt.anchorMax = Vector2.one;
             bgRt.offsetMin = Vector2.zero; bgRt.offsetMax = Vector2.zero;
-            bg.GetComponent<Image>().color = new Color(0.09f, 0.09f, 0.10f);
+            ThemeService.Tag(bg.GetComponent<Image>(), ThemeRole.Bg);
 
             BuildHeader(canvasGO.transform);
 
@@ -206,30 +206,31 @@ namespace WorldGen.PlayerPrep.Rendering
             header.pivot = new Vector2(0.5f, 1f);
             header.offsetMin = new Vector2(0f, -HeaderHeight);
             header.offsetMax = Vector2.zero;
-            header.GetComponent<Image>().color = new Color(0.12f, 0.12f, 0.13f);
-            EdgeLine(header, bottom: true);
+            // Рамок нет («Мягкий» вид): шапку от середины отделяет оттенок Panel.
+            ThemeService.Tag(header.GetComponent<Image>(), ThemeRole.Panel);
 
             // Выгрузка сцены уничтожает несохранённую работу молча, поэтому уход отсюда идёт через
             // общий вопрос. Раньше он был безусловным («изменений никто не считает — спрашиваем
             // всегда»); теперь считает savedSnapshot, и на нетронутом листе вопроса нет вовсе.
-            var back = UiKit.Button(header, "← Главный экран",
+            var back = SoftUi.Button(header, "← Главный экран",
                 () => AskBeforeLeaving("Выйти на главный экран?", () => SceneManager.LoadScene("Home")));
-            // Прямоугольник кнопке задаётся ЯВНО. UiKit.Button рождает RectTransform нулевого размера;
+            // Прямоугольник кнопке задаётся ЯВНО. Кнопка набора рождает RectTransform нулевого размера;
             // на главном экране его растягивает VerticalLayoutGroup, а здесь раскладки нет — без этих
             // четырёх строк кнопка есть, но не видна и не нажимается.
             var backRt = (RectTransform)back.transform;
             backRt.anchorMin = new Vector2(0f, 0.5f);
             backRt.anchorMax = new Vector2(0f, 0.5f);
             backRt.pivot = new Vector2(0f, 0.5f);
-            backRt.anchoredPosition = new Vector2(24f, 0f);
-            backRt.sizeDelta = new Vector2(240f, 40f);
+            backRt.anchoredPosition = new Vector2(20f, 0f);
+            backRt.sizeDelta = new Vector2(190f, SoftMetrics.ControlHeight);
 
-            var title = UiKit.Label(header, "Подготовка игрока", 22, TextAnchor.MiddleRight);
+            var title = SoftUi.Title(header, "Подготовка игрока", 18);
+            title.alignment = TextAnchor.MiddleRight;
             var titleRt = title.rectTransform;
             titleRt.anchorMin = new Vector2(1f, 0.5f);
             titleRt.anchorMax = new Vector2(1f, 0.5f);
             titleRt.pivot = new Vector2(1f, 0.5f);
-            titleRt.anchoredPosition = new Vector2(-24f, 0f);
+            titleRt.anchoredPosition = new Vector2(-20f, 0f);
             titleRt.sizeDelta = new Vector2(520f, 40f);
         }
 
@@ -244,18 +245,16 @@ namespace WorldGen.PlayerPrep.Rendering
             footer.pivot = new Vector2(0.5f, 0f);
             footer.offsetMin = Vector2.zero;
             footer.offsetMax = new Vector2(0f, FooterHeight);
-            footer.GetComponent<Image>().color = new Color(0.12f, 0.12f, 0.13f);
-            EdgeLine(footer, bottom: false);
+            ThemeService.Tag(footer.GetComponent<Image>(), ThemeRole.Panel);
 
-            // Колонка — отдельный объект: VerticalLayoutGroup на самой полосе управлял бы и волосяной
-            // линией тоже, и она уехала бы в поток текста.
+            // Колонка — отдельный объект: полоса держит свой фон, колонка — поток текста.
             var column = NewRect(footer, "FooterColumn", typeof(VerticalLayoutGroup));
             column.anchorMin = Vector2.zero;
             column.anchorMax = Vector2.one;
-            column.offsetMin = new Vector2(24f, 10f);
-            column.offsetMax = new Vector2(-24f, -12f);
+            column.offsetMin = new Vector2(20f, 8f);
+            column.offsetMax = new Vector2(-20f, -8f);
             var layout = column.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 6f;
+            layout.spacing = 2f;
             layout.childAlignment = TextAnchor.UpperLeft;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
@@ -265,15 +264,14 @@ namespace WorldGen.PlayerPrep.Rendering
             string titleLine = rules != null
                 ? $"Справочник: {rules.Title}"
                 : "Справочник правил не загрузился.";
-            var head = UiKit.Label(column, titleLine, 15);
-            head.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+            var head = SoftUi.Label(column, titleLine, SoftMetrics.SmallSize, ThemeRole.Txt, bold: true);
+            head.gameObject.AddComponent<LayoutElement>().preferredHeight = 16f;
 
             string attribution = rules != null ? rules.Attribution : rulesError;
-            var body = UiKit.Label(column, string.IsNullOrEmpty(attribution) ? "" : attribution,
-                AttributionFontSize);
-            body.color = new Color(0.72f, 0.70f, 0.67f);
+            var body = SoftUi.Label(column, string.IsNullOrEmpty(attribution) ? "" : attribution,
+                AttributionFontSize, ThemeRole.Mut, anchor: TextAnchor.UpperLeft);
             var bodyLe = body.gameObject.AddComponent<LayoutElement>();
-            bodyLe.preferredHeight = 74f;
+            bodyLe.preferredHeight = 36f;
             bodyLe.flexibleHeight = 1f;
         }
 
@@ -379,10 +377,12 @@ namespace WorldGen.PlayerPrep.Rendering
                 text.Append("\n • …и ещё ").Append(rulesProblems.Count - shown)
                     .Append(" — весь список в журнале.");
 
-            var label = UiKit.Label(column, text.ToString(), 15);
-            label.color = new Color(0.90f, 0.55f, 0.35f);
+            // Предупреждение — плашка AccentSoft с текстом Accent: «работаем, но смотри сюда».
+            var plate = SoftUi.Card(column, ThemeRole.AccentSoft);
+            var label = SoftUi.Label(plate, text.ToString(), SoftMetrics.BodySize, ThemeRole.Accent,
+                anchor: TextAnchor.UpperLeft);
             int lines = System.Math.Min(rulesProblems.Count, shown + 1) + 2;
-            label.gameObject.AddComponent<LayoutElement>().preferredHeight = lines * 21f;
+            label.gameObject.AddComponent<LayoutElement>().preferredHeight = lines * 18f;
         }
 
         void ShowList()
@@ -390,10 +390,10 @@ namespace WorldGen.PlayerPrep.Rendering
             var column = NewRect(contentRt, "SheetList", typeof(VerticalLayoutGroup));
             column.anchorMin = Vector2.zero;
             column.anchorMax = Vector2.one;
-            column.offsetMin = new Vector2(48f, 24f);
-            column.offsetMax = new Vector2(-48f, -28f);
+            column.offsetMin = new Vector2(32f, 20f);
+            column.offsetMax = new Vector2(-32f, -20f);
             var layout = column.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 10f;
+            layout.spacing = SoftMetrics.FieldGap;
             layout.childAlignment = TextAnchor.UpperLeft;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
@@ -402,8 +402,9 @@ namespace WorldGen.PlayerPrep.Rendering
 
             if (rules == null)
             {
-                var err = UiKit.Label(column,
-                    "Без справочника правил ни создать, ни открыть лист нельзя:\n" + rulesError, 18);
+                var err = SoftUi.Label(column,
+                    "Без справочника правил ни создать, ни открыть лист нельзя:\n" + rulesError,
+                    SoftMetrics.BodySize + 2, ThemeRole.Danger);
                 err.gameObject.AddComponent<LayoutElement>().preferredHeight = 80f;
                 return;
             }
@@ -411,51 +412,36 @@ namespace WorldGen.PlayerPrep.Rendering
             ShowRulesProblems(column);
 
             var buttons = NewRect(column, "Actions", typeof(HorizontalLayoutGroup));
-            buttons.gameObject.AddComponent<LayoutElement>().preferredHeight = 52f;
+            buttons.gameObject.AddComponent<LayoutElement>().preferredHeight = SoftMetrics.ControlHeight;
             var row = buttons.GetComponent<HorizontalLayoutGroup>();
-            row.spacing = 14f;
+            row.spacing = 10f;
             row.childAlignment = TextAnchor.MiddleLeft;
             row.childControlWidth = true;
             row.childForceExpandWidth = false;
             row.childControlHeight = true;
             row.childForceExpandHeight = true;
-            AddButton(buttons, "Создать персонажа", 260f, CreateNew);
-            AddButton(buttons, "Открыть лист…", 230f, OpenFromDisk);
+            AddButton(buttons, "Создать персонажа", 200f, CreateNew, SoftButtonKind.Primary);
+            AddButton(buttons, "Открыть лист…", 170f, OpenFromDisk, SoftButtonKind.Normal);
 
-            Spacer(column, 18f);
-            var caption = UiKit.Label(column, "Последние листы", 20);
-            caption.gameObject.AddComponent<LayoutElement>().preferredHeight = 28f;
+            Spacer(column, 8f);
+            SoftUi.FieldLabel(column, "Последние листы");
 
             var recents = RecentSheetsList.Get();
             if (recents.Count == 0)
             {
-                var empty = UiKit.Label(column, "(пусто)", 16);
-                empty.color = Muted;
-                empty.gameObject.AddComponent<LayoutElement>().preferredHeight = 26f;
+                var empty = SoftUi.Label(column, "(пусто)", SoftMetrics.BodySize, ThemeRole.Mut);
+                empty.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
                 return;
             }
 
             foreach (string path in recents) AddRecentRow(column, path);
         }
 
+        /// <summary>Строка недавнего листа: имя и класс крупно, путь к файлу приглушённо под ним —
+        /// одна строка списка набора вместо прежней пары «кнопка + подпись справа».</summary>
         void AddRecentRow(Transform parent, string path)
         {
-            var rowRt = NewRect(parent, "Recent", typeof(HorizontalLayoutGroup));
-            rowRt.gameObject.AddComponent<LayoutElement>().preferredHeight = 44f;
-            var row = rowRt.GetComponent<HorizontalLayoutGroup>();
-            row.spacing = 16f;
-            row.childAlignment = TextAnchor.MiddleLeft;
-            row.childControlWidth = true;
-            row.childForceExpandWidth = false;
-            row.childControlHeight = true;
-            row.childForceExpandHeight = true;
-
-            var btn = UiKit.Button(rowRt, DescribeSheet(path), () => OpenRecent(path));
-            btn.gameObject.AddComponent<LayoutElement>().preferredWidth = 460f;
-
-            var pathLabel = UiKit.Label(rowRt, ShortPath(path), 13);
-            pathLabel.color = Muted;
-            pathLabel.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            SoftUi.ListRow(parent, DescribeSheet(path), ShortPath(path), () => OpenRecent(path));
         }
 
         /// <summary>Убирает содержимое предыдущего состояния. SetParent(null) ПЕРЕД Destroy — потому
@@ -502,7 +488,7 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             catch (System.Exception ex)
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось открыть лист", ex.Message);
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось открыть лист", ex.Message);
             }
         }
 
@@ -510,7 +496,7 @@ namespace WorldGen.PlayerPrep.Rendering
         {
             if (!File.Exists(path))
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось открыть лист",
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось открыть лист",
                     $"файла больше нет: {path}");
                 return;
             }
@@ -523,7 +509,7 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             catch (System.Exception ex)
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось открыть лист", ex.Message);
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось открыть лист", ex.Message);
             }
         }
 
@@ -552,7 +538,7 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             catch (System.Exception ex)
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось сохранить лист", ex.Message);
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось сохранить лист", ex.Message);
                 return false;
             }
         }
@@ -572,7 +558,7 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             catch (System.Exception ex)
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось сохранить лист", ex.Message);
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось сохранить лист", ex.Message);
             }
         }
 
@@ -607,7 +593,7 @@ namespace WorldGen.PlayerPrep.Rendering
             string where = string.IsNullOrEmpty(CurrentPath)
                 ? "Этот лист ещё ни разу не сохранён — «Сохранить» спросит, куда его положить."
                 : "Файл: " + CurrentPath;
-            UnsavedChangesPrompt.Ask(UiKit.Font, title,
+            UnsavedChangesPrompt.Ask(SoftUi.Font, title,
                 "В листе есть несохранённые изменения.\n" + where,
                 choice =>
                 {
@@ -675,12 +661,11 @@ namespace WorldGen.PlayerPrep.Rendering
             return (RectTransform)go.transform;
         }
 
-        static void AddButton(Transform parent, string label, float width, System.Action onClick)
+        static void AddButton(Transform parent, string label, float width, System.Action onClick,
+                              SoftButtonKind kind)
         {
-            var btn = UiKit.Button(parent, label, onClick);
-            var le = btn.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = width;
-            le.preferredHeight = 52f;
+            var btn = SoftUi.Button(parent, label, onClick, kind);
+            SoftUi.LayoutOf(btn.gameObject).preferredWidth = width;
         }
 
         static void Spacer(Transform parent, float height)
@@ -688,17 +673,6 @@ namespace WorldGen.PlayerPrep.Rendering
             var go = new GameObject("Spacer", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             go.AddComponent<LayoutElement>().preferredHeight = height;
-        }
-
-        static void EdgeLine(RectTransform band, bool bottom)
-        {
-            var rt = NewRect(band, "EdgeLine", typeof(Image));
-            rt.anchorMin = new Vector2(0f, bottom ? 0f : 1f);
-            rt.anchorMax = new Vector2(1f, bottom ? 0f : 1f);
-            rt.pivot = new Vector2(0.5f, bottom ? 0f : 1f);
-            rt.offsetMin = new Vector2(0f, bottom ? 0f : -1f);
-            rt.offsetMax = new Vector2(0f, bottom ? 1f : 0f);
-            rt.GetComponent<Image>().color = HairLine;
         }
     }
 }

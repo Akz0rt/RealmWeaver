@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.UI;
+using WorldGen.Rendering.Theme;
 
 namespace WorldGen.PlayerPrep.Rendering
 {
@@ -36,17 +37,12 @@ namespace WorldGen.PlayerPrep.Rendering
 
         static GameObject activeGO;
 
-        static readonly Color Backdrop = new Color(0f, 0f, 0f, 0.62f);
-        static readonly Color Panel = new Color(0.14f, 0.14f, 0.15f);
-        static readonly Color Accent = new Color(0.85f, 0.78f, 0.58f);
-        static readonly Color Muted = new Color(0.72f, 0.70f, 0.67f);
-
         const float PanelWidth = 620f;
 
         // Высота сообщения считается по ЧИСЛУ СТРОК, а не Text.preferredHeight: в момент постройки
         // раскладки ещё не было, ширины у текста нет, и preferredHeight там врёт — та же ловушка, что
         // у PlayerPrepScreenController.FooterHeight и полосы предупреждений на листе.
-        const int MessageFontSize = 15;
+        const int MessageFontSize = 13;
         // Ширина текста = ширина панели минус её поля (24 слева, 24 справа).
         const float MessageWidth = PanelWidth - 48f;
         const float MessageLineHeight = 21f;
@@ -100,7 +96,8 @@ namespace WorldGen.PlayerPrep.Rendering
             backdrop.anchorMax = Vector2.one;
             backdrop.offsetMin = Vector2.zero;
             backdrop.offsetMax = Vector2.zero;
-            backdrop.GetComponent<Image>().color = Backdrop;
+            // Подложка — фон темы, полупрозрачный: затемняет в тёмной теме и выбеливает в светлой.
+            ThemeService.Tag(backdrop.GetComponent<Image>(), ThemeRole.Bg, 0.75f);
 
             var panel = NewRect(canvasGO.transform, "Prompt",
                 typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -109,10 +106,11 @@ namespace WorldGen.PlayerPrep.Rendering
             panel.pivot = new Vector2(0.5f, 0.5f);
             panel.sizeDelta = new Vector2(PanelWidth, 0f);
             panel.anchoredPosition = Vector2.zero;
-            panel.GetComponent<Image>().color = Panel;
+            SoftUi.Plate(panel.gameObject, ThemeRole.Panel, SoftMetrics.CardRadius);
             var vlg = panel.GetComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(24, 24, 20, 20);
-            vlg.spacing = 12f;
+            vlg.padding = new RectOffset(SoftMetrics.CardPadding, SoftMetrics.CardPadding,
+                SoftMetrics.CardPadding, SoftMetrics.CardPadding);
+            vlg.spacing = SoftMetrics.FieldGap;
             vlg.childAlignment = TextAnchor.UpperLeft;
             vlg.childControlWidth = true;
             vlg.childForceExpandWidth = true;
@@ -122,21 +120,20 @@ namespace WorldGen.PlayerPrep.Rendering
             // предыстории на листе: родитель панели — холст, а не раскладка, драться за высоту не с кем.
             panel.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            var titleLabel = UiKit.Label(panel, title, 21);
-            titleLabel.color = Accent;
-            titleLabel.gameObject.AddComponent<LayoutElement>().preferredHeight = 30f;
+            var titleLabel = SoftUi.Title(panel, title, 17);
+            titleLabel.gameObject.AddComponent<LayoutElement>().preferredHeight = 24f;
 
-            var body = UiKit.Label(panel, message ?? "", MessageFontSize, TextAnchor.UpperLeft);
-            body.color = Muted;
+            var body = SoftUi.Label(panel, message ?? "", MessageFontSize, ThemeRole.Mut,
+                anchor: TextAnchor.UpperLeft);
             // Высота ПО САМОМУ СООБЩЕНИЮ, а не «две строки с запасом». Запас в 52 точки был взят на
             // глаз и не покрывал единственное сообщение, которое здесь и показывается: фраза про
             // несохранённое плюс строка «Файл: <настоящий путь>» — это три-четыре строки. А
-            // verticalOverflow у UiKit.Label — Overflow, подписи проекта не режутся, так что лишние
+            // verticalOverflow у подписи — Overflow, подписи проекта не режутся, так что лишние
             // строки рисовались бы ПОВЕРХ полосы кнопок.
             body.gameObject.AddComponent<LayoutElement>().preferredHeight = MessageHeight(message);
 
             var footer = NewRect(panel, "Footer", typeof(HorizontalLayoutGroup));
-            footer.gameObject.AddComponent<LayoutElement>().preferredHeight = 46f;
+            footer.gameObject.AddComponent<LayoutElement>().preferredHeight = SoftMetrics.ControlHeight;
             var hlg = footer.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 12f;
             hlg.childAlignment = TextAnchor.MiddleRight;
@@ -145,9 +142,9 @@ namespace WorldGen.PlayerPrep.Rendering
             hlg.childControlHeight = false;
             hlg.childForceExpandHeight = false;
 
-            AddChoice(font, footer, canvasGO, "Сохранить", 180f, onResult, UnsavedChoice.Save);
-            AddChoice(font, footer, canvasGO, "Не сохранять", 180f, onResult, UnsavedChoice.Discard);
-            AddChoice(font, footer, canvasGO, "Отмена", 150f, onResult, UnsavedChoice.Cancel);
+            AddChoice(footer, canvasGO, "Сохранить", 150f, onResult, UnsavedChoice.Save, SoftButtonKind.Primary);
+            AddChoice(footer, canvasGO, "Не сохранять", 150f, onResult, UnsavedChoice.Discard, SoftButtonKind.Danger);
+            AddChoice(footer, canvasGO, "Отмена", 120f, onResult, UnsavedChoice.Cancel, SoftButtonKind.Normal);
         }
 
         /// <summary>Сколько точек займёт сообщение. Переводы строк считаются ОТДЕЛЬНО от переноса по
@@ -172,10 +169,10 @@ namespace WorldGen.PlayerPrep.Rendering
         /// заменённого вопроса ещё кадр живы и нажимаемы. Читай кнопка статическое поле — «Отмена»
         /// прошлого вопроса уничтожила бы НЫНЕШНИЙ, не ответив на него ни да, ни нет, и экран остался
         /// бы без диалога и без действия.</summary>
-        static void AddChoice(Font font, Transform parent, GameObject owner, string label, float width,
-            Action<UnsavedChoice> onResult, UnsavedChoice choice)
+        static void AddChoice(Transform parent, GameObject owner, string label, float width,
+            Action<UnsavedChoice> onResult, UnsavedChoice choice, SoftButtonKind kind)
         {
-            var btn = UiKit.Button(parent, label, () =>
+            var btn = SoftUi.Button(parent, label, () =>
             {
                 // Диалог уничтожается ПЕРЕД ответом: обработчик «Сохранить» открывает системный
                 // диалог имени файла и может показать поверх ошибку записи, а вопрос к этому моменту
@@ -183,13 +180,11 @@ namespace WorldGen.PlayerPrep.Rendering
                 if (activeGO == owner) activeGO = null;
                 UnityEngine.Object.Destroy(owner);
                 if (onResult != null) onResult(choice);
-            });
-            // Прямоугольник задаётся ЯВНО: UiKit.Button рождает RectTransform нулевого размера, а
+            }, kind);
+            // Прямоугольник задаётся ЯВНО: кнопка рождается с RectTransform нулевого размера, а
             // раскладка полосы кнопок нарочно не управляет их размерами (childControl* = false), иначе
             // три кнопки растянулись бы на всю ширину панели.
-            ((RectTransform)btn.transform).sizeDelta = new Vector2(width, 42f);
-            var text = btn.GetComponentInChildren<Text>();
-            if (text != null) { text.fontSize = 17; text.font = font; }
+            ((RectTransform)btn.transform).sizeDelta = new Vector2(width, SoftMetrics.ControlHeight);
         }
 
         static RectTransform NewRect(Transform parent, string name, params Type[] extra)
