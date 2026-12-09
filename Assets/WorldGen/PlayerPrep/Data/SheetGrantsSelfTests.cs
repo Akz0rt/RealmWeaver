@@ -97,6 +97,20 @@ namespace WorldGen.PlayerPrep.Data
             Done(ok);
         }
 
+        [ContextMenu("Self-Test: лист показывает навык из выбора владением")]
+        public void SelfTestSheetShowsChoiceSkillProficient()
+        {
+            // Мутант: лист складывает владение сам из SkillIds и предыстории (как было), минуя выборы —
+            // эльфийское «Восприятие» на листе без владения, хотя мастер его выдал.
+            var r = World();
+            for (int lv = 1; lv <= 20; lv++) r.Classes[0].Levels.Add(new ClassLevel { Level = lv });
+            var d = SheetMath.Compute(Hero(), r);
+            var line = d.Skills.FirstOrDefault(s => s.SkillId == "perception");
+            bool ok = line != null && line.Proficient;
+            if (!ok) Debug.LogError("FAIL лист: Восприятие из выбора без владения");
+            Done(ok);
+        }
+
         [ContextMenu("Self-Test: смена класса снимает боевой стиль")]
         public void SelfTestClassChangePrunesStyle()
         {
