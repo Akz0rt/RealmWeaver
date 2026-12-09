@@ -102,6 +102,7 @@ namespace WorldGen.PlayerPrep.Data
             CheckItemKinds(r, errors);
             CheckRaces(r, errors);
             CheckBackgroundSkillCount(r, errors);
+            CheckWizardData(r, errors);
 
             foreach (var c in r.Classes)
             {
@@ -173,6 +174,102 @@ namespace WorldGen.PlayerPrep.Data
         }
 
         /// <summary>Предыстория даёт РОВНО два навыка (правила 2024), не «хотя бы два».</summary>
+        static readonly HashSet<string> Roles = new HashSet<string> { "martial", "skirmisher", "caster" };
+        static readonly HashSet<string> ChoiceGrants = new HashSet<string> { "skill", "feat", "tool" };
+
+        /// <summary>Данные мастера «9 шагов»: выборы, языки, инструменты, наборы А/Б. Каждый
+        /// список может прийти null (чужой справочник) — читаем через ChoiceOps.Safe.</summary>
+        static void CheckWizardData(RulesData r, List<string> errors)
+        {
+            var skillIds = new HashSet<string>(ChoiceOps.Safe(r.Skills).Select(s => s.Id));
+            var itemIds = new HashSet<string>(ChoiceOps.Safe(r.Items).Select(i => i.Id));
+            var langIds = new HashSet<string>(ChoiceOps.Safe(r.Languages).Select(l => l.Id));
+            var toolIds = new HashSet<string>(ChoiceOps.Safe(r.Tools).Select(t => t.Id));
+            var toolGroups = new HashSet<string>(ChoiceOps.Safe(r.Tools).Select(t => t.Group));
+            var featCats = new HashSet<string>(ChoiceOps.Safe(r.Feats).Select(f => f.Category));
+
+            void Tools(string owner, List<string> ids)
+            {
+                foreach (var id in ChoiceOps.Safe(ids))
+                    if (!toolIds.Contains(id)) errors.Add($"{owner}: инструмент {id} отсутствует в Tools");
+            }
+
+            void Choices(string owner, List<ChoiceDef> choices)
+            {
+                foreach (var c in ChoiceOps.Safe(choices))
+                {
+                    string at = $"{owner}, выбор {c.Id}";
+                    if (c.Grants != null && !ChoiceGrants.Contains(c.Grants))
+                        errors.Add($"{at}: неизвестно, что он даёт («{c.Grants}»)");
+                    if (c.Count < 1) errors.Add($"{at}: число выбираемых {c.Count} — должно быть от 1");
+                    if (!string.IsNullOrEmpty(c.FromFeatCategory) && !featCats.Contains(c.FromFeatCategory))
+                        errors.Add($"{at}: черт разряда «{c.FromFeatCategory}» в справочнике нет");
+                    foreach (var sk in ChoiceOps.Safe(c.FromSkills))
+                        if (!skillIds.Contains(sk)) errors.Add($"{at}: навык {sk} отсутствует в Skills");
+                    foreach (var g in ChoiceOps.Safe(c.FromToolGroups))
+                        if (!toolGroups.Contains(g)) errors.Add($"{at}: инструментов группы «{g}» в справочнике нет");
+                    var options = ChoiceOps.OptionsOf(c, r);
+                    if (options.Count == 0)
+                        errors.Add($"{at}: у выбора нет вариантов");
+                    else if (options.Count < c.Count)
+                        errors.Add($"{at}: вариантов {options.Count}, а выбрать нужно {c.Count}");
+                    if (c.Recommended != null && options.All(o => o.Id != c.Recommended))
+                        errors.Add($"{at}: советуемый вариант «{c.Recommended}» не из вариантов");
+                }
+            }
+
+            void Equipment(string owner, List<EquipmentOptionDef> options, List<string> legacy)
+            {
+                var opts = ChoiceOps.Safe(options);
+                if (opts.Count == 0) return;
+                if (ChoiceOps.Safe(legacy).Count > 0)
+                    errors.Add($"{owner}: снаряжение задано и наборами, и старым списком (StartingEquipment/Equipment) — оставить одно");
+                var ids = opts.Select(o => o.Id).ToList();
+                if (opts.Count != 2 || !ids.Contains("A") || !ids.Contains("B"))
+                    errors.Add($"{owner}: должно быть ровно два набора, A и B, а есть [{string.Join(", ", ids.Select(i => "«" + i + "»"))}]");
+                foreach (var o in opts)
+                {
+                    foreach (var it in ChoiceOps.Safe(o.Items))
+                        if (!itemIds.Contains(it)) errors.Add($"{owner}, набор {o.Id}: предмет {it} отсутствует в Items");
+                    if (o.Gold < 0) errors.Add($"{owner}, набор {o.Id}: золото {o.Gold} меньше нуля");
+                    if (o.Id == "B" && ChoiceOps.Safe(o.Items).Count > 0)
+                        errors.Add($"{owner}: набор B — только золото, а в нём есть вещи");
+                }
+            }
+
+            foreach (var c in ChoiceOps.Safe(r.Classes))
+            {
+                string owner = $"класс {c.Id}";
+                if (c.Role != null && !Roles.Contains(c.Role))
+                    errors.Add($"{owner}: неизвестная роль «{c.Role}»");
+                foreach (var sk in ChoiceOps.Safe(c.RecommendedSkills))
+                    if (!ChoiceOps.Safe(c.SkillChoices).Contains(sk))
+                        errors.Add($"{owner}: советуемый навык {sk} не из списка навыков класса");
+                Tools(owner, c.ToolIds);
+                Choices(owner, c.Choices);
+                Equipment(owner, c.EquipmentOptions, c.StartingEquipment);
+            }
+            foreach (var x in ChoiceOps.Safe(r.Races))
+            {
+                string owner = $"вид {x.Id}";
+                if (x.Size != null && x.Size != "small" && x.Size != "medium" && x.Size != "small-or-medium")
+                    errors.Add($"{owner}: неизвестный размер «{x.Size}»");
+                foreach (var l in ChoiceOps.Safe(x.LanguageIds))
+                    if (!langIds.Contains(l)) errors.Add($"{owner}: язык {l} отсутствует в Languages");
+                Choices(owner, x.Choices);
+            }
+            foreach (var b in ChoiceOps.Safe(r.Backgrounds))
+            {
+                string owner = $"предыстория {b.Id}";
+                Tools(owner, b.ToolIds);
+                Choices(owner, b.Choices);
+                Equipment(owner, b.EquipmentOptions, b.Equipment);
+            }
+            foreach (var g in ChoiceOps.Safe(r.Tools).Where(t => t.Group != "artisan" && t.Group != "gaming"
+                                                               && t.Group != "music" && t.Group != "other"))
+                errors.Add($"инструмент {g.Id}: неизвестная группа «{g.Group}»");
+        }
+
         static void CheckBackgroundSkillCount(RulesData r, List<string> errors)
         {
             foreach (var b in r.Backgrounds.Where(b => b.SkillIds.Count != 2))

@@ -690,6 +690,182 @@ namespace WorldGen.PlayerPrep.Data
             Done(ok);
         }
 
+        // ── Мастер «9 шагов»: выборы, языки, инструменты, наборы А/Б ─────────────────────────────
+
+        static RulesData WithWizardData()
+        {
+            var r = Minimal();
+            r.Feats.Add(new FeatDef { Id = "defense", Name = "Оборона", Category = "fighting-style" });
+            r.Languages = new List<LanguageDef> { new LanguageDef { Id = "common", Name = "Общий" } };
+            r.Tools = new List<ToolDef> { new ToolDef { Id = "dice", Name = "Кости", Group = "gaming" } };
+            r.Classes[0].Role = "skirmisher";
+            r.Classes[0].EquipmentOptions = new List<EquipmentOptionDef>
+            {
+                new EquipmentOptionDef { Id = "A", Items = new List<string> { "rope" }, Gold = 4 },
+                new EquipmentOptionDef { Id = "B", Items = new List<string>(), Gold = 100 },
+            };
+            return r;
+        }
+
+        static void ExpectError(RulesData r, string needle, string label)
+        {
+            var errors = RulesIntegrity.Check(r);
+            bool ok = errors.Any(e => e.Contains(needle));
+            if (!ok) Debug.LogError($"FAIL {label}: нет ошибки с «{needle}»; есть: " + string.Join("; ", errors));
+            Done(ok, label);
+        }
+
+        [ContextMenu("Self-Test: справочник — данные мастера в порядке проходят")]
+        public void SelfTestWizardDataCleanPasses()
+        {
+            var r = WithWizardData();
+            r.Classes[0].Choices = new List<ChoiceDef> { new ChoiceDef {
+                Id = "fighting-style", Name = "Боевой стиль", Grants = "feat",
+                FromFeatCategory = "fighting-style", Recommended = "defense" } };
+            var errors = RulesIntegrity.Check(r);
+            bool ok = errors.Count == 0;
+            if (!ok) Debug.LogError("FAIL данные мастера: " + string.Join("; ", errors));
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: справочник — выбор из неизвестного разряда черт ловится")]
+        public void SelfTestChoiceUnknownFeatCategory()
+        {
+            var r = WithWizardData();
+            r.Classes[0].Choices = new List<ChoiceDef> { new ChoiceDef {
+                Id = "style", Name = "Стиль", Grants = "feat", FromFeatCategory = "nope" } };
+            ExpectError(r, "nope", "SelfTestChoiceUnknownFeatCategory");
+        }
+
+        [ContextMenu("Self-Test: справочник — выбор из неизвестного навыка ловится")]
+        public void SelfTestChoiceUnknownSkill()
+        {
+            var r = WithWizardData();
+            r.Races[0].Choices = new List<ChoiceDef> { new ChoiceDef {
+                Id = "senses", Name = "Чувства", Grants = "skill",
+                FromSkills = new List<string> { "stealth", "bogus" } } };
+            ExpectError(r, "bogus", "SelfTestChoiceUnknownSkill");
+        }
+
+        [ContextMenu("Self-Test: справочник — выбор без вариантов ловится")]
+        public void SelfTestChoiceEmpty()
+        {
+            // Мутант «Options пуст → ошибка» без учёта From* покраснел бы на SelfTestWizardDataCleanPasses;
+            // мутант «вообще не проверять» — здесь.
+            var r = WithWizardData();
+            r.Backgrounds[0].Choices = new List<ChoiceDef> { new ChoiceDef { Id = "empty-choice", Name = "Пусто" } };
+            ExpectError(r, "empty-choice", "SelfTestChoiceEmpty");
+        }
+
+        [ContextMenu("Self-Test: справочник — выбор навыка «любой» законен")]
+        public void SelfTestChoiceAnySkillAllowed()
+        {
+            var r = WithWizardData();
+            r.Races[0].Choices = new List<ChoiceDef> { new ChoiceDef { Id = "skillful", Name = "Умелый", Grants = "skill" } };
+            var errors = RulesIntegrity.Check(r);
+            bool ok = errors.Count == 0;
+            if (!ok) Debug.LogError("FAIL любой навык: " + string.Join("; ", errors));
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: справочник — советуемый вариант вне вариантов ловится")]
+        public void SelfTestChoiceRecommendedNotAnOption()
+        {
+            var r = WithWizardData();
+            r.Classes[0].Choices = new List<ChoiceDef> { new ChoiceDef {
+                Id = "order", Name = "Порядок",
+                Options = new List<ChoiceOption> { new ChoiceOption { Id = "protector", Name = "Защитник" } },
+                Recommended = "xyzzy" } };
+            ExpectError(r, "xyzzy", "SelfTestChoiceRecommendedNotAnOption");
+        }
+
+        [ContextMenu("Self-Test: справочник — неизвестный предмет набора ловится")]
+        public void SelfTestEquipmentOptionUnknownItem()
+        {
+            var r = WithWizardData();
+            r.Classes[0].EquipmentOptions[0].Items.Add("bogus-item");
+            ExpectError(r, "bogus-item", "SelfTestEquipmentOptionUnknownItem");
+        }
+
+        [ContextMenu("Self-Test: справочник — форма наборов А/Б проверяется")]
+        public void SelfTestEquipmentOptionsShape()
+        {
+            var one = WithWizardData();
+            one.Classes[0].EquipmentOptions.RemoveAt(1);
+            ExpectError(one, "набор", "SelfTestEquipmentOptionsShape/один набор");
+
+            var badId = WithWizardData();
+            badId.Classes[0].EquipmentOptions[1].Id = "C";
+            ExpectError(badId, "«C»", "SelfTestEquipmentOptionsShape/id");
+
+            var bWithItems = WithWizardData();
+            bWithItems.Classes[0].EquipmentOptions[1].Items.Add("rope");
+            ExpectError(bWithItems, "набор B", "SelfTestEquipmentOptionsShape/B с вещами");
+
+            var both = WithWizardData();
+            both.Classes[0].StartingEquipment = new List<string> { "rope" };
+            ExpectError(both, "StartingEquipment", "SelfTestEquipmentOptionsShape/оба способа");
+        }
+
+        [ContextMenu("Self-Test: справочник — неизвестные язык и инструмент ловятся")]
+        public void SelfTestUnknownLanguageOrTool()
+        {
+            var r = WithWizardData();
+            r.Races[0].LanguageIds = new List<string> { "klingon" };
+            r.Classes[0].ToolIds = new List<string> { "lightsaber" };
+            var errors = RulesIntegrity.Check(r);
+            bool ok = errors.Any(e => e.Contains("klingon")) && errors.Any(e => e.Contains("lightsaber"));
+            if (!ok) Debug.LogError("FAIL язык/инструмент: " + string.Join("; ", errors));
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: справочник — роль класса проверяется, пустая законна")]
+        public void SelfTestClassRole()
+        {
+            var bad = WithWizardData();
+            bad.Classes[0].Role = "tank";
+            ExpectError(bad, "tank", "SelfTestClassRole/tank");
+
+            var none = WithWizardData();
+            none.Classes[0].Role = null;
+            var errors = RulesIntegrity.Check(none);
+            bool ok = errors.Count == 0;
+            if (!ok) Debug.LogError("FAIL пустая роль: " + string.Join("; ", errors));
+            Done(ok, "SelfTestClassRole/null");
+        }
+
+        [ContextMenu("Self-Test: справочник — null вместо новых списков не роняет проверку")]
+        public void SelfTestNullListsTolerated()
+        {
+            var r = Minimal();
+            r.Languages = null; r.Tools = null;
+            foreach (var c in r.Classes) { c.Choices = null; c.EquipmentOptions = null; c.ToolIds = null; c.RecommendedSkills = null; }
+            foreach (var x in r.Races) { x.Choices = null; x.LanguageIds = null; }
+            foreach (var b in r.Backgrounds) { b.Choices = null; b.EquipmentOptions = null; b.ToolIds = null; }
+            List<string> errors = null;
+            try { errors = RulesIntegrity.Check(r); }
+            catch (Exception e) { Debug.LogError("FAIL null-списки: бросило " + e.GetType().Name + ": " + e.Message); return; }
+            bool ok = errors.Count == 0;
+            if (!ok) Debug.LogError("FAIL null-списки: " + string.Join("; ", errors));
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: варианты выбора из разряда черт — только этот разряд")]
+        public void SelfTestOptionsOf()
+        {
+            var r = WithWizardData();     // alert (origin) + defense (fighting-style)
+            var c = new ChoiceDef { Id = "s", Name = "Стиль", Grants = "feat", FromFeatCategory = "fighting-style" };
+            var ids = ChoiceOps.OptionsOf(c, r).Select(o => o.Id).ToList();
+            var anySkill = ChoiceOps.OptionsOf(new ChoiceDef { Id = "k", Grants = "skill" }, r).Select(o => o.Id).ToList();
+            var tools = ChoiceOps.OptionsOf(new ChoiceDef { Id = "t", Grants = "tool",
+                FromToolGroups = new List<string> { "gaming" } }, r).Select(o => o.Id).ToList();
+            bool ok = ids.SequenceEqual(new[] { "defense" })
+                   && anySkill.Count == r.Skills.Count
+                   && tools.SequenceEqual(new[] { "dice" });
+            if (!ok) Debug.LogError($"FAIL OptionsOf: стиль [{string.Join(",", ids)}], навыки {anySkill.Count}, инструменты [{string.Join(",", tools)}]");
+            Done(ok);
+        }
+
         static void Done(bool ok, [System.Runtime.CompilerServices.CallerMemberName] string name = null)
         { if (ok) Debug.Log($"PASS {name}"); }
     }

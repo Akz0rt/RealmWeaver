@@ -17,6 +17,103 @@ namespace WorldGen.PlayerPrep.Data
         public List<FeatDef> Feats = new List<FeatDef>();
         public List<SkillDef> Skills = new List<SkillDef>();
         public List<ItemDef> Items = new List<ItemDef>();
+        // Мастер «9 шагов». null законен (чужой справочник) — читать через ChoiceOps.Safe.
+        public List<LanguageDef> Languages = new List<LanguageDef>();
+        public List<ToolDef> Tools = new List<ToolDef>();
+    }
+
+    public class LanguageDef { public string Id, Name; public bool Rare; }
+
+    /// <summary>Инструмент. Group: "artisan" | "gaming" | "music" | "other" — по ней выборы
+    /// вида «один игровой набор» перечисляют варианты (ChoiceDef.FromToolGroups).</summary>
+    public class ToolDef { public string Id, Name, Group; }
+
+    /// <summary>«Выбор особенности»: боевой стиль, божественный порядок, линия эльфа, навык
+    /// «Обострённых чувств»… Один тип на все, потому что мастер показывает их одинаково (карточки
+    /// вариантов с советом), а файл хранит одинаково (CharacterFile.Choices[Id]).
+    ///
+    /// Варианты задаются РОВНО одним способом: явным списком Options, разрядом черт
+    /// (FromFeatCategory), списком навыков (FromSkills), группами инструментов (FromToolGroups).
+    /// Grants == "skill" без всего этого значит «любой навык» (Человек, «Умелый»).
+    /// Grants говорит, ЧТО выбранное даёт персонажу: владение навыком, черту, инструмент; null —
+    /// выбор только описательный (линия, порядок), его действие сказано текстом.</summary>
+    public class ChoiceDef
+    {
+        public string Id, Name, Text;
+        public int Count = 1;
+        public string Grants;
+        public List<ChoiceOption> Options = new List<ChoiceOption>();
+        public string FromFeatCategory;
+        public List<string> FromSkills = new List<string>();
+        public List<string> FromToolGroups = new List<string>();
+        public string Recommended;
+    }
+
+    public class ChoiceOption { public string Id, Name, Text; }
+
+    /// <summary>Стартовый набор по правилам 2024: «A» — вещи + остаток золота, «B» — только золото.</summary>
+    public class EquipmentOptionDef
+    {
+        public string Id;
+        public List<string> Items = new List<string>();
+        public int Gold;
+    }
+
+    public static class ChoiceOps
+    {
+        public static List<T> Safe<T>(List<T> list) => list ?? new List<T>();
+
+        /// <summary>Все законные варианты выбора, в порядке справочника.</summary>
+        public static List<ChoiceOption> OptionsOf(ChoiceDef c, RulesData r)
+        {
+            var result = new List<ChoiceOption>();
+            if (c == null || r == null) return result;
+            if (Safe(c.Options).Count > 0) { result.AddRange(c.Options); return result; }
+            if (!string.IsNullOrEmpty(c.FromFeatCategory))
+            {
+                foreach (var f in Safe(r.Feats))
+                    if (f.Category == c.FromFeatCategory)
+                        result.Add(new ChoiceOption { Id = f.Id, Name = f.Name, Text = f.Text });
+                return result;
+            }
+            if (Safe(c.FromToolGroups).Count > 0)
+            {
+                foreach (var t in Safe(r.Tools))
+                    if (c.FromToolGroups.Contains(t.Group))
+                        result.Add(new ChoiceOption { Id = t.Id, Name = t.Name });
+                return result;
+            }
+            if (Safe(c.FromSkills).Count > 0)
+            {
+                foreach (var id in c.FromSkills)
+                {
+                    var sk = Safe(r.Skills).Find(s => s.Id == id);
+                    result.Add(new ChoiceOption { Id = id, Name = sk?.Name ?? id });
+                }
+                return result;
+            }
+            if (c.Grants == "skill")
+                foreach (var sk in Safe(r.Skills))
+                    result.Add(new ChoiceOption { Id = sk.Id, Name = sk.Name });
+            return result;
+        }
+
+        /// <summary>Наборы снаряжения класса: EquipmentOptions, а если их нет (справочник без
+        /// данных мастера) — один набор «A» из старого StartingEquipment без золота.</summary>
+        public static List<EquipmentOptionDef> EquipmentOptionsOf(ClassDef c)
+            => Legacy(c?.EquipmentOptions, c?.StartingEquipment);
+
+        public static List<EquipmentOptionDef> EquipmentOptionsOf(BackgroundDef b)
+            => Legacy(b?.EquipmentOptions, b?.Equipment);
+
+        static List<EquipmentOptionDef> Legacy(List<EquipmentOptionDef> options, List<string> legacy)
+        {
+            if (options != null && options.Count > 0) return options;
+            var result = new List<EquipmentOptionDef>();
+            if (legacy != null && legacy.Count > 0)
+                result.Add(new EquipmentOptionDef { Id = "A", Items = new List<string>(legacy) });
+            return result;
+        }
     }
 
     public class RaceDef
@@ -28,6 +125,9 @@ namespace WorldGen.PlayerPrep.Data
         // набора данных по правилам 2014; в srd-5.2-ru.json оно везде пустое.
         public List<string> AbilityChoices = new List<string>();
         public int AbilityChoiceCount;
+        public string Size;                                  // "small" | "medium" | "small-or-medium"
+        public List<string> LanguageIds = new List<string>();
+        public List<ChoiceDef> Choices = new List<ChoiceDef>();
     }
 
     public class ClassDef
@@ -48,7 +148,15 @@ namespace WorldGen.PlayerPrep.Data
         public List<string> PrimaryAbilities = new List<string>();
         public List<string> SkillChoices = new List<string>();
         public int SkillPickCount;
+        /// <summary>Старый способ задать набор — без выбора и без золота. Читается как набор «A»,
+        /// когда EquipmentOptions пуст (ChoiceOps.EquipmentOptionsOf); оба сразу — ошибка целостности.</summary>
         public List<string> StartingEquipment = new List<string>();
+        public string Role;                                 // "martial" | "skirmisher" | "caster" | null
+        public string ArmorTraining, WeaponTraining;        // строки для показа
+        public List<string> ToolIds = new List<string>();
+        public List<ChoiceDef> Choices = new List<ChoiceDef>();   // выборы 1 уровня
+        public List<EquipmentOptionDef> EquipmentOptions = new List<EquipmentOptionDef>();
+        public List<string> RecommendedSkills = new List<string>();
         public string UnarmoredDefenseAbility;              // null; "con" у Варвара
         /// <summary>КОГДА и СКОЛЬКО раз класс даёт компетентность. Список, а не одна пара
         /// «уровень + сколько», потому что по правилам 2024 компетентность приходит ДВАЖДЫ: Плут
@@ -186,7 +294,10 @@ namespace WorldGen.PlayerPrep.Data
         public List<string> AbilityChoices = new List<string>();   // ровно 3 идентификатора
         public string OriginFeatId;                                // ФИКСИРОВАН, игрок не выбирает
         public List<string> SkillIds = new List<string>();         // ровно 2
-        public List<string> Equipment = new List<string>();
+        public List<string> Equipment = new List<string>();     // старый способ, см. ClassDef.StartingEquipment
+        public List<string> ToolIds = new List<string>();
+        public List<ChoiceDef> Choices = new List<ChoiceDef>();
+        public List<EquipmentOptionDef> EquipmentOptions = new List<EquipmentOptionDef>();
     }
 
     public class FeatDef
