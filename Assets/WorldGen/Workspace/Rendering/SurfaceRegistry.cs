@@ -1127,16 +1127,14 @@ namespace WorldGen.Workspace.Rendering
         /// field directly, for the same reason.</summary>
         void SetBackgroundsEnabled(RectTransform container, bool enabled)
         {
-            // ContentArea остаётся закрашенной В ЛЮБОМ состоянии — её одну из трёх мы больше не гасим.
-            // Причина в вырезе (ApplyViewport): камера теперь чистит только внутренний прямоугольник,
-            // а четыре полосы чрома не чистит никто. Эта заливка (ThemeRole.Bg, непрозрачная) лежит
-            // ровно по площади вкладки, то есть ровно под этими полосами. Погасишь её — и любая щель
-            // между панелями или шов в один пиксель покажет НЕОЧИЩЕННЫЙ кадровый буфер: тот самый
-            // «мусор вместо пикселей», ради которого эти заливки и существуют (см. комментарий в Hide).
-            // Две бо́льшие заливки (сама вкладка и RootRow) гаснут по-прежнему: их площадь ContentArea
-            // перекрывает целиком, и платить за них незачем.
+            // ContentArea гаснет вместе с остальными двумя — и после выреза под чром тоже. Чекпоинт D
+            // однажды оставил её гореть, «чтобы закрашивать полосы чрома», и получил ЧЁРНУЮ ВКЛАДКУ:
+            // эта заливка живёт на канвасе оболочки (sortingOrder 70), то есть НАД картой и НАД всем
+            // чромом карты (40/55/62), а не под ними. Полосы вокруг выреза закрашивает сам чром:
+            // полоса опций и строка состояния во всю ширину, докер/корешок во всю высоту, а пустой
+            // низ столбика инструментов — рельс MapToolbarUI.BuildToolRail.
             var contentImg = container.GetComponent<Image>();
-            if (contentImg != null) contentImg.enabled = true;
+            if (contentImg != null) contentImg.enabled = enabled;
 
             var paneImg = container.parent != null ? container.parent.GetComponent<Image>() : null;
             if (paneImg != null) paneImg.enabled = enabled;

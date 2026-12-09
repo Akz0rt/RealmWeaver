@@ -196,12 +196,36 @@ namespace WorldGen.Rendering
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
 
+            BuildToolRail(canvasTransform); // первым: столбик рисуется поверх него
             BuildOptionBar(canvasTransform);
             BuildStatusBar(canvasTransform);
 
             // Столбик — сосед полосы внутри ТОГО ЖЕ канваса, а не отдельный объект сцены: так его
             // задаром обрезает рамка вкладки (подробнее — в doc самого MapToolStrip).
             toolStrip = new MapToolStrip(canvasTransform, builtinFont, SelectTool);
+        }
+
+        /// <summary>Фон левой колонки во всю высоту между полосой опций и строкой состояния.
+        ///
+        /// Столбик инструментов сам по высоте СОДЕРЖИМОГО (ToolStripSizer), а карте отрезана вся
+        /// колонка шириной в столбик. Под кнопками остаётся полоса, которую камера не чистит, —
+        /// без рельса там был бы неочищенный кадровый буфер. Ловит клики (raycastTarget), чтобы
+        /// щелчок в пустой колонке не долетел до карты.</summary>
+        void BuildToolRail(Transform canvasTransform)
+        {
+            var railGO = new GameObject("ToolRail");
+            railGO.transform.SetParent(canvasTransform, false);
+            var img = railGO.AddComponent<Image>();
+            ThemeService.Tag(img, ThemeRole.Panel);
+            MapOptionBarWidgets.Edge(railGO, RectTransform.Edge.Right);
+
+            var r = railGO.GetComponent<RectTransform>();
+            r.anchorMin = new Vector2(0f, 0f);
+            r.anchorMax = new Vector2(0f, 1f);
+            r.pivot = new Vector2(0f, 1f);
+            r.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
+            r.sizeDelta = new Vector2(MapChromeMetrics.ToolStripWidth,
+                -(MapChromeMetrics.OptionBarHeight + MapChromeMetrics.StatusBarHeight));
         }
 
         /// <summary>Полоса опций сверху: название выбранного инструмента, черта, дальше — прорезь,
