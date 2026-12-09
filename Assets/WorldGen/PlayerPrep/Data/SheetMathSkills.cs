@@ -34,8 +34,11 @@ namespace WorldGen.PlayerPrep.Data
         public static List<string> ProficientSkillIds(CharacterFile file, RulesData rules)
         {
             if (file == null) return new List<string>();
-            return ProficientSkillIds(file.SkillIds,
+            var result = ProficientSkillIds(file.SkillIds,
                 rules == null ? null : rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId));
+            // Навыки из выборов особенностей (эльфийские «Острые чувства», человеческое «Умелый»).
+            foreach (var id in ChoiceSkillIds(file, rules)) if (!result.Contains(id)) result.Add(id);
+            return result;
         }
 
         /// <summary>Навыки, на которые персонажу МОЖНО поставить компетентность: владение (см.

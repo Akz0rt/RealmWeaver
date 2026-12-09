@@ -312,6 +312,7 @@ namespace WorldGen.PlayerPrep.Data
 
             file.SubclassId = null;
             file.Plan.RemoveAll(p => IsSubclassMark(p) || PlanMarkHasNoCell(p, next));
+            PruneChoices(file, rules);
         }
 
         /// <summary>Смена предыстории. Ставит новую И СНИМАЕТ ИЗ РУЧНОГО ВЫБОРА навыки, которые она
@@ -348,6 +349,32 @@ namespace WorldGen.PlayerPrep.Data
             file.BackgroundId = newBackgroundId;
 
             file.SkillIds.RemoveAll(next.SkillIds.Contains);
+            PruneChoices(file, rules);
+        }
+
+        /// <summary>Смена вида. Языки НЕ трогаются: по правилам 2024 их выбирает персонаж, а не вид.
+        /// CustomRace остаётся в файле нетронутым: показывается он только при RaceId == "custom", а
+        /// стереть его значило бы потерять набранное игроком при случайном щелчке.</summary>
+        public static void ApplyRaceChange(CharacterFile file, RulesData rules, string newRaceId)
+        {
+            if (file == null || rules == null) return;
+            if (newRaceId != "custom" && rules.Races.All(x => x.Id != newRaceId)) return;
+            file.RaceId = newRaceId;
+            PruneChoices(file, rules);
+        }
+
+        /// <summary>Убирает из файла выборы, которых у персонажа больше нет, варианты, которых нет
+        /// среди законных, и лишнее сверх Count. Зовётся всеми тремя Apply*Change — иначе
+        /// сменённый класс оставил бы в файле невидимый «боевой стиль», а лист показал бы его Плуту.</summary>
+        public static void PruneChoices(CharacterFile file, RulesData rules)
+        {
+            if (file?.Choices == null || rules == null) return;
+            var active = SheetMath.ActiveChoices(file, rules).ToDictionary(c => c.Def.Id, c => c.Values);
+            foreach (var key in file.Choices.Keys.ToList())
+            {
+                if (active.TryGetValue(key, out var kept)) file.Choices[key] = kept;
+                else file.Choices.Remove(key);
+            }
         }
 
         // ── Стартовый набор ──────────────────────────────────────────────────────
