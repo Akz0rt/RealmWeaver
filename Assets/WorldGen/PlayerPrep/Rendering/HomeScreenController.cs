@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using WorldGen.Rendering.Theme;
 
 namespace WorldGen.PlayerPrep.Rendering
 {
@@ -31,27 +32,21 @@ namespace WorldGen.PlayerPrep.Rendering
             var bgRt = bg.GetComponent<RectTransform>();
             bgRt.anchorMin = Vector2.zero; bgRt.anchorMax = Vector2.one;
             bgRt.offsetMin = Vector2.zero; bgRt.offsetMax = Vector2.zero;
-            bg.GetComponent<Image>().color = new Color(0.09f, 0.09f, 0.10f);
+            ThemeService.Tag(bg.GetComponent<Image>(), ThemeRole.Bg);
 
-            var column = new GameObject("Column", typeof(RectTransform), typeof(VerticalLayoutGroup));
-            column.transform.SetParent(canvasGO.transform, false);
-            var colRt = column.GetComponent<RectTransform>();
-            colRt.anchorMin = new Vector2(0.5f, 0.5f); colRt.anchorMax = new Vector2(0.5f, 0.5f);
-            colRt.pivot = new Vector2(0.5f, 0.5f);
-            colRt.sizeDelta = new Vector2(420f, 420f);
-            var layout = column.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 14f;
-            layout.childForceExpandHeight = false;
-            layout.childControlHeight = true;
+            // Одна карточка по центру (макет A-v2): высота по содержимому, ширина постоянная.
+            var card = SoftUi.Card(canvasGO.transform);
+            card.anchorMin = card.anchorMax = card.pivot = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(320f, 0f);
+            card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var t = card.transform;
 
-            UiKit.Label(column.transform, "RealmWeaver", 44, TextAnchor.MiddleCenter);
-            Spacer(column.transform, 24f);
-
-            Row(column.transform, "Играть  ·  скоро", null, enabled: false);
-            Spacer(column.transform, 18f);
-            UiKit.Label(column.transform, "Подготовка", 18, TextAnchor.MiddleCenter);
-            Row(column.transform, "Для игрока", () => SceneManager.LoadScene("PlayerPrep"));
-            Row(column.transform, "Для ДМ", () => SceneManager.LoadScene("SampleScene"));
+            SoftUi.Title(t, "RealmWeaver", 26).alignment = TextAnchor.MiddleCenter;
+            // «Играть» — главное действие экрана, поэтому золото, но пока выключено: игрового поля нет.
+            SoftUi.SetEnabled(SoftUi.Button(t, "Играть · скоро", null, SoftButtonKind.Primary), false);
+            SoftUi.FieldLabel(t, "Подготовка");
+            SoftUi.Button(t, "Для игрока", () => SceneManager.LoadScene("PlayerPrep"));
+            SoftUi.Button(t, "Для ДМ", () => SceneManager.LoadScene("SampleScene"));
 
             EnsureUpdateChecker();
         }
@@ -95,20 +90,6 @@ namespace WorldGen.PlayerPrep.Rendering
         {
             for (int i = transform.childCount - 1; i >= 0; i--)
                 DestroyImmediate(transform.GetChild(i).gameObject);
-        }
-
-        static void Row(Transform parent, string label, System.Action onClick, bool enabled = true)
-        {
-            var btn = UiKit.Button(parent, label, onClick, enabled);
-            var le = btn.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 52f;
-        }
-
-        static void Spacer(Transform parent, float height)
-        {
-            var go = new GameObject("Spacer", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            go.AddComponent<LayoutElement>().preferredHeight = height;
         }
     }
 }
