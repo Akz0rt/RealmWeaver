@@ -16,7 +16,9 @@ namespace WorldGen.Rendering.Theme
         // Заведены потому, что в макете эти два цвета стояли голыми hex посреди таблицы ролей.
         // Голый hex не переживает смену темы: в светлой он остался бы тёмным.
         Disabled,    // текст выключенной кнопки и заглушка поля поиска
-        DangerInk    // текст опасной кнопки — по заливке AccentSoft
+        DangerInk,   // текст опасной кнопки — по заливке AccentSoft
+        // Дописана 9 декабря 2026 под «Мягкий» вид (SoftUi). Тоже В КОНЕЦ, по той же причине.
+        Selected     // плашка выбранного варианта: светло-серая, а не золото (решение ДМ)
     }
 
     public enum Theme { Dark, Light }
@@ -31,6 +33,10 @@ namespace WorldGen.Rendering.Theme
         const string PrefsKey = "Theme.Current";
 
         public static Theme Current { get; private set; } = Theme.Dark;
+
+        /// <summary>Тема сменилась. Для того, что Tag не умеет: цвета, лежащие не в Graphic.color
+        /// (каретка и выделение InputField). Всё, что можно пометить ролью, помечается ролью.</summary>
+        public static event System.Action ThemeChanged;
 
         static readonly List<ThemedGraphic> registered = new List<ThemedGraphic>();
         static bool loadedFromPrefs;
@@ -56,6 +62,7 @@ namespace WorldGen.Rendering.Theme
             { ThemeRole.RoomSpecial,Hex("#3B2E48") },
             { ThemeRole.Disabled,   Hex("#5A5D66") },
             { ThemeRole.DangerInk,  Hex("#E8908A") },
+            { ThemeRole.Selected,   Hex("#3A3A45") },
         };
 
         static readonly Dictionary<ThemeRole, Color> Light = new Dictionary<ThemeRole, Color>
@@ -83,6 +90,9 @@ namespace WorldGen.Rendering.Theme
             // заливке AccentSoft (#E4E2F1), тогда как тёмный #E8908A на ней бы поплыл.
             { ThemeRole.Disabled,   Hex("#A49B8B") },
             { ThemeRole.DangerInk,  Hex("#9B3A34") },
+            // Selected в светлой — белая плашка на бежевой дорожке Bg (#E7E1D3): светлее дорожки,
+            // как тёмная #3A3A45 светлее своей. Проверяется глазом на чекпоинте.
+            { ThemeRole.Selected,   Hex("#FFFFFF") },
         };
 
         static Color Hex(string hex)
@@ -119,6 +129,7 @@ namespace WorldGen.Rendering.Theme
                 if (tg == null) { registered.RemoveAt(i); continue; }
                 tg.Repaint();
             }
+            ThemeChanged?.Invoke();
         }
 
         public static void Tag(Graphic graphic, ThemeRole role, float? alphaOverride = null)
