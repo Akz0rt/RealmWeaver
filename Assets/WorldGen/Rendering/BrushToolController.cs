@@ -80,6 +80,7 @@ namespace WorldGen.Rendering
         public float cursorHeight = 2f;
 
         bool isPainting;
+        bool riverFlattenedMountains;   // мазок реки прорубил долину в горах → на отпускании пересчитать горы
         Vector2 lastPaintSite;   // точка последнего применения в Site-координатах — для мгновенного отклика при движении
         bool hasLastPaintSite;
         float repeatTimer;
@@ -132,6 +133,7 @@ namespace WorldGen.Rendering
                 hasLastPaintSite = false;
                 mapRenderer.BeginBrushStroke();
                 waterStrokeCells.Clear();
+                riverFlattenedMountains = false;
                 // Река рисуется одним мазком-цепочкой, поэтому мазок надо открыть ДО первой точки.
                 if (IsDrawingRiver) mapRenderer.BeginRiverStroke(riverWidth);
                 PaintAtCursor();
@@ -164,9 +166,10 @@ namespace WorldGen.Rendering
                 // последняя правка могла попасть в уже идущий счёт и ждать своей очереди, а снимок
                 // суши роняет только ReliefChanged — кисти воды без него горы остались бы стоять в
                 // залитом море.
-                // Река рельеф не трогает — она линия поверх него, и пересчитывать под неё нечего.
-                if (activeTool == BrushTool.Relief && reliefLevel != ReliefLevel.River)
+                // Река рельеф трогает только когда прорубила долину в горах (FlattenMountainsUnderRiver).
+                if (activeTool == BrushTool.Relief && (reliefLevel != ReliefLevel.River || riverFlattenedMountains))
                     mapRenderer.ReliefChanged();
+                riverFlattenedMountains = false;
             }
         }
 
@@ -216,7 +219,9 @@ namespace WorldGen.Rendering
                 // Радиус кисти реке не указ — иначе широкой кистью цепляло бы соседние клетки и
                 // русло виляло бы вбок само по себе.
                 var underRiver = mapRenderer.NearestLookup?.FindNearest(point);
-                if (underRiver != null) mapRenderer.AppendRiverCell(underRiver);
+                if (underRiver == null) return;
+                FlattenMountainsUnderRiver(underRiver, site);
+                mapRenderer.AppendRiverCell(underRiver);
                 return;
             }
 
@@ -240,6 +245,35 @@ namespace WorldGen.Rendering
             }
 
             ApplyRelief(affected, point);
+        }
+
+        /// <summary>
+        /// Река через горы сперва прорубает себе долину (просьба ДМ 2026-12-09): горные клетки под
+        /// руслом становятся равниной, и уже по ней ложится река. Иначе рисунок гор лёг бы поверх
+        /// воды, и река читалась бы как оборванная.
+        ///
+        /// Берём клетку под курсором (по ней и идёт русло) ПЛЮС клетки в половину ширины русла —
+        /// широкая река через одну расчищенную клетку всё равно задевала бы горы краями.
+        /// Опускает той же BrushSetMountain(make: false), что и кисть «Равнина», поэтому одно
+        /// Ctrl+Z отменяет весь мазок: и реку, и долину (мазок открыт в HandlePainting).
+        /// Воду не трогает: BrushSetMountain разворачивает на водяной клетке сам.
+        /// </summary>
+        void FlattenMountainsUnderRiver(VoronoiCell under, Vector2 site)
+        {
+            var cells = BrushOps.CellsInRadius(mapRenderer.Cells, site.x, site.y, riverWidth * 0.5f, square: false);
+            if (!cells.Contains(under)) cells.Add(under);
+
+            var flattened = new List<VoronoiCell>();
+            foreach (var cell in cells)
+            {
+                if (cell.EffectiveElevation < Mountains.MountainLayer.MountainElevation) continue;
+                if (mapRenderer.BrushSetMountain(cell, make: false)) flattened.Add(cell);
+            }
+            if (flattened.Count == 0) return;
+
+            riverFlattenedMountains = true;
+            mapRenderer.RebakeAffectedCells(flattened);
+            mapRenderer.ReliefChangedLive();
         }
 
         /// <summary>
