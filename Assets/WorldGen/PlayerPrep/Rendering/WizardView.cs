@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using WorldGen.Rendering.Theme;
 using WorldGen.Notes.Rendering;
 using WorldGen.PlayerPrep.Data;
 
@@ -60,17 +61,17 @@ namespace WorldGen.PlayerPrep.Rendering
         // SheetMath.AbilityOrder и SheetMath.AbilityName: копия в слое рисования уже была, и ничто не
         // мешало ей разойтись с листом.
 
-        const float TopBarHeight = 96f;
-        const float PhraseHeight = 46f;
-        const float BottomBarHeight = 66f;
+        const float TopBarHeight = 84f;
+        const float PhraseHeight = 36f;
+        const float BottomBarHeight = 52f;
         const float ListColumnWidth = 300f;
-        const float RowHeight = 38f;
+        const float RowHeight = SoftMetrics.ControlHeight;
 
-        static readonly Color Muted = new Color(0.55f, 0.53f, 0.50f);
-        static readonly Color Faint = new Color(0.40f, 0.39f, 0.38f);
-        static readonly Color Accent = new Color(0.85f, 0.78f, 0.58f);
-        static readonly Color SelectedFill = new Color(0.28f, 0.26f, 0.21f);
-        static readonly Color HairLine = new Color(0.20f, 0.20f, 0.22f);
+        // Роли темы вместо прежних чисел («Мягкий» вид): имена оставлены, чтобы вызовы AddLabel
+        // читались как раньше.
+        static readonly ThemeRole? Muted = ThemeRole.Mut;
+        static readonly ThemeRole? Faint = ThemeRole.Disabled;
+        static readonly ThemeRole? Accent = ThemeRole.Accent;
 
         CharacterFile file;
         RulesData rules;
@@ -216,17 +217,16 @@ namespace WorldGen.PlayerPrep.Rendering
             // нельзя. BackToList обнуляет Current и CurrentPath, поэтому уход идёт через общий вопрос
             // о несохранённом (задача 11б): раньше он был безусловным, потому что изменений никто не
             // считал, а теперь их считает снимок на корне сцены.
-            var back = UiKit.Button(bar, "← К списку листов", AskBackToList);
+            var back = SoftUi.Button(bar, "← К списку листов", AskBackToList);
             var backRt = (RectTransform)back.transform;
             backRt.anchorMin = new Vector2(0f, 1f);
             backRt.anchorMax = new Vector2(0f, 1f);
             backRt.pivot = new Vector2(0f, 1f);
             backRt.anchoredPosition = new Vector2(0f, -6f);
-            backRt.sizeDelta = new Vector2(240f, 34f);
+            backRt.sizeDelta = new Vector2(190f, SoftMetrics.ControlHeight);
 
-            var title = UiKit.Label(bar, $"Шаг {step + 1} из {StepCount} · {StepNames[step]}", 21,
-                TextAnchor.MiddleRight);
-            title.color = Accent;
+            var title = SoftUi.Title(bar, $"Шаг {step + 1} из {StepCount} · {StepNames[step]}", 17);
+            title.alignment = TextAnchor.MiddleRight;
             var titleRt = title.rectTransform;
             titleRt.anchorMin = new Vector2(1f, 1f);
             titleRt.anchorMax = new Vector2(1f, 1f);
@@ -240,8 +240,8 @@ namespace WorldGen.PlayerPrep.Rendering
             strip.anchorMin = new Vector2(0f, 0f);
             strip.anchorMax = new Vector2(1f, 0f);
             strip.pivot = new Vector2(0.5f, 0f);
-            strip.offsetMin = new Vector2(0f, 8f);
-            strip.offsetMax = new Vector2(0f, 44f);
+            strip.offsetMin = new Vector2(0f, 6f);
+            strip.offsetMax = new Vector2(0f, 6f + SoftMetrics.ControlHeight);
             var row = strip.GetComponent<HorizontalLayoutGroup>();
             row.spacing = 6f;
             row.childAlignment = TextAnchor.MiddleLeft;
@@ -253,9 +253,8 @@ namespace WorldGen.PlayerPrep.Rendering
             for (int i = 0; i < StepCount; i++)
             {
                 int target = i;
-                var chip = UiKit.Button(strip, $"{i + 1}. {StepNames[i]}", () => GoToStep(target));
-                chip.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-                chip.transform.GetComponentInChildren<Text>().fontSize = 15;
+                var chip = SoftUi.Button(strip, $"{i + 1}. {StepNames[i]}", () => GoToStep(target));
+                SoftUi.LayoutOf(chip.gameObject).flexibleWidth = 1f;
                 if (i == step) MarkSelected(chip, true);
             }
         }
@@ -269,22 +268,12 @@ namespace WorldGen.PlayerPrep.Rendering
             band.offsetMin = new Vector2(24f, -(TopBarHeight + PhraseHeight));
             band.offsetMax = new Vector2(-24f, -TopBarHeight);
 
-            var text = UiKit.Label(band, StepPhrases[step], 17);
-            text.color = Muted;
-            text.fontStyle = FontStyle.Italic;
+            var text = SoftUi.Label(band, StepPhrases[step], SoftMetrics.BodySize + 1, ThemeRole.Mut);
             var rt = text.rectTransform;
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
             rt.offsetMin = new Vector2(0f, 4f);
             rt.offsetMax = new Vector2(0f, -4f);
-
-            var line = NewRect(band, "EdgeLine", typeof(Image));
-            line.anchorMin = new Vector2(0f, 0f);
-            line.anchorMax = new Vector2(1f, 0f);
-            line.pivot = new Vector2(0.5f, 0f);
-            line.offsetMin = Vector2.zero;
-            line.offsetMax = new Vector2(0f, 1f);
-            line.GetComponent<Image>().color = HairLine;
         }
 
         /// <summary>Прокручиваемая середина: ScrollRect + Viewport(RectMask2D) + Content
@@ -310,7 +299,7 @@ namespace WorldGen.PlayerPrep.Rendering
             viewport.anchorMax = Vector2.one;
             viewport.offsetMin = Vector2.zero;
             viewport.offsetMax = Vector2.zero;
-            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            ThemeService.Tag(viewport.GetComponent<Image>(), ThemeRole.Bg, 0f); // ловит колесо, не виден
             scroll.viewport = viewport;
 
             var content = NewRect(viewport, "Content", typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -344,19 +333,20 @@ namespace WorldGen.PlayerPrep.Rendering
 
             // «Назад» доступен везде, кроме самого первого шага, где идти просто некуда; «Далее» не
             // спрашивает, заполнен ли шаг, — незаполненный шаг это разрешённое состояние.
-            var back = UiKit.Button(bar, "← Назад", () => GoToStep(step - 1), step > 0);
+            var back = SoftUi.Button(bar, "← Назад", () => GoToStep(step - 1), step > 0);
             var backRt = (RectTransform)back.transform;
             backRt.anchorMin = new Vector2(0f, 0.5f);
             backRt.anchorMax = new Vector2(0f, 0.5f);
             backRt.pivot = new Vector2(0f, 0.5f);
-            backRt.sizeDelta = new Vector2(220f, 44f);
+            backRt.sizeDelta = new Vector2(160f, SoftMetrics.ControlHeight);
 
-            var next = UiKit.Button(bar, "Далее →", () => GoToStep(step + 1), step < StepCount - 1);
+            var next = SoftUi.Button(bar, "Далее →", () => GoToStep(step + 1), SoftButtonKind.Primary);
+            SoftUi.SetEnabled(next, step < StepCount - 1);
             var nextRt = (RectTransform)next.transform;
             nextRt.anchorMin = new Vector2(1f, 0.5f);
             nextRt.anchorMax = new Vector2(1f, 0.5f);
             nextRt.pivot = new Vector2(1f, 0.5f);
-            nextRt.sizeDelta = new Vector2(220f, 44f);
+            nextRt.sizeDelta = new Vector2(160f, SoftMetrics.ControlHeight);
         }
 
         /// <summary>Вопрос про несохранённое задаёт КОРЕНЬ, а не мастер: он один знает снимок
@@ -411,7 +401,7 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             catch (Exception ex)
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось загрузить портрет", ex.Message);
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось загрузить портрет", ex.Message);
             }
         }
 
@@ -509,7 +499,7 @@ namespace WorldGen.PlayerPrep.Rendering
                 : $"Сменить класс на «{name}»?";
             // Кнопка подтверждения в ConfirmDialog подписана словом «Удалить» — общий код части ДМ,
             // трогать его в этой арке нельзя. Поэтому список потерь стоит прямо в тексте.
-            ConfirmDialog.Show(UiKit.Font, title,
+            ConfirmDialog.Show(SoftUi.Font, title,
                 "Пропадёт:\n• " + string.Join("\n• ", losses.ToArray()),
                 confirmed =>
                 {
@@ -649,7 +639,7 @@ namespace WorldGen.PlayerPrep.Rendering
 
             // Кнопка подтверждения в ConfirmDialog подписана словом «Удалить» — общий код части ДМ,
             // трогать его в этой арке нельзя. Поэтому что именно случится, сказано в самом тексте.
-            ConfirmDialog.Show(UiKit.Font, "Заменить числа характеристик?", warning,
+            ConfirmDialog.Show(SoftUi.Font, "Заменить числа характеристик?", warning,
                 confirmed =>
                 {
                     // Ответ приходит через кадр — мастера к этому времени может не быть вовсе.
@@ -1183,7 +1173,7 @@ namespace WorldGen.PlayerPrep.Rendering
             bool saved = root.SaveCurrent();
             Rebuild();   // показать путь, если он только что появился
             if (saved)
-                ConfirmDialog.ShowInfo(UiKit.Font, "Лист сохранён",
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Лист сохранён",
                     string.IsNullOrEmpty(root.CurrentPath) ? "" : "Файл: " + root.CurrentPath);
         }
 
@@ -1295,20 +1285,24 @@ namespace WorldGen.PlayerPrep.Rendering
             return rt;
         }
 
+        /// <summary>Строка выбора. Выбранное — светло-серая плашка Selected (решение ДМ: не золото),
+        /// поэтому скобки «[×] / [ ]» больше не нужны: состояние видно по самой строке.</summary>
         void AddChoiceRow(Transform parent, string label, bool selected, Action onClick)
         {
-            var btn = UiKit.Button(parent, (selected ? "[×] " : "[ ] ") + label, onClick);
-            var le = btn.gameObject.AddComponent<LayoutElement>();
+            var btn = SoftUi.Button(parent, label, onClick);
+            var le = SoftUi.LayoutOf(btn.gameObject);
             le.preferredHeight = RowHeight;
             le.flexibleWidth = 1f;
+            var text = btn.GetComponentInChildren<Text>();
+            if (text != null) text.alignment = TextAnchor.MiddleLeft;
             if (selected) MarkSelected(btn, true);
         }
 
         static Button AddButton(Transform parent, string label, float width, Action onClick,
             bool enabled = true)
         {
-            var btn = UiKit.Button(parent, label, onClick, enabled);
-            var le = btn.gameObject.AddComponent<LayoutElement>();
+            var btn = SoftUi.Button(parent, label, onClick, enabled);
+            var le = SoftUi.LayoutOf(btn.gameObject);
             le.preferredWidth = width;
             le.preferredHeight = RowHeight;
             return btn;
@@ -1319,35 +1313,38 @@ namespace WorldGen.PlayerPrep.Rendering
         static void MarkSelected(Button btn, bool selected)
         {
             if (!selected) return;
-            var image = btn.GetComponent<Image>();
-            if (image != null) image.color = SelectedFill;
+            SoftUi.SetFill(btn, ThemeRole.Selected);
+            SoftUi.SetInk(btn, ThemeRole.Txt);
             var text = btn.GetComponentInChildren<Text>();
-            if (text != null) text.color = Accent;
+            if (text != null) text.fontStyle = FontStyle.Bold;
         }
 
-        static Text AddLabel(Transform parent, string text, int size, Color? color, float? preferredHeight)
+        /// <summary>Кегли мастера писались под прежний крупный вид; «Мягкий» компактнее, и пересчёт
+        /// сделан здесь, в одном месте, а не правкой каждого из полусотни вызовов.</summary>
+        static int Compact(int size) =>
+            size >= 24 ? 20 : size >= 21 ? 17 : size >= 20 ? 16 : size >= 18 ? 15
+            : size >= 16 ? 14 : size >= 15 ? 13 : 12;
+
+        static Text AddLabel(Transform parent, string text, int size, ThemeRole? role, float? preferredHeight)
         {
-            var label = UiKit.Label(parent, text, size);
-            if (color.HasValue) label.color = color.Value;
+            var label = SoftUi.Label(parent, text, Compact(size), role ?? ThemeRole.Txt,
+                bold: size >= 18);
             if (preferredHeight.HasValue)
                 label.gameObject.AddComponent<LayoutElement>().preferredHeight = preferredHeight.Value;
             return label;
         }
 
-        static Text AddFixedLabel(Transform parent, string text, float width, int size, Color? color)
+        static Text AddFixedLabel(Transform parent, string text, float width, int size, ThemeRole? role)
         {
-            var label = AddLabel(parent, text, size, color, null);
-            var le = label.gameObject.GetComponent<LayoutElement>();
-            if (le == null) le = label.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = width;
+            var label = AddLabel(parent, text, size, role, null);
+            SoftUi.LayoutOf(label.gameObject).preferredWidth = width;
             return label;
         }
 
         static void AddCaption(Transform parent, string text)
         {
-            var label = UiKit.Label(parent, text, 20);
-            label.color = Accent;
-            label.gameObject.AddComponent<LayoutElement>().preferredHeight = 30f;
+            var label = SoftUi.FieldLabel(parent, text);
+            label.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
         }
 
         static void AddSpacer(Transform parent, float height)
@@ -1362,32 +1359,18 @@ namespace WorldGen.PlayerPrep.Rendering
         void AddInput(Transform parent, string value, string placeholderText, bool multiline, float height,
             Action<string> onChanged)
         {
-            var rt = NewRect(parent, "Input", typeof(Image), typeof(InputField));
-            rt.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
-            var image = rt.GetComponent<Image>();
-            image.color = new Color(0.15f, 0.15f, 0.16f);
+            var input = SoftUi.Field(parent, value, multiline);
+            SoftUi.LayoutOf(input.gameObject).preferredHeight = multiline ? height : SoftMetrics.ControlHeight;
+            // Однострочному полю перенос вреден: длинное имя уехало бы на вторую строку внутри поля
+            // высотой в одну.
+            if (!multiline) input.textComponent.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-            var input = rt.GetComponent<InputField>();
-            input.targetGraphic = image;
-            input.lineType = multiline ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
-
-            var text = UiKit.Label(rt, "", 17, multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
-            text.supportRichText = false;
-            // UiKit.Label переносит по словам — многострочному полю это нужно, однострочному вредно:
-            // длинное имя уехало бы на вторую строку внутри поля высотой в одну.
-            text.horizontalOverflow = multiline ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
-            text.verticalOverflow = multiline ? VerticalWrapMode.Truncate : VerticalWrapMode.Overflow;
-            StretchInside(text.rectTransform);
-            input.textComponent = text;
-
-            var placeholder = UiKit.Label(rt, placeholderText, 17,
-                multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
-            placeholder.color = Faint;
-            placeholder.fontStyle = FontStyle.Italic;
+            var placeholder = SoftUi.Label(input.transform, placeholderText, SoftMetrics.BodySize, ThemeRole.Disabled,
+                anchor: multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
             StretchInside(placeholder.rectTransform);
             input.placeholder = placeholder;
-
-            input.text = value ?? "";
+            // Слушатель — ПОСЛЕ присваивания text (его сделала деталь), иначе сборка поля сама
+            // сочла бы себя правкой.
             input.onValueChanged.AddListener(v => onChanged(v));
         }
 
