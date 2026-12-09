@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using WorldGen.Rendering.Theme;
 using WorldGen.Notes.Rendering;
 using WorldGen.PlayerPrep.Data;
 
@@ -44,8 +45,8 @@ namespace WorldGen.PlayerPrep.Rendering
         /// <summary>Высота нижней полосы. Полоса в ДВА ЯРУСА: кнопки внизу (44), путь к файлу вверху
         /// (26) и воздух между ними — итого 94 плюс 10 точек отступа от низа экрана. Было 66 в один
         /// ярус; ярусов стало два, когда кнопок стало шесть (см. BuildBottomBar).</summary>
-        const float BottomBarHeight = 104f;
-        const float BarButtonHeight = 44f;
+        const float BottomBarHeight = 84f;
+        const float BarButtonHeight = SoftMetrics.ControlHeight;
         const float BarPathHeight = 26f;
         const float RowHeight = 32f;
         const float LeftColumnWidth = 520f;
@@ -79,13 +80,13 @@ namespace WorldGen.PlayerPrep.Rendering
         const float WarnCharsPerLine = 205f;      // 1860 точек кеглем 15 ≈ 205 знаков в строке
         const float MaxWarnHeight = 300f;
 
-        static readonly Color Muted = new Color(0.55f, 0.53f, 0.50f);
-        static readonly Color Faint = new Color(0.40f, 0.39f, 0.38f);
-        static readonly Color Accent = new Color(0.85f, 0.78f, 0.58f);
-        static readonly Color WarnFill = new Color(0.22f, 0.18f, 0.13f);
-        static readonly Color WarnText = new Color(0.90f, 0.78f, 0.55f);
-        static readonly Color HairLine = new Color(0.20f, 0.20f, 0.22f);
-        static readonly Color PlaceholderFill = new Color(0.15f, 0.15f, 0.16f);
+        static readonly ThemeRole? Muted = ThemeRole.Mut;
+        static readonly ThemeRole? Faint = ThemeRole.Disabled;
+        static readonly ThemeRole? Accent = ThemeRole.Accent;
+        static readonly ThemeRole? WarnFill = ThemeRole.AccentSoft;
+        static readonly ThemeRole? WarnText = ThemeRole.Accent;
+        static readonly ThemeRole? HairLine = ThemeRole.Border;
+        static readonly ThemeRole? PlaceholderFill = ThemeRole.Bg;
 
         CharacterFile file;
         RulesData rules;
@@ -476,7 +477,7 @@ namespace WorldGen.PlayerPrep.Rendering
             band.pivot = new Vector2(0.5f, 1f);
             band.offsetMin = new Vector2(24f, -height);
             band.offsetMax = new Vector2(-24f, 0f);
-            band.GetComponent<Image>().color = WarnFill;
+            SoftUi.Plate(band.gameObject, WarnFill.Value, SoftMetrics.ControlRadius);
 
             var vlg = band.GetComponent<VerticalLayoutGroup>();
             vlg.spacing = 4f;
@@ -489,9 +490,9 @@ namespace WorldGen.PlayerPrep.Rendering
 
             foreach (var w in warnings)
             {
-                var label = UiKit.Label(band, w, WarnFontSize);
-                label.color = WarnText;
-                label.gameObject.AddComponent<LayoutElement>().preferredHeight =
+                var label = SoftUi.Label(band, w, WarnFontSize);
+                ThemeService.Tag(label, WarnText.Value);
+                SoftUi.LayoutOf(label.gameObject).preferredHeight =
                     WarnLines(w) * WarnLineHeight;
             }
 
@@ -536,7 +537,7 @@ namespace WorldGen.PlayerPrep.Rendering
             viewport.anchorMax = Vector2.one;
             viewport.offsetMin = Vector2.zero;
             viewport.offsetMax = Vector2.zero;
-            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            ThemeService.Tag(viewport.GetComponent<Image>(), ThemeRole.Bg, 0f); // ловит колесо, не виден
             scroll.viewport = viewport;
 
             var content = NewRect(viewport, "Content", typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -609,12 +610,13 @@ namespace WorldGen.PlayerPrep.Rendering
             AddBarButton(bar, "План прокачки ▸", 696f, 230f, () => OpenPlan(0), live);
 
             AddBarButton(bar, "Сохранить как…", -250f, 240f, SaveAsThroughRoot, root != null);
-            AddBarButton(bar, "Сохранить", 0f, 240f, SaveThroughRoot, root != null, fromRight: true);
+            AddBarButton(bar, "Сохранить", 0f, 240f, SaveThroughRoot, root != null, fromRight: true,
+                kind: SoftButtonKind.Primary);
 
             if (root != null && !string.IsNullOrEmpty(root.CurrentPath))
             {
-                var path = UiKit.Label(bar, "Файл: " + root.CurrentPath, 13, TextAnchor.MiddleLeft);
-                path.color = Faint;
+                var path = SoftUi.Label(bar, "Файл: " + root.CurrentPath, 13, TextAnchor.MiddleLeft);
+                ThemeService.Tag(path, Faint.Value);
                 var pathRt = path.rectTransform;
                 pathRt.anchorMin = new Vector2(0f, 1f);
                 pathRt.anchorMax = new Vector2(1f, 1f);
@@ -627,9 +629,10 @@ namespace WorldGen.PlayerPrep.Rendering
         /// <summary>Кнопка нижней полосы. x отсчитывается слева, а при отрицательном значении (или при
         /// fromRight) — справа; кнопки стоят на НИЖНЕМ ярусе полосы, над ними идёт путь к файлу.</summary>
         void AddBarButton(Transform bar, string label, float x, float width, Action onClick, bool enabled,
-            bool fromRight = false)
+            bool fromRight = false, SoftButtonKind kind = SoftButtonKind.Normal)
         {
-            var btn = UiKit.Button(bar, label, onClick, enabled);
+            var btn = SoftUi.Button(bar, label, onClick, kind);
+            if (!enabled) SoftUi.SetEnabled(btn, false);
             var rt = (RectTransform)btn.transform;
             bool right = fromRight || x < 0f;
             rt.anchorMin = new Vector2(right ? 1f : 0f, 0f);
@@ -639,7 +642,7 @@ namespace WorldGen.PlayerPrep.Rendering
             rt.sizeDelta = new Vector2(width, BarButtonHeight);
             var text = btn.GetComponentInChildren<Text>();
             // Кегль сбавлен с двадцати: «← К списку листов» и «Повысить уровень» на 240 и 230 точках
-            // двадцатым не помещаются, а UiKit.Label переносит по словам — подпись уехала бы на вторую
+            // двадцатым не помещаются, а подпись набора переносит по словам — подпись уехала бы на вторую
             // строку внутри кнопки высотой в одну.
             if (text != null) text.fontSize = 17;
         }
@@ -715,7 +718,7 @@ namespace WorldGen.PlayerPrep.Rendering
             bool saved = root.SaveCurrent();
             Rebuild();   // показать путь, если он только что появился
             if (saved)
-                ConfirmDialog.ShowInfo(UiKit.Font, "Лист сохранён",
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Лист сохранён",
                     string.IsNullOrEmpty(root.CurrentPath) ? "" : "Файл: " + root.CurrentPath);
         }
 
@@ -756,7 +759,7 @@ namespace WorldGen.PlayerPrep.Rendering
             var row = AddRow(content, PortraitSide);
 
             var portraitRt = NewRect(row, "Portrait", typeof(Image));
-            var le = portraitRt.gameObject.AddComponent<LayoutElement>();
+            var le = SoftUi.LayoutOf(portraitRt.gameObject);
             le.minWidth = PortraitSide;
             le.preferredWidth = PortraitSide;
             le.flexibleWidth = 0f;
@@ -768,9 +771,9 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             else
             {
-                image.color = PlaceholderFill;
-                var hint = UiKit.Label(portraitRt, "портрет\nне выбран", 13, TextAnchor.MiddleCenter);
-                hint.color = Faint;
+                SoftUi.Plate(image.gameObject, PlaceholderFill.Value, SoftMetrics.ControlRadius);
+                var hint = SoftUi.Label(portraitRt, "портрет\nне выбран", 13, TextAnchor.MiddleCenter);
+                ThemeService.Tag(hint, Faint.Value);
                 var hintRt = hint.rectTransform;
                 hintRt.anchorMin = Vector2.zero;
                 hintRt.anchorMax = Vector2.one;
@@ -782,7 +785,7 @@ namespace WorldGen.PlayerPrep.Rendering
             // childForceExpandHeight = false; положи мы их прямо в строку — не слушались бы вовсе
             // (см. оговорку в AddNumberRow).
             var actions = Column(row, "PortraitActions");
-            var actionsLe = actions.gameObject.AddComponent<LayoutElement>();
+            var actionsLe = SoftUi.LayoutOf(actions.gameObject);
             actionsLe.minWidth = PortraitActionsWidth;
             actionsLe.preferredWidth = PortraitActionsWidth;
             actionsLe.flexibleWidth = 0f;
@@ -793,7 +796,7 @@ namespace WorldGen.PlayerPrep.Rendering
             AddStackedButton(actions, "Убрать портрет", () => SetPortrait(null), hasPortrait);
 
             var column = Column(row, "Who");
-            var columnLe = column.gameObject.AddComponent<LayoutElement>();
+            var columnLe = SoftUi.LayoutOf(column.gameObject);
             columnLe.preferredWidth = 0f;
             columnLe.flexibleWidth = 1f;
 
@@ -801,13 +804,13 @@ namespace WorldGen.PlayerPrep.Rendering
                 multiline: false, height: 46f, fontSize: 28, textColor: Accent);
             nameInput.onEndEdit.AddListener(_ => RequestRefresh());
             var subtitle = AddLabel(column, Subtitle(), 17, Muted);
-            subtitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 26f;
+            SoftUi.LayoutOf(subtitle.gameObject).preferredHeight = 26f;
         }
 
         static void AddStackedButton(Transform column, string label, Action onClick, bool enabled)
         {
-            var btn = UiKit.Button(column, label, onClick, enabled);
-            btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 42f;
+            var btn = SoftUi.Button(column, label, onClick, enabled);
+            SoftUi.LayoutOf(btn.gameObject).preferredHeight = 42f;
             var text = btn.GetComponentInChildren<Text>();
             if (text != null) text.fontSize = 16;
         }
@@ -825,7 +828,7 @@ namespace WorldGen.PlayerPrep.Rendering
             }
             catch (Exception ex)
             {
-                ConfirmDialog.ShowInfo(UiKit.Font, "Не удалось загрузить портрет", ex.Message);
+                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось загрузить портрет", ex.Message);
             }
         }
 
@@ -997,23 +1000,23 @@ namespace WorldGen.PlayerPrep.Rendering
             var row = AddRow(column, RowHeight);
 
             var title = AddLabel(row, "Уровень", 17, null);
-            var titleLe = title.gameObject.AddComponent<LayoutElement>();
+            var titleLe = SoftUi.LayoutOf(title.gameObject);
             titleLe.minWidth = TitleWidth;
             titleLe.preferredWidth = TitleWidth;
             titleLe.flexibleWidth = 0f;
 
             var value = AddLabel(row, sheet.Level.ToString(), 18, Accent);
-            var valueLe = value.gameObject.AddComponent<LayoutElement>();
+            var valueLe = SoftUi.LayoutOf(value.gameObject);
             valueLe.minWidth = ValueWidth;
             valueLe.preferredWidth = ValueWidth;
             valueLe.flexibleWidth = 0f;
 
-            var down = UiKit.Button(row, "−", () =>
+            var down = SoftUi.Button(row, "−", () =>
             {
                 LevelPlanOps.LevelDown(file);
                 Refresh();
             }, sheet.Level > 1);
-            var downLe = down.gameObject.AddComponent<LayoutElement>();
+            var downLe = SoftUi.LayoutOf(down.gameObject);
             downLe.minWidth = 54f;
             downLe.preferredWidth = 54f;
             downLe.flexibleWidth = 0f;
@@ -1021,7 +1024,7 @@ namespace WorldGen.PlayerPrep.Rendering
             if (downText != null) downText.fontSize = 18;
 
             var hint = AddLabel(row, "повышается кнопкой «Повысить уровень» внизу листа", 14, Faint);
-            var hintLe = hint.gameObject.AddComponent<LayoutElement>();
+            var hintLe = SoftUi.LayoutOf(hint.gameObject);
             hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
             hintLe.flexibleWidth = 1f;
         }
@@ -1055,7 +1058,7 @@ namespace WorldGen.PlayerPrep.Rendering
             var row = AddRow(column, RowHeight + 8f);
 
             var title = AddLabel(row, "Свои хиты", 17, Muted);
-            var titleLe = title.gameObject.AddComponent<LayoutElement>();
+            var titleLe = SoftUi.LayoutOf(title.gameObject);
             titleLe.minWidth = TitleWidth;
             titleLe.preferredWidth = TitleWidth;
             titleLe.flexibleWidth = 0f;
@@ -1080,7 +1083,7 @@ namespace WorldGen.PlayerPrep.Rendering
             });
 
             var hint = AddLabel(row, sheet.MaxHpExplain ?? "", 14, Faint);
-            var hintLe = hint.gameObject.AddComponent<LayoutElement>();
+            var hintLe = SoftUi.LayoutOf(hint.gameObject);
             hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
             hintLe.flexibleWidth = 1f;
         }
@@ -1102,8 +1105,8 @@ namespace WorldGen.PlayerPrep.Rendering
         {
             var row = AddRow(column, RowHeight);
 
-            var titleLabel = AddLabel(row, title, 17, marked ? Accent : (Color?)null);
-            var titleLe = titleLabel.gameObject.AddComponent<LayoutElement>();
+            var titleLabel = AddLabel(row, title, 17, marked ? Accent : (ThemeRole?)null);
+            var titleLe = SoftUi.LayoutOf(titleLabel.gameObject);
             titleLe.minWidth = TitleWidth;              // ниже не сжимается ни при какой длине текста
             titleLe.preferredWidth = TitleWidth;
             titleLe.flexibleWidth = 0f;
@@ -1112,14 +1115,13 @@ namespace WorldGen.PlayerPrep.Rendering
             if (clickable)
             {
                 string target = key;
-                var btn = UiKit.Button(row, value, () =>
+                var btn = SoftUi.Button(row, value, () =>
                 {
                     expanded = expanded == target ? null : target;
                     Rebuild();
                 });
-                var text = btn.GetComponentInChildren<Text>();
-                if (text != null) { text.fontSize = 18; text.color = Accent; }
-                var btnLe = btn.gameObject.AddComponent<LayoutElement>();
+                SoftUi.SetInk(btn, ThemeRole.Accent);   // число-ссылка: раскрывает объяснение
+                var btnLe = SoftUi.LayoutOf(btn.gameObject);
                 btnLe.minWidth = ValueWidth;
                 btnLe.preferredWidth = ValueWidth;
                 btnLe.flexibleWidth = 0f;
@@ -1131,14 +1133,14 @@ namespace WorldGen.PlayerPrep.Rendering
             else
             {
                 var valueLabel = AddLabel(row, value, 18, Accent);
-                var valueLe = valueLabel.gameObject.AddComponent<LayoutElement>();
+                var valueLe = SoftUi.LayoutOf(valueLabel.gameObject);
                 valueLe.minWidth = ValueWidth;
                 valueLe.preferredWidth = ValueWidth;
                 valueLe.flexibleWidth = 0f;
             }
 
             var hintLabel = AddLabel(row, hint ?? "", 14, Faint);
-            var hintLe = hintLabel.gameObject.AddComponent<LayoutElement>();
+            var hintLe = SoftUi.LayoutOf(hintLabel.gameObject);
             hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
             hintLe.flexibleWidth = 1f;
 
@@ -1165,7 +1167,7 @@ namespace WorldGen.PlayerPrep.Rendering
                 string source = SourceName(feature.Source);
                 string suffix = feature.Level > 0 ? $" · {feature.Level} уровень" : "";
                 var title = AddLabel(content, $"{feature.Name} ({source}{suffix})", 17, Accent);
-                title.gameObject.AddComponent<LayoutElement>().preferredHeight = 24f;
+                SoftUi.LayoutOf(title.gameObject).preferredHeight = 24f;
                 if (!string.IsNullOrEmpty(feature.Text)) AddLabel(content, feature.Text, 15, Muted);
             }
         }
@@ -1197,8 +1199,8 @@ namespace WorldGen.PlayerPrep.Rendering
                 // уже стоит в полосе предупреждений, и молча исчезнуть из списка он не должен.
                 var item = rules.Items.FirstOrDefault(i => i.Id == id);
                 var label = AddLabel(content, "· " + (item == null ? $"неизвестно «{id}»" : item.Name),
-                    16, item == null ? WarnText : (Color?)null);
-                label.gameObject.AddComponent<LayoutElement>().preferredHeight = 22f;
+                    16, item == null ? WarnText : (ThemeRole?)null);
+                SoftUi.LayoutOf(label.gameObject).preferredHeight = 22f;
             }
         }
 
@@ -1213,7 +1215,7 @@ namespace WorldGen.PlayerPrep.Rendering
             var slotsLabel = AddLabel(content, slots.Count == 0
                 ? "Ячеек на этом уровне ещё нет."
                 : "Ячейки: " + string.Join(",  ", slots.ToArray()), 16, null);
-            slotsLabel.gameObject.AddComponent<LayoutElement>().preferredHeight = 24f;
+            SoftUi.LayoutOf(slotsLabel.gameObject).preferredHeight = 24f;
 
             AddLabel(content, "Заклинания вписываются вручную — справочника заклинаний в этой версии нет.",
                 14, Muted).gameObject.AddComponent<LayoutElement>().preferredHeight = 22f;
@@ -1245,10 +1247,10 @@ namespace WorldGen.PlayerPrep.Rendering
             AddCaption(content, "Предыстория");
 
             var box = NewRect(content, "Backstory", typeof(Image), typeof(InputField));
-            backstoryElement = box.gameObject.AddComponent<LayoutElement>();
+            backstoryElement = SoftUi.LayoutOf(box.gameObject);
             backstoryElement.preferredWidth = StretchWidth;
             backstoryElement.preferredHeight = MinBackstoryHeight;   // до первого LateUpdate
-            box.GetComponent<Image>().color = PlaceholderFill;
+            SoftUi.Plate(box.gameObject, PlaceholderFill.Value, SoftMetrics.ControlRadius);
 
             var input = box.GetComponent<InputField>();
             backstoryInput = input;
@@ -1272,12 +1274,12 @@ namespace WorldGen.PlayerPrep.Rendering
             viewport.anchorMax = Vector2.one;
             viewport.offsetMin = new Vector2(0f, 0f);
             viewport.offsetMax = new Vector2(-4f, 0f);
-            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            ThemeService.Tag(viewport.GetComponent<Image>(), ThemeRole.Bg, 0f); // ловит колесо, не виден
             backstoryScroll.viewport = viewport;
 
-            backstoryText = UiKit.Label(viewport, "", 16, TextAnchor.UpperLeft);
+            backstoryText = SoftUi.Label(viewport, "", 16, TextAnchor.UpperLeft);
             backstoryText.supportRichText = false;
-            // verticalOverflow остаётся Overflow (умолчание UiKit.Label). Truncate здесь — тихая
+            // verticalOverflow остаётся Overflow (умолчание подписи набора). Truncate здесь — тихая
             // поломка: обрезанный текст мерился бы обрезанным, и блок не вырос бы никогда.
             var textRt = backstoryText.rectTransform;
             textRt.anchorMin = new Vector2(0f, 1f);
@@ -1290,10 +1292,10 @@ namespace WorldGen.PlayerPrep.Rendering
 
             // Подсказка живёт в КОРОБКЕ, а не во вьюпорте: она не содержимое прокрутки и ездить
             // вместе с ним не должна.
-            var placeholder = UiKit.Label(box, "Откуда он родом, что его гонит вперёд, кого он потерял…",
+            var placeholder = SoftUi.Label(box, "Откуда он родом, что его гонит вперёд, кого он потерял…",
                 16, TextAnchor.UpperLeft);
-            placeholder.color = Faint;
-            placeholder.fontStyle = FontStyle.Italic;
+            ThemeService.Tag(placeholder, Faint.Value);
+            placeholder.fontStyle = FontStyle.Normal;
             StretchInside(placeholder.rectTransform);
             input.placeholder = placeholder;
 
@@ -1319,7 +1321,7 @@ namespace WorldGen.PlayerPrep.Rendering
         (Transform left, Transform right) AddTwoColumns(Transform content)
         {
             var row = NewRect(content, "Columns", typeof(HorizontalLayoutGroup));
-            row.gameObject.AddComponent<LayoutElement>().preferredWidth = StretchWidth;
+            SoftUi.LayoutOf(row.gameObject).preferredWidth = StretchWidth;
             var hlg = row.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 24f;
             hlg.childAlignment = TextAnchor.UpperLeft;
@@ -1329,13 +1331,13 @@ namespace WorldGen.PlayerPrep.Rendering
             hlg.childForceExpandHeight = false;
 
             var left = Column(row, "Abilities");
-            var leftLe = left.gameObject.AddComponent<LayoutElement>();
+            var leftLe = SoftUi.LayoutOf(left.gameObject);
             leftLe.minWidth = LeftColumnWidth;
             leftLe.preferredWidth = LeftColumnWidth;
             leftLe.flexibleWidth = 0f;
 
             var right = Column(row, "Numbers");
-            var rightLe = right.gameObject.AddComponent<LayoutElement>();
+            var rightLe = SoftUi.LayoutOf(right.gameObject);
             rightLe.preferredWidth = 0f;               // «нуль плюс вся гибкость» и есть остаток
             rightLe.flexibleWidth = 1f;
             return (left, right);
@@ -1361,7 +1363,7 @@ namespace WorldGen.PlayerPrep.Rendering
         static Transform AddRow(Transform parent, float height)
         {
             var rt = NewRect(parent, "Row", typeof(HorizontalLayoutGroup));
-            var le = rt.gameObject.AddComponent<LayoutElement>();
+            var le = SoftUi.LayoutOf(rt.gameObject);
             le.preferredHeight = height;
             le.preferredWidth = StretchWidth;
             var hlg = rt.GetComponent<HorizontalLayoutGroup>();
@@ -1376,8 +1378,8 @@ namespace WorldGen.PlayerPrep.Rendering
 
         static Button AddButton(Transform parent, string label, float width, Action onClick)
         {
-            var btn = UiKit.Button(parent, label, onClick);
-            var le = btn.gameObject.AddComponent<LayoutElement>();
+            var btn = SoftUi.Button(parent, label, onClick);
+            var le = SoftUi.LayoutOf(btn.gameObject);
             le.minWidth = width;
             le.preferredWidth = width;
             le.flexibleWidth = 0f;
@@ -1389,18 +1391,16 @@ namespace WorldGen.PlayerPrep.Rendering
             return btn;
         }
 
-        static Text AddLabel(Transform parent, string text, int size, Color? color)
+        static Text AddLabel(Transform parent, string text, int size, ThemeRole? role)
         {
-            var label = UiKit.Label(parent, text, size);
-            if (color.HasValue) label.color = color.Value;
-            return label;
+            return SoftUi.Label(parent, text, SoftMetrics.FromLegacySize(size), role ?? ThemeRole.Txt,
+                bold: size >= 18);
         }
 
         static void AddCaption(Transform parent, string text)
         {
-            var label = UiKit.Label(parent, text, 20);
-            label.color = Accent;
-            label.gameObject.AddComponent<LayoutElement>().preferredHeight = 30f;
+            var label = SoftUi.FieldLabel(parent, text);
+            SoftUi.LayoutOf(label.gameObject).preferredHeight = 20f;
         }
 
         /// <summary>Поле правки. Собирается тем же порядком, что и в WizardView.AddInput и
@@ -1411,23 +1411,24 @@ namespace WorldGen.PlayerPrep.Rendering
         /// кареткой и фокусом. Кому перерисовка нужна (хиты), тот вешает её на onEndEdit — то есть на
         /// уход из поля.</summary>
         InputField AddInput(Transform parent, string value, string placeholderText, Action<string> onChanged,
-            bool multiline, float height, int fontSize, Color? textColor = null)
+            bool multiline, float height, int fontSize, ThemeRole? textColor = null)
         {
             var rt = NewRect(parent, "Input", typeof(Image), typeof(InputField));
-            var le = rt.gameObject.AddComponent<LayoutElement>();
+            var le = SoftUi.LayoutOf(rt.gameObject);
             le.preferredHeight = height;
             le.preferredWidth = StretchWidth;
             var image = rt.GetComponent<Image>();
-            image.color = PlaceholderFill;
+            SoftUi.Plate(image.gameObject, PlaceholderFill.Value, SoftMetrics.ControlRadius);
 
             var input = rt.GetComponent<InputField>();
             input.targetGraphic = image;
             input.lineType = multiline ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
 
-            var text = UiKit.Label(rt, "", fontSize, multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
+            fontSize = SoftMetrics.FromLegacySize(fontSize);
+            var text = SoftUi.Label(rt, "", fontSize, textColor ?? ThemeRole.Txt,
+                anchor: multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
             text.supportRichText = false;
-            if (textColor.HasValue) text.color = textColor.Value;
-            // UiKit.Label переносит по словам — многострочному полю это нужно, однострочному вредно:
+            // Подпись набора переносит по словам — многострочному полю это нужно, однострочному вредно:
             // длинное имя уехало бы на вторую строку внутри поля высотой в одну. Та же оговорка, что
             // в WizardView.AddInput.
             text.horizontalOverflow = multiline ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
@@ -1435,15 +1436,17 @@ namespace WorldGen.PlayerPrep.Rendering
             StretchInside(text.rectTransform);
             input.textComponent = text;
 
-            var placeholder = UiKit.Label(rt, placeholderText, fontSize,
+            var placeholder = SoftUi.Label(rt, placeholderText, fontSize,
                 multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
-            placeholder.color = Faint;
-            placeholder.fontStyle = FontStyle.Italic;
+            ThemeService.Tag(placeholder, Faint.Value);
+            placeholder.fontStyle = FontStyle.Normal;
             StretchInside(placeholder.rectTransform);
             input.placeholder = placeholder;
 
             input.text = value ?? "";
             input.onValueChanged.AddListener(v => onChanged(v));
+            input.transition = Selectable.Transition.None;
+            rt.gameObject.AddComponent<SoftFieldColors>().Init(input);   // каретка по теме
             return input;
         }
 

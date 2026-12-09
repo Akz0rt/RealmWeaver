@@ -1319,15 +1319,9 @@ namespace WorldGen.PlayerPrep.Rendering
             if (text != null) text.fontStyle = FontStyle.Bold;
         }
 
-        /// <summary>Кегли мастера писались под прежний крупный вид; «Мягкий» компактнее, и пересчёт
-        /// сделан здесь, в одном месте, а не правкой каждого из полусотни вызовов.</summary>
-        static int Compact(int size) =>
-            size >= 24 ? 20 : size >= 21 ? 17 : size >= 20 ? 16 : size >= 18 ? 15
-            : size >= 16 ? 14 : size >= 15 ? 13 : 12;
-
         static Text AddLabel(Transform parent, string text, int size, ThemeRole? role, float? preferredHeight)
         {
-            var label = SoftUi.Label(parent, text, Compact(size), role ?? ThemeRole.Txt,
+            var label = SoftUi.Label(parent, text, SoftMetrics.FromLegacySize(size), role ?? ThemeRole.Txt,
                 bold: size >= 18);
             if (preferredHeight.HasValue)
                 label.gameObject.AddComponent<LayoutElement>().preferredHeight = preferredHeight.Value;

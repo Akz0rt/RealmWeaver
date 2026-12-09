@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using WorldGen.Rendering.Theme;
 using WorldGen.PlayerPrep.Data;
 
 namespace WorldGen.PlayerPrep.Rendering
@@ -48,16 +49,16 @@ namespace WorldGen.PlayerPrep.Rendering
         /// текста, который в неё положили.</summary>
         const float StretchWidth = 4000f;
 
-        static readonly Color Backdrop = new Color(0f, 0f, 0f, 0.62f);
-        static readonly Color PanelFill = new Color(0.14f, 0.14f, 0.15f);
-        static readonly Color RowFill = new Color(0.18f, 0.17f, 0.16f);
-        static readonly Color HighlightFill = new Color(0.27f, 0.24f, 0.16f);
-        static readonly Color Accent = new Color(0.85f, 0.78f, 0.58f);
+        
+        static readonly ThemeRole? PanelFill = ThemeRole.Panel;
+        static readonly ThemeRole? RowFill = ThemeRole.Elev;
+        static readonly ThemeRole? HighlightFill = ThemeRole.Selected;
+        static readonly ThemeRole? Accent = ThemeRole.Accent;
         // Те же два цвета, что у листа (SheetView.Muted/Faint), и это СОЗНАТЕЛЬНАЯ копия: цвет — не
         // правило, а вид, и таскать его через чужой публичный API ради двух чисел незачем. Разойдись
         // они — панель и лист просто станут разными на глаз, а не начнут считать по-разному.
-        static readonly Color Muted = new Color(0.55f, 0.53f, 0.50f);
-        static readonly Color Faint = new Color(0.40f, 0.39f, 0.38f);
+        static readonly ThemeRole? Muted = ThemeRole.Mut;
+        static readonly ThemeRole? Faint = ThemeRole.Disabled;
 
         CharacterFile file;
         RulesData rules;
@@ -140,7 +141,7 @@ namespace WorldGen.PlayerPrep.Rendering
             backdrop.anchorMax = Vector2.one;
             backdrop.offsetMin = Vector2.zero;
             backdrop.offsetMax = Vector2.zero;
-            backdrop.GetComponent<Image>().color = Backdrop;
+            ThemeService.Tag(backdrop.GetComponent<Image>(), ThemeRole.Bg, 0.75f);
 
             // ВЫСОТА ОТ ЭКРАНА, А НЕ ПОСТОЯННАЯ. У холста matchWidthOrHeight = 0, то есть в опорных
             // единицах ширина всегда 1920, а высота — 1920 / пропорция экрана: на 16:9 это 1080, а на
@@ -154,10 +155,9 @@ namespace WorldGen.PlayerPrep.Rendering
             panel.pivot = new Vector2(0.5f, 0.5f);
             panel.sizeDelta = new Vector2(PanelWidth, -2f * PanelMarginY);
             panel.anchoredPosition = Vector2.zero;
-            panel.GetComponent<Image>().color = PanelFill;
+            SoftUi.Plate(panel.gameObject, PanelFill.Value, SoftMetrics.CardRadius);
 
-            var title = UiKit.Label(panel, "План прокачки", 24);
-            title.color = Accent;
+            var title = SoftUi.Title(panel, "План прокачки", 20);
             var titleRt = title.rectTransform;
             titleRt.anchorMin = new Vector2(0f, 1f);
             titleRt.anchorMax = new Vector2(0f, 1f);
@@ -165,13 +165,13 @@ namespace WorldGen.PlayerPrep.Rendering
             titleRt.anchoredPosition = new Vector2(20f, -14f);
             titleRt.sizeDelta = new Vector2(640f, 32f);
 
-            var close = UiKit.Button(panel, "Закрыть", Close);
+            var close = SoftUi.Button(panel, "Закрыть", Close);
             var closeRt = (RectTransform)close.transform;
             closeRt.anchorMin = new Vector2(1f, 1f);
             closeRt.anchorMax = new Vector2(1f, 1f);
             closeRt.pivot = new Vector2(1f, 1f);
             closeRt.anchoredPosition = new Vector2(-20f, -12f);
-            closeRt.sizeDelta = new Vector2(180f, 40f);
+            closeRt.sizeDelta = new Vector2(140f, SoftMetrics.ControlHeight);
 
             // Прокрутка обязательна: строк двадцать, а под раскрытой ячейкой ещё список вариантов —
             // на 900 точках это не помещается никогда. Связка ScrollRect + Viewport(RectMask2D) +
@@ -197,7 +197,7 @@ namespace WorldGen.PlayerPrep.Rendering
             viewport.anchorMax = Vector2.one;
             viewport.offsetMin = Vector2.zero;
             viewport.offsetMax = Vector2.zero;
-            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            ThemeService.Tag(viewport.GetComponent<Image>(), ThemeRole.Bg, 0f); // ловит колесо, не виден
             scroll.viewport = viewport;
 
             var body = NewRect(viewport, "Content", typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -288,10 +288,11 @@ namespace WorldGen.PlayerPrep.Rendering
         {
             bool choice = !string.IsNullOrEmpty(row.ChoiceKind);
             var rt = NewRect(content, "Row" + row.Level, typeof(Image), typeof(HorizontalLayoutGroup));
-            var le = rt.gameObject.AddComponent<LayoutElement>();
+            var le = SoftUi.LayoutOf(rt.gameObject);
             le.preferredHeight = RowHeight;
             le.preferredWidth = StretchWidth;
-            rt.GetComponent<Image>().color = row.Level == highlight ? HighlightFill : RowFill;
+            SoftUi.Plate(rt.gameObject, (row.Level == highlight ? HighlightFill : RowFill).Value,
+                SoftMetrics.SegmentRadius);
             var hlg = rt.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 10f;
             hlg.padding = new RectOffset(10, 10, 0, 0);
@@ -320,21 +321,20 @@ namespace WorldGen.PlayerPrep.Rendering
             }
 
             // Будущие уровни приглушены: таблица сразу читается как «вот докуда я дошёл».
-            Color main = row.Reached ? new Color(0.92f, 0.90f, 0.86f) : Muted;
-            Color side = row.Reached ? Muted : Faint;
+            ThemeRole main = row.Reached ? ThemeRole.Txt : ThemeRole.Mut;
+            ThemeRole side = row.Reached ? ThemeRole.Mut : ThemeRole.Disabled;
 
-            var level0 = UiKit.Label(rt, row.Level.ToString(), 17);
-            level0.color = row.Reached ? Accent : Muted;
+            var level0 = SoftUi.Label(rt, row.Level.ToString(), SoftMetrics.FromLegacySize(17),
+                row.Reached ? ThemeRole.Accent : ThemeRole.Mut, bold: true);
             Fixed(level0.gameObject, LevelWidth);
 
-            var summary = UiKit.Label(rt, row.Summary ?? "—", 15);
-            summary.color = side;
-            var sumLe = summary.gameObject.AddComponent<LayoutElement>();
+            var summary = SoftUi.Label(rt, row.Summary ?? "—", SoftMetrics.FromLegacySize(15), side);
+            var sumLe = SoftUi.LayoutOf(summary.gameObject);
             sumLe.preferredWidth = 0f;              // остаток ширины, а не ширина текста
             sumLe.flexibleWidth = 1f;
 
-            var cell = UiKit.Label(rt, choice ? ChoiceText(row, cls) : "", 15);
-            cell.color = choice ? main : side;
+            var cell = SoftUi.Label(rt, choice ? ChoiceText(row, cls) : "", SoftMetrics.FromLegacySize(15),
+                choice ? main : side);
             Fixed(cell.gameObject, ChoiceWidth);
         }
 
@@ -452,7 +452,7 @@ namespace WorldGen.PlayerPrep.Rendering
                 14, Faint);
 
             var line = NewRect(content, "Abilities", typeof(HorizontalLayoutGroup));
-            var lineLe = line.gameObject.AddComponent<LayoutElement>();
+            var lineLe = SoftUi.LayoutOf(line.gameObject);
             lineLe.preferredHeight = 40f;
             lineLe.preferredWidth = StretchWidth;
             var hlg = line.GetComponent<HorizontalLayoutGroup>();
@@ -473,14 +473,13 @@ namespace WorldGen.PlayerPrep.Rendering
                 bool capped = now >= SheetMath.AbilityCap;
                 bool picked = asiPick.Contains(abilityId);
                 string label = (picked ? "[×] " : "[ ] ") + SheetMath.AbilityName(abilityId) + " " + now;
-                var btn = UiKit.Button(line, label, () =>
+                var btn = SoftUi.Button(line, label, () =>
                 {
                     if (asiPick.Contains(abilityId)) asiPick.Remove(abilityId);
                     else if (asiPick.Count < 2) asiPick.Add(abilityId);
                     Rebuild();
                 }, !capped);
-                var text = btn.GetComponentInChildren<Text>();
-                if (text != null) { text.fontSize = 15; if (picked) text.color = Accent; }
+                if (picked) { SoftUi.SetFill(btn, ThemeRole.Selected); SoftUi.SetInk(btn, ThemeRole.Txt); }
                 Fixed(btn.gameObject, 186f);
             }
 
@@ -522,23 +521,23 @@ namespace WorldGen.PlayerPrep.Rendering
 
         void AddWideButton(string label, Action onClick, bool enabled = true)
         {
-            var btn = UiKit.Button(content, label, onClick, enabled);
-            var le = btn.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 38f;
+            var btn = SoftUi.Button(content, label, onClick, enabled);
+            var le = SoftUi.LayoutOf(btn.gameObject);
+            le.preferredHeight = SoftMetrics.ControlHeight;
             le.preferredWidth = StretchWidth;
             var text = btn.GetComponentInChildren<Text>();
-            if (text != null) { text.fontSize = 16; text.alignment = TextAnchor.MiddleLeft; }
+            if (text != null) text.alignment = TextAnchor.MiddleLeft;
         }
 
         /// <summary>Подпись отдельной строкой. Высота НЕ задаётся: её спрашивает у самого текста
         /// вертикальная раскладка, уже посчитавшая ширину. Напиши мы сюда число — рассказ о черте
         /// длиннее одной строки нарисовался бы ПОВЕРХ следующей: у подписей проекта verticalOverflow =
         /// Overflow, они не режутся.</summary>
-        static void AddNote(Transform parent, string text, int size, Color color)
+        static void AddNote(Transform parent, string text, int size, ThemeRole? role)
         {
-            var label = UiKit.Label(parent, text, size);
-            label.color = color;
-            label.gameObject.AddComponent<LayoutElement>().preferredWidth = StretchWidth;
+            var label = SoftUi.Label(parent, text, SoftMetrics.FromLegacySize(size), role ?? ThemeRole.Txt,
+                bold: size >= 17);
+            SoftUi.LayoutOf(label.gameObject).preferredWidth = StretchWidth;
         }
 
         static void Fixed(GameObject go, float width)

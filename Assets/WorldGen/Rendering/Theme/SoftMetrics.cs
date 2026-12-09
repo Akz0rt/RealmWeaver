@@ -23,5 +23,12 @@ namespace WorldGen.Rendering.Theme
         public const int BodySize = 13;
         public const int SmallSize = 12;
         public const int MinFitSize = 11;   // нижняя граница ужатия длинной подписи в зажатой кнопке
+
+        /// <summary>Пересчёт кеглей части игрока, написанных под прежний крупный вид (17 — основной,
+        /// 24 — заголовок), в компактный «Мягкий». Одна таблица на все экраны игрока, чтобы не править
+        /// полсотни вызовов по одному и чтобы мастер, лист и план не разошлись.</summary>
+        public static int FromLegacySize(int size) =>
+            size >= 24 ? 20 : size >= 21 ? 17 : size >= 20 ? 16 : size >= 18 ? 15
+            : size >= 16 ? 14 : size >= 15 ? 13 : 12;
     }
 }
