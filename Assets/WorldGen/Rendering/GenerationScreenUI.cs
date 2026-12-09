@@ -23,13 +23,9 @@ namespace WorldGen.Rendering
         public ProjectMenuBar projectMenuBar;
 
 
-        Font builtinFont;
         InputField seedField;
         MapSizePreset selectedSize = MapSizePreset.Medium;
         LandShapePreset selectedShape = LandShapePreset.Continent;
-
-        Button[] sizeButtons = new Button[3];
-        Button[] shapeButtons = new Button[3];
 
         RectTransform cardRect;
         RectTransform contentRect;
@@ -37,7 +33,6 @@ namespace WorldGen.Rendering
 
         void Awake()
         {
-            builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             EnsureEventSystemExists();
             BuildUI();
         }
@@ -91,19 +86,19 @@ namespace WorldGen.Rendering
             bgRect.anchorMax = Vector2.one;
             bgRect.sizeDelta = Vector2.zero;
 
-            cardTargetWidth = Mathf.Min(560f, Screen.width - 40f);
+            // «Мягкий» вид (макет A-v2): карточка уже прежних 560 — компактнее, без рамки и тени,
+            // от фона её отделяет только оттенок Panel. Прокрутка осталась: на низком окне карточка
+            // ужимается по высоте, и содержимое едет внутри неё.
+            cardTargetWidth = Mathf.Min(420f, Screen.width - 40f);
 
-            var cardGO = new GameObject("GenerationCard");
+            var cardGO = new GameObject("GenerationCard", typeof(RectTransform));
             cardGO.transform.SetParent(canvasTransform, false);
-            var cardImg = cardGO.AddComponent<Image>();
-            ThemeService.Tag(cardImg, ThemeRole.Panel);
-            AddBorder(cardGO, ThemeRole.Border);
+            SoftUi.Plate(cardGO, ThemeRole.Panel, SoftMetrics.CardRadius);
             cardRect = cardGO.GetComponent<RectTransform>();
             cardRect.anchorMin = new Vector2(0.5f, 0.5f);
             cardRect.anchorMax = new Vector2(0.5f, 0.5f);
             cardRect.sizeDelta = new Vector2(cardTargetWidth, 0f);
             cardRect.anchoredPosition = Vector2.zero;
-            UiShadow.Add(cardRect, spread: 30f, alpha: 0.45f);
 
             var scrollRect = cardGO.AddComponent<ScrollRect>();
             scrollRect.horizontal = false;
@@ -123,8 +118,9 @@ namespace WorldGen.Rendering
             var contentGO = new GameObject("Content");
             contentGO.transform.SetParent(viewportGO.transform, false);
             var layout = contentGO.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(28, 28, 24, 24);
-            layout.spacing = 14f;                    // gap between sections
+            int pad = SoftMetrics.CardPadding;
+            layout.padding = new RectOffset(pad, pad, pad, pad);
+            layout.spacing = SoftMetrics.FieldGap;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
             layout.childControlHeight = true;
@@ -138,17 +134,37 @@ namespace WorldGen.Rendering
             scrollRect.content = contentRect;
 
             var t = contentGO.transform;
-            BuildHeader(t);
-            AddParagraph(t, "Процедурная полигональная генерация: высоты, биомы, климат и сезоны. " +
-                            "Настройте параметры или начните со случайного сида.", 40f);
+            var head = Group(t, 2f);
+            SoftUi.Title(head, "Создать карту мира", 16);
+            SoftUi.Label(head, "Карта ещё не сгенерирована", SoftMetrics.SmallSize - 1, ThemeRole.Mut);
+            SoftUi.Paragraph(t, "Высоты, биомы, климат и сезоны. " +
+                                "Настройте параметры или начните со случайного сида.");
 
-            BuildSeedRow(BuildField(t, "СИД"));
-            BuildSizeSegment(BuildField(t, "РАЗМЕР КАРТЫ"));
-            BuildShapeSegment(BuildField(t, "ФОРМА СУШИ"));
+            var seed = Group(t, 6f);
+            SoftUi.FieldLabel(seed, "Сид");
+            var seedRow = SoftUi.Node("SeedRow", seed);
+            var rowLayout = seedRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            rowLayout.spacing = 8f;
+            rowLayout.childControlWidth = true;
+            rowLayout.childForceExpandWidth = false;
+            rowLayout.childControlHeight = true;
+            rowLayout.childForceExpandHeight = true;
+            seedField = SoftUi.Field(seedRow, RandomSeedString());
+            SoftUi.Button(seedRow, "↻ Случайно", () => seedField.text = RandomSeedString());
 
-            BuildGenerateButton(t);
-            AddOrSeparator(t);
-            BuildOpenProjectButton(t);
+            var size = Group(t, 6f);
+            SoftUi.FieldLabel(size, "Размер карты");
+            SoftUi.Segments(size, new[] { "Малый", "Средний", "Большой" }, (int)selectedSize,
+                i => selectedSize = (MapSizePreset)i);
+
+            var shape = Group(t, 6f);
+            SoftUi.FieldLabel(shape, "Форма суши");
+            SoftUi.Segments(shape, new[] { "Материк", "Архипелаг", "Острова" }, (int)selectedShape,
+                i => selectedShape = (LandShapePreset)i);
+
+            SoftUi.Button(t, "Сгенерировать карту", OnGenerateClicked, SoftButtonKind.Primary);
+            SoftUi.Label(t, "или", SoftMetrics.SmallSize - 1, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+            SoftUi.Button(t, "Открыть проект…", () => projectMenuBar?.TriggerOpenFromExternal());
 
             ApplyCardHeight();
         }
@@ -162,334 +178,17 @@ namespace WorldGen.Rendering
             cardRect.sizeDelta = new Vector2(cardTargetWidth, Mathf.Min(contentHeight, maxHeight));
         }
 
-        // ── Header ────────────────────────────────────────────────────────────────
-
-        void BuildHeader(Transform parent)
+        /// <summary>Поле: подпись над деталью с тесным зазором, а между полями — шаг карточки.</summary>
+        static Transform Group(Transform parent, float spacing)
         {
-            var rowGO = new GameObject("Header");
-            rowGO.transform.SetParent(parent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 42f;
-            var hl = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hl.spacing = 12f;
-            hl.childControlWidth = true;
-            hl.childForceExpandWidth = false;
-            hl.childControlHeight = true;
-            hl.childForceExpandHeight = true;
-            hl.childAlignment = TextAnchor.MiddleLeft;
-
-            // Icon plate (40x40, accent-soft with a border and an accent glyph)
-            var iconGO = new GameObject("IconPlate");
-            iconGO.transform.SetParent(rowGO.transform, false);
-            var iconImg = iconGO.AddComponent<Image>();
-            ThemeService.Tag(iconImg, ThemeRole.AccentSoft);
-            AddBorder(iconGO, ThemeRole.Accent);
-            var iconLE = iconGO.AddComponent<LayoutElement>();
-            iconLE.preferredWidth = 40f;
-            iconLE.preferredHeight = 40f;
-            iconLE.flexibleWidth = 0f;
-            var glyphGO = new GameObject("Glyph");
-            glyphGO.transform.SetParent(iconGO.transform, false);
-            var glyph = glyphGO.AddComponent<Text>();
-            glyph.text = "✦";
-            glyph.font = builtinFont;
-            glyph.fontSize = 20;
-            glyph.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(glyph, ThemeRole.Accent);
-            Stretch(glyphGO);
-
-            // Title + subtitle column
-            var colGO = new GameObject("HeaderText");
-            colGO.transform.SetParent(rowGO.transform, false);
-            var colLE = colGO.AddComponent<LayoutElement>();
-            colLE.flexibleWidth = 1f;
-            var cvl = colGO.AddComponent<VerticalLayoutGroup>();
-            cvl.spacing = 2f;
-            cvl.childControlWidth = true;
-            cvl.childForceExpandWidth = true;
-            cvl.childControlHeight = true;
-            cvl.childForceExpandHeight = false;
-            cvl.childAlignment = TextAnchor.MiddleLeft;
-            AddLabel(colGO.transform, "Создать карту мира", 18, bold: true, role: ThemeRole.Txt, height: 22f);
-            AddLabel(colGO.transform, "Карта ещё не сгенерирована", 12, bold: false, role: ThemeRole.Mut, height: 16f);
-        }
-
-        // ── Field grouping ─────────────────────────────────────────────────────────
-
-        /// <summary>Creates a section container with a tight (6px) label→control gap and returns
-        /// the container transform; the caller adds the control after the already-added label.</summary>
-        Transform BuildField(Transform parent, string labelText)
-        {
-            var fieldGO = new GameObject(labelText + "Field");
-            fieldGO.transform.SetParent(parent, false);
-            var vl = fieldGO.AddComponent<VerticalLayoutGroup>();
-            vl.spacing = 6f;
+            var rt = SoftUi.Node("Group", parent);
+            var vl = rt.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.spacing = spacing;
             vl.childControlWidth = true;
             vl.childForceExpandWidth = true;
             vl.childControlHeight = true;
             vl.childForceExpandHeight = false;
-            AddFieldLabel(fieldGO.transform, labelText);
-            return fieldGO.transform;
-        }
-
-        // ── Labels ────────────────────────────────────────────────────────────────
-
-        void AddLabel(Transform parent, string text, int fontSize, bool bold, ThemeRole role, float height)
-        {
-            var go = new GameObject("Label");
-            go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>();
-            t.text = text;
-            t.font = builtinFont;
-            t.fontSize = fontSize;
-            t.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
-            t.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(t, role);
-            go.AddComponent<LayoutElement>().preferredHeight = height;
-        }
-
-        void AddFieldLabel(Transform parent, string text) =>
-            AddLabel(parent, text, 11, bold: true, role: ThemeRole.Mut, height: 14f);
-
-        void AddParagraph(Transform parent, string text, float height)
-        {
-            var go = new GameObject("Paragraph");
-            go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>();
-            t.text = text;
-            t.font = builtinFont;
-            t.fontSize = 12;
-            t.alignment = TextAnchor.UpperLeft;
-            t.horizontalOverflow = HorizontalWrapMode.Wrap;
-            t.verticalOverflow = VerticalWrapMode.Truncate;
-            ThemeService.Tag(t, ThemeRole.Mut);
-            go.AddComponent<LayoutElement>().preferredHeight = height;
-        }
-
-        void AddOrSeparator(Transform parent)
-        {
-            var go = new GameObject("OrSeparator");
-            go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>();
-            t.text = "или";
-            t.font = builtinFont;
-            t.fontSize = 11;
-            t.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(t, ThemeRole.Mut);
-            go.AddComponent<LayoutElement>().preferredHeight = 14f;
-        }
-
-        // ── Seed ──────────────────────────────────────────────────────────────────
-
-        void BuildSeedRow(Transform parent)
-        {
-            var rowGO = new GameObject("SeedRow");
-            rowGO.transform.SetParent(parent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 38f;
-            var rowLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 8f;
-            rowLayout.childControlWidth = true;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childControlHeight = true;
-            rowLayout.childForceExpandHeight = true;
-
-            var fieldGO = new GameObject("SeedField");
-            fieldGO.transform.SetParent(rowGO.transform, false);
-            var fieldImg = fieldGO.AddComponent<Image>();
-            ThemeService.Tag(fieldImg, ThemeRole.Elev);
-            AddBorder(fieldGO, ThemeRole.Border);
-            fieldGO.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            seedField = fieldGO.AddComponent<InputField>();
-            var seedTextGO = new GameObject("Text");
-            seedTextGO.transform.SetParent(fieldGO.transform, false);
-            var seedText = seedTextGO.AddComponent<Text>();
-            seedText.font = builtinFont;
-            seedText.fontSize = 13;
-            seedText.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(seedText, ThemeRole.Txt);
-            var seedTextRect = seedTextGO.GetComponent<RectTransform>();
-            seedTextRect.anchorMin = Vector2.zero;
-            seedTextRect.anchorMax = Vector2.one;
-            seedTextRect.offsetMin = new Vector2(12f, 4f);
-            seedTextRect.offsetMax = new Vector2(-12f, -4f);
-            seedField.textComponent = seedText;
-            seedField.text = RandomSeedString();
-
-            var randomBtnGO = new GameObject("RandomButton");
-            randomBtnGO.transform.SetParent(rowGO.transform, false);
-            var randomBtnImg = randomBtnGO.AddComponent<Image>();
-            ThemeService.Tag(randomBtnImg, ThemeRole.Elev);
-            AddBorder(randomBtnGO, ThemeRole.Border);
-            randomBtnGO.AddComponent<LayoutElement>().preferredWidth = 116f;
-            var randomBtn = randomBtnGO.AddComponent<Button>();
-            randomBtn.targetGraphic = randomBtnImg;
-            randomBtn.onClick.AddListener(() => seedField.text = RandomSeedString());
-            var randomTextGO = new GameObject("Text");
-            randomTextGO.transform.SetParent(randomBtnGO.transform, false);
-            var randomText = randomTextGO.AddComponent<Text>();
-            randomText.text = "↻ Случайно";
-            randomText.font = builtinFont;
-            randomText.fontSize = 12;
-            randomText.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(randomText, ThemeRole.Txt);
-            Stretch(randomTextGO);
-        }
-
-        // ── Segments ────────────────────────────────────────────────────────────────
-
-        void BuildSizeSegment(Transform parent)
-        {
-            string[] labels = { "Малый", "Средний", "Большой" };
-            BuildSegmentRow(parent, "SizeSegment", labels, sizeButtons, 1, softActive: false);
-            for (int i = 0; i < 3; i++)
-            {
-                int captured = i;
-                sizeButtons[i].onClick.AddListener(() => { selectedSize = (MapSizePreset)captured; RefreshSegmentColors(sizeButtons, captured, softActive: false); });
-            }
-        }
-
-        void BuildShapeSegment(Transform parent)
-        {
-            string[] labels = { "Материк", "Архипелаг", "Острова" };
-            BuildSegmentRow(parent, "ShapeSegment", labels, shapeButtons, 0, softActive: true);
-            for (int i = 0; i < 3; i++)
-            {
-                int captured = i;
-                shapeButtons[i].onClick.AddListener(() => { selectedShape = (LandShapePreset)captured; RefreshSegmentColors(shapeButtons, captured, softActive: true); });
-            }
-        }
-
-        void BuildSegmentRow(Transform parent, string name, string[] labels, Button[] buttons, int defaultIndex, bool softActive)
-        {
-            var rowGO = new GameObject(name);
-            rowGO.transform.SetParent(parent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 36f;
-            var rowLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 6f;
-            rowLayout.childControlWidth = true;
-            rowLayout.childForceExpandWidth = true;
-            rowLayout.childControlHeight = true;
-            rowLayout.childForceExpandHeight = true;
-
-            for (int i = 0; i < labels.Length; i++)
-            {
-                var btnGO = new GameObject($"Segment_{labels[i]}");
-                btnGO.transform.SetParent(rowGO.transform, false);
-                var img = btnGO.AddComponent<Image>();
-                var btn = btnGO.AddComponent<Button>();
-                btn.targetGraphic = img;
-                var outline = btnGO.AddComponent<Outline>();
-                outline.effectDistance = new Vector2(1f, -1f);
-                buttons[i] = btn;
-
-                var textGO = new GameObject("Text");
-                textGO.transform.SetParent(btnGO.transform, false);
-                var text = textGO.AddComponent<Text>();
-                text.text = labels[i];
-                text.font = builtinFont;
-                text.fontSize = 13;
-                text.alignment = TextAnchor.MiddleCenter;
-                Stretch(textGO);
-            }
-            RefreshSegmentColors(buttons, defaultIndex, softActive);
-        }
-
-        void RefreshSegmentColors(Button[] buttons, int activeIndex, bool softActive)
-        {
-            for (int i = 0; i < buttons.Length; i++)
-            {
-                bool active = i == activeIndex;
-                var img = buttons[i].targetGraphic as Image;
-                var text = buttons[i].GetComponentInChildren<Text>();
-                var outline = buttons[i].GetComponent<Outline>();
-
-                if (active && softActive)
-                {
-                    // Shape "Материк": accent-soft fill + accent border + accent text
-                    ThemeService.Tag(img, ThemeRole.AccentSoft);
-                    ThemeService.Tag(text, ThemeRole.Accent);
-                    outline.effectColor = ThemeService.Get(ThemeRole.Accent);
-                }
-                else if (active)
-                {
-                    // Size "Средний": solid accent + accent-ink text, no border
-                    ThemeService.Tag(img, ThemeRole.Accent);
-                    ThemeService.Tag(text, ThemeRole.AccentInk);
-                    outline.effectColor = new Color(0f, 0f, 0f, 0f);
-                }
-                else
-                {
-                    ThemeService.Tag(img, ThemeRole.Elev);
-                    ThemeService.Tag(text, ThemeRole.Txt);
-                    outline.effectColor = ThemeService.Get(ThemeRole.Border);
-                }
-            }
-        }
-
-        // ── Action buttons ──────────────────────────────────────────────────────────
-
-        void BuildGenerateButton(Transform parent)
-        {
-            var btnGO = new GameObject("GenerateButton");
-            btnGO.transform.SetParent(parent, false);
-            btnGO.AddComponent<LayoutElement>().preferredHeight = 48f;
-            var img = btnGO.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Accent);
-            var btn = btnGO.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(OnGenerateClicked);
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(btnGO.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = "✦ Сгенерировать карту";
-            text.font = builtinFont;
-            text.fontSize = 15;
-            text.fontStyle = FontStyle.Bold;
-            text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.AccentInk);
-            Stretch(textGO);
-        }
-
-        void BuildOpenProjectButton(Transform parent)
-        {
-            var btnGO = new GameObject("OpenProjectButton");
-            btnGO.transform.SetParent(parent, false);
-            btnGO.AddComponent<LayoutElement>().preferredHeight = 44f;
-            var img = btnGO.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            AddBorder(btnGO, ThemeRole.Border);
-            var btn = btnGO.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => projectMenuBar?.TriggerOpenFromExternal());
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(btnGO.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = "Открыть проект…";
-            text.font = builtinFont;
-            text.fontSize = 13;
-            text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            Stretch(textGO);
-        }
-
-        // ── Small helpers ─────────────────────────────────────────────────────────
-
-        static void Stretch(GameObject go)
-        {
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
-        }
-
-        /// <summary>Adds a 1px outline in the given theme role (uGUI's cheap border stand-in).</summary>
-        void AddBorder(GameObject go, ThemeRole role)
-        {
-            var outline = go.AddComponent<Outline>();
-            outline.effectColor = ThemeService.Get(role);
-            outline.effectDistance = new Vector2(1f, -1f);
+            return rt;
         }
 
         void OnGenerateClicked()
