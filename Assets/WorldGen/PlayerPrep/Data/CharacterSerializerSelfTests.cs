@@ -41,7 +41,7 @@ namespace WorldGen.PlayerPrep.Data
         public void SelfTestFormatVersionIsWritten()
         {
             // FormatVersion нарочно взведён в заведомо неверное значение: CharacterFile.FormatVersion
-            // по умолчанию и так равно CurrentFormatVersion (оба = 1), поэтому проверка на объекте
+            // по умолчанию и так равно CurrentFormatVersion (оба совпадают), поэтому проверка на объекте
             // "как есть" не отличила бы ToJson, который проставляет версию сам, от ToJson, который
             // просто полагается на совпадение значения по умолчанию.
             var before = Fixtures.Character();
@@ -57,7 +57,7 @@ namespace WorldGen.PlayerPrep.Data
         public void SelfTestFutureVersionRejected()
         {
             string original = CharacterSerializer.ToJson(Fixtures.Character());
-            string json = original.Replace("\"FormatVersion\": 1", "\"FormatVersion\": 99");
+            string json = original.Replace($"\"FormatVersion\": {CharacterSerializer.CurrentFormatVersion}", "\"FormatVersion\": 99");
             // Если подмена не сработала (поменялось оформление JSON), самопроверка была бы
             // зелёной от того, что проверяла неизменённый файл. Ловим это отдельно.
             if (json == original)
@@ -132,12 +132,93 @@ namespace WorldGen.PlayerPrep.Data
             // текущей» ломает совместимость со всеми ранее сохранёнными листами — и без этой
             // проверки такое изменение проходит незамеченным.
             string original = CharacterSerializer.ToJson(Fixtures.Character());
-            string old = original.Replace("\"FormatVersion\": 1", "\"FormatVersion\": 0");
+            string old = original.Replace($"\"FormatVersion\": {CharacterSerializer.CurrentFormatVersion}", "\"FormatVersion\": 0");
             if (old == original)
             { Debug.LogError("FAIL старая версия: подмена номера в JSON не сработала"); return; }
             bool ok;
             try { ok = CharacterSerializer.FromJson(old) != null; }
             catch (CharacterFormatException e) { ok = false; Debug.LogError($"FAIL старая версия отвергнута: {e.Message}"); }
+            Done(ok);
+        }
+
+        // ── Формат v2 (мастер «9 шагов») ─────────────────────────────────────────────────────────
+
+        // Так пишет файл программа v0.8: формат 1, без единого нового поля, снаряжение вписано руками.
+        const string V1Json = "{\"FormatVersion\": 1, \"RulesId\": \"test\", \"Name\": \"Старый\", \"Portrait\": null,"
+            + " \"RaceId\": \"elf\", \"ClassId\": \"fighter\", \"BackgroundId\": \"soldier\", \"SubclassId\": null,"
+            + " \"Level\": 1, \"Base\": {\"Str\": 15, \"Dex\": 14, \"Con\": 13, \"Int\": 12, \"Wis\": 10, \"Cha\": 8},"
+            + " \"Bumps\": [], \"SkillIds\": [], \"ExpertiseIds\": [], \"Equipment\": [\"rope\", \"custom-thing\"],"
+            + " \"Backstory\": \"\", \"SpellNotes\": \"\", \"MaxHpOverride\": null, \"Plan\": []}";
+
+        [ContextMenu("Self-Test: файл v1 читается, новые поля пусты, снаряжение не тронуто")]
+        public void SelfTestV1FileReadsWithEmptyNewFields()
+        {
+            var f = CharacterSerializer.FromJson(V1Json);
+            bool ok = f.Choices != null && f.Choices.Count == 0
+                   && f.Languages != null && f.Languages.Count == 0
+                   && f.EquipmentChoice != null && f.EquipmentChoice.Count == 0
+                   && f.RolledValues != null && f.Appearance != null && f.Personality != null
+                   && f.Gold == 0 && f.Alignment == null && f.CustomRace == null && f.CustomBackground == null
+                   && f.Equipment.SequenceEqual(new[] { "rope", "custom-thing" });
+            if (!ok) Debug.LogError("FAIL v1: новые поля не пусты или снаряжение изменено: ["
+                                  + string.Join(",", f.Equipment) + "]");
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: файл v2 — все новые поля переживают запись и чтение")]
+        public void SelfTestV2RoundTrip()
+        {
+            var before = Fixtures.Character();
+            before.Choices["bard-instruments"] = new System.Collections.Generic.List<string> { "lute", "flute", "drum" };
+            before.Choices["fighting-style"] = new System.Collections.Generic.List<string> { "defense" };
+            before.Languages.AddRange(new[] { "elvish", "dwarvish" });
+            before.Gold = 18;
+            before.EquipmentChoice["class"] = "B";
+            before.AbilityMethod = "roll";
+            before.RolledValues.AddRange(new[] { 16, 12, 9 });
+            before.Alignment = "cg";
+            before.Appearance.Eyes = "зелёные"; before.Appearance.Description = "шрам\nна щеке";
+            before.Personality.Flaws = "жаден";
+            before.CustomRace = new CustomRace { Name = "Кентавр", Size = "medium", Speed = 40, Traits = "копыта" };
+            before.CustomBackground = new CustomBackground { Name = "Пастух", ToolId = "flute", OriginFeatId = "alert",
+                AbilityChoices = { "str", "con", "wis" }, SkillIds = { "survival", "animal-handling" } };
+
+            var a = CharacterSerializer.FromJson(CharacterSerializer.ToJson(before));
+            bool ok = a.FormatVersion == 2
+                   && a.Choices["bard-instruments"].SequenceEqual(new[] { "lute", "flute", "drum" })
+                   && a.Choices["fighting-style"].SequenceEqual(new[] { "defense" })
+                   && a.Languages.SequenceEqual(new[] { "elvish", "dwarvish" })
+                   && a.Gold == 18 && a.EquipmentChoice["class"] == "B"
+                   && a.AbilityMethod == "roll" && a.RolledValues.SequenceEqual(new[] { 16, 12, 9 })
+                   && a.Alignment == "cg" && a.Appearance.Eyes == "зелёные" && a.Appearance.Description == "шрам\nна щеке"
+                   && a.Personality.Flaws == "жаден"
+                   && a.CustomRace != null && a.CustomRace.Name == "Кентавр" && a.CustomRace.Speed == 40
+                   && a.CustomBackground != null && a.CustomBackground.ToolId == "flute"
+                   && a.CustomBackground.AbilityChoices.SequenceEqual(new[] { "str", "con", "wis" })
+                   && a.CustomBackground.SkillIds.Count == 2;
+            if (!ok) Debug.LogError("FAIL v2: что-то из новых полей не пережило запись и чтение");
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: файл — null вместо коллекций превращается в пустые")]
+        public void SelfTestNullDictionariesInJsonNormalized()
+        {
+            string json = V1Json.Replace("\"Plan\": []", "\"Plan\": [], \"Choices\": null, \"Languages\": null,"
+                + " \"EquipmentChoice\": null, \"RolledValues\": null, \"Appearance\": null, \"Personality\": null");
+            var f = CharacterSerializer.FromJson(json);
+            bool ok = f.Choices != null && f.Languages != null && f.EquipmentChoice != null
+                   && f.RolledValues != null && f.Appearance != null && f.Personality != null;
+            if (!ok) Debug.LogError("FAIL null-коллекции остались null");
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: файл формата 3 отвергается")]
+        public void SelfTestV3Refused()
+        {
+            string json = V1Json.Replace("\"FormatVersion\": 1", "\"FormatVersion\": 3");
+            bool ok = false;
+            try { CharacterSerializer.FromJson(json); Debug.LogError("FAIL формат 3 прочитан молча"); }
+            catch (CharacterFormatException e) { ok = e.Message.Contains("формат 3"); if (!ok) Debug.LogError("FAIL текст: " + e.Message); }
             Done(ok);
         }
 

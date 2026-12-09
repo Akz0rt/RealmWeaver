@@ -26,6 +26,22 @@ namespace WorldGen.PlayerPrep.Data
         public string SpellNotes = "";  // заклинатель вписывает заклинания руками — их справочника в арке нет
         public int? MaxHpOverride;      // null = среднее из справочника
         public List<LevelChoice> Plan = new List<LevelChoice>();
+
+        // ── Формат 2: мастер «9 шагов» ──────────────────────────────────────────────────────
+        /// <summary>«Выбор особенности» (ChoiceDef.Id) → выбранные варианты. Список, потому что
+        /// бывают выборы на несколько (у Барда три инструмента одним выбором). Выбранные
+        /// инструменты живут ЗДЕСЬ, отдельного поля для них нет.</summary>
+        public Dictionary<string, List<string>> Choices = new Dictionary<string, List<string>>();
+        public List<string> Languages = new List<string>();      // выбранные игроком; «Общий» не пишется
+        public int Gold;
+        public Dictionary<string, string> EquipmentChoice = new Dictionary<string, string>(); // "class"/"background" → "A"|"B"
+        public string AbilityMethod;                              // "array"|"pointbuy"|"roll"|"manual"|null
+        public List<int> RolledValues = new List<int>();
+        public string Alignment;                                  // "lg","ng","cg","ln","n","cn","le","ne","ce" | null
+        public Appearance Appearance = new Appearance();
+        public Personality Personality = new Personality();
+        public CustomRace CustomRace;                             // заполнен, когда RaceId == "custom"
+        public CustomBackground CustomBackground;                 // заполнен, когда BackgroundId == "custom"
     }
 
     public class AbilityScores
@@ -68,5 +84,19 @@ namespace WorldGen.PlayerPrep.Data
         public int Level;
         public string Kind;        // "subclass" | "feat" | "asi"
         public string ValueId;     // id подкласса, id черты, либо null у "asi"
+    }
+
+    public class Appearance { public string Age = "", Height = "", Weight = "", Eyes = "", Hair = "", Skin = "", Description = ""; }
+
+    public class Personality { public string Traits = "", Ideals = "", Bonds = "", Flaws = ""; }
+
+    public class CustomRace { public string Name = "", Size = "medium", Traits = ""; public int Speed = 30; }
+
+    public class CustomBackground
+    {
+        public string Name = "";
+        public List<string> AbilityChoices = new List<string>();
+        public List<string> SkillIds = new List<string>();
+        public string ToolId, OriginFeatId;
     }
 }
