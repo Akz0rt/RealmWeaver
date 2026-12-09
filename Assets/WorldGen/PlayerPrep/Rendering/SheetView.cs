@@ -428,10 +428,12 @@ namespace WorldGen.PlayerPrep.Rendering
 
             BuildHeader(content);
             BuildColumns(content);
+            BuildProficiencies(content);
             BuildFeatures(content);
             BuildEquipment(content);
             BuildSpells(content);
             BuildBackstory(content);
+            BuildPersona(content);
         }
 
         // ── Предупреждения ───────────────────────────────────────────────────────
@@ -1184,6 +1186,66 @@ namespace WorldGen.PlayerPrep.Rendering
             }
         }
 
+        /// <summary>Что персонаж получил от вида, класса, предыстории и выборов — с источником у
+        /// каждой строки (SheetMath.Grants). Навыки здесь не повторяются: у них своя колонка.</summary>
+        void BuildProficiencies(Transform content)
+        {
+            var grants = SheetMath.Grants(file, rules);
+            void Group(string caption, Func<Grant, bool> pick)
+            {
+                var rows = grants.Where(pick).ToList();
+                if (rows.Count == 0) return;
+                AddCaption(content, caption);
+                foreach (var g in rows)
+                {
+                    var label = AddLabel(content, $"· {g.Name}  ·  {g.Source}", 16, null);
+                    SoftUi.LayoutOf(label.gameObject).preferredHeight = 22f;
+                }
+            }
+            Group("Языки", g => g.Kind == "language");
+            Group("Инструменты", g => g.Kind == "tool");
+            Group("Доспехи и оружие", g => g.Kind == "armor" || g.Kind == "weapon");
+            Group("Черты и выборы", g => g.Kind == "feat" || g.Kind == "option");
+        }
+
+        static readonly Dictionary<string, string> AlignmentNames = new Dictionary<string, string>
+        {
+            { "lg", "Законно-добрый" }, { "ng", "Нейтрально-добрый" }, { "cg", "Хаотично-добрый" },
+            { "ln", "Законно-нейтральный" }, { "n", "Нейтральный" }, { "cn", "Хаотично-нейтральный" },
+            { "le", "Законно-злой" }, { "ne", "Нейтрально-злой" }, { "ce", "Хаотично-злой" },
+        };
+
+        /// <summary>Мировоззрение, внешность и характер из мастера. Показываются только заполненные
+        /// поля; если не заполнено ничего — раздела нет вовсе.</summary>
+        void BuildPersona(Transform content)
+        {
+            var rows = new List<(string Key, string Value)>();
+            if (!string.IsNullOrEmpty(file.Alignment))
+                rows.Add(("Мировоззрение", AlignmentNames.TryGetValue(file.Alignment, out var an) ? an : file.Alignment));
+            var a = file.Appearance; var p = file.Personality;
+            if (a != null)
+            {
+                rows.Add(("Возраст", a.Age)); rows.Add(("Рост", a.Height)); rows.Add(("Вес", a.Weight));
+                rows.Add(("Глаза", a.Eyes)); rows.Add(("Волосы", a.Hair)); rows.Add(("Кожа", a.Skin));
+                rows.Add(("Внешность", a.Description));
+            }
+            if (p != null)
+            {
+                rows.Add(("Черты характера", p.Traits)); rows.Add(("Идеалы", p.Ideals));
+                rows.Add(("Привязанности", p.Bonds)); rows.Add(("Слабости", p.Flaws));
+            }
+            rows.RemoveAll(r => string.IsNullOrWhiteSpace(r.Value));
+            if (rows.Count == 0) return;
+
+            AddCaption(content, "Облик и характер");
+            foreach (var (key, value) in rows)
+            {
+                var title = AddLabel(content, key, 15, Muted);
+                SoftUi.LayoutOf(title.gameObject).preferredHeight = 20f;
+                AddLabel(content, value, 16, null);
+            }
+        }
+
         void BuildEquipment(Transform content)
         {
             AddCaption(content, "Снаряжение");
@@ -1191,6 +1253,12 @@ namespace WorldGen.PlayerPrep.Rendering
             {
                 AddLabel(content, "Пусто.", 15, Muted);
                 return;
+            }
+
+            if (file.Gold > 0)
+            {
+                var gold = AddLabel(content, $"Золото: {file.Gold} зм", 16, null);
+                SoftUi.LayoutOf(gold.gameObject).preferredHeight = 22f;
             }
 
             foreach (var id in file.Equipment)
