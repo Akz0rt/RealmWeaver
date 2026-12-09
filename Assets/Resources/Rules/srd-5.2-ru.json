@@ -2,6 +2,66 @@
   "Id": "srd-5.2-ru",
   "Title": "SRD 5.2 (правила 2024), русский перевод",
   "Attribution": "Материалы этого продукта включают содержимое System Reference Document 5.2.1 («SRD 5.2.1») авторства Wizards of the Coast LLC, доступного по адресу https://www.dndbeyond.com/srd. SRD 5.2.1 распространяется по лицензии Creative Commons Attribution 4.0 International (CC-BY-4.0), текст которой доступен по адресу https://creativecommons.org/licenses/by/4.0/legalcode. Перевод на русский язык выполнен авторами этой программы и не является официальным переводом Wizards of the Coast.",
+  "Languages": [
+    {"Id": "common", "Name": "Общий", "Rare": false},
+    {"Id": "common-sign", "Name": "Общий жестовый", "Rare": false},
+    {"Id": "draconic", "Name": "Драконий", "Rare": false},
+    {"Id": "dwarvish", "Name": "Дварфийский", "Rare": false},
+    {"Id": "elvish", "Name": "Эльфийский", "Rare": false},
+    {"Id": "giant", "Name": "Великаний", "Rare": false},
+    {"Id": "gnomish", "Name": "Гномий", "Rare": false},
+    {"Id": "goblin", "Name": "Гоблинский", "Rare": false},
+    {"Id": "halfling", "Name": "Полуросличий", "Rare": false},
+    {"Id": "orc", "Name": "Орочий", "Rare": false},
+    {"Id": "abyssal", "Name": "Язык Бездны", "Rare": true},
+    {"Id": "celestial", "Name": "Небесный", "Rare": true},
+    {"Id": "deep-speech", "Name": "Глубинная речь", "Rare": true},
+    {"Id": "druidic", "Name": "Друидический", "Rare": true},
+    {"Id": "infernal", "Name": "Инфернальный", "Rare": true},
+    {"Id": "primordial", "Name": "Первичный", "Rare": true},
+    {"Id": "sylvan", "Name": "Сильван", "Rare": true},
+    {"Id": "thieves-cant", "Name": "Воровской жаргон", "Rare": true},
+    {"Id": "undercommon", "Name": "Подземный", "Rare": true}
+  ],
+  "Tools": [
+    {"Id": "alchemists-supplies", "Name": "Инструменты алхимика", "Group": "artisan"},
+    {"Id": "brewers-supplies", "Name": "Инструменты пивовара", "Group": "artisan"},
+    {"Id": "calligraphers-supplies", "Name": "Инструменты каллиграфа", "Group": "artisan"},
+    {"Id": "carpenters-tools", "Name": "Инструменты плотника", "Group": "artisan"},
+    {"Id": "cartographers-tools", "Name": "Инструменты картографа", "Group": "artisan"},
+    {"Id": "cobblers-tools", "Name": "Инструменты сапожника", "Group": "artisan"},
+    {"Id": "cooks-utensils", "Name": "Инструменты повара", "Group": "artisan"},
+    {"Id": "glassblowers-tools", "Name": "Инструменты стеклодува", "Group": "artisan"},
+    {"Id": "jewelers-tools", "Name": "Инструменты ювелира", "Group": "artisan"},
+    {"Id": "leatherworkers-tools", "Name": "Инструменты кожевника", "Group": "artisan"},
+    {"Id": "masons-tools", "Name": "Инструменты каменщика", "Group": "artisan"},
+    {"Id": "painters-supplies", "Name": "Инструменты художника", "Group": "artisan"},
+    {"Id": "potters-tools", "Name": "Инструменты гончара", "Group": "artisan"},
+    {"Id": "smiths-tools", "Name": "Инструменты кузнеца", "Group": "artisan"},
+    {"Id": "tinkers-tools", "Name": "Инструменты жестянщика", "Group": "artisan"},
+    {"Id": "weavers-tools", "Name": "Инструменты ткача", "Group": "artisan"},
+    {"Id": "woodcarvers-tools", "Name": "Инструменты резчика", "Group": "artisan"},
+    {"Id": "dice-set", "Name": "Игральные кости", "Group": "gaming"},
+    {"Id": "dragonchess-set", "Name": "Драконьи шахматы", "Group": "gaming"},
+    {"Id": "playing-cards", "Name": "Игральные карты", "Group": "gaming"},
+    {"Id": "three-dragon-ante", "Name": "«Три дракона»", "Group": "gaming"},
+    {"Id": "bagpipes", "Name": "Волынка", "Group": "music"},
+    {"Id": "drum", "Name": "Барабан", "Group": "music"},
+    {"Id": "dulcimer", "Name": "Цимбалы", "Group": "music"},
+    {"Id": "flute", "Name": "Флейта", "Group": "music"},
+    {"Id": "horn", "Name": "Рожок", "Group": "music"},
+    {"Id": "lute", "Name": "Лютня", "Group": "music"},
+    {"Id": "lyre", "Name": "Лира", "Group": "music"},
+    {"Id": "pan-flute", "Name": "Свирель", "Group": "music"},
+    {"Id": "shawm", "Name": "Шалмей", "Group": "music"},
+    {"Id": "viol", "Name": "Виола", "Group": "music"},
+    {"Id": "disguise-kit", "Name": "Набор для грима", "Group": "other"},
+    {"Id": "forgery-kit", "Name": "Набор фальсификатора", "Group": "other"},
+    {"Id": "herbalism-kit", "Name": "Набор травника", "Group": "other"},
+    {"Id": "navigators-tools", "Name": "Инструменты навигатора", "Group": "other"},
+    {"Id": "poisoners-kit", "Name": "Набор отравителя", "Group": "other"},
+    {"Id": "thieves-tools", "Name": "Воровские инструменты", "Group": "other"}
+  ],
   "Skills": [
     { "Id": "acrobatics",      "Name": "Акробатика",        "AbilityId": "dex" },
     { "Id": "animal-handling", "Name": "Уход за животными", "AbilityId": "wis" },
@@ -121,6 +181,10 @@
       "Id": "dragonborn", "Name": "Драконорождённый",
       "Blurb": "Гордый потомок драконов с дыханием стихии в груди.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "medium", "LanguageIds": [],
+      "Choices": [
+        {"Id": "draconic-ancestry", "Name": "Драконий предок", "Text": "Вид дракона-предка задаёт стихию твоего дыхания и сопротивления.", "Count": 1, "Grants": null, "Options": [{"Id": "black", "Name": "Чёрный", "Text": "Стихия: Кислота."}, {"Id": "blue", "Name": "Синий", "Text": "Стихия: Электричество."}, {"Id": "brass", "Name": "Латунный", "Text": "Стихия: Огонь."}, {"Id": "bronze", "Name": "Бронзовый", "Text": "Стихия: Электричество."}, {"Id": "copper", "Name": "Медный", "Text": "Стихия: Кислота."}, {"Id": "gold", "Name": "Золотой", "Text": "Стихия: Огонь."}, {"Id": "green", "Name": "Зелёный", "Text": "Стихия: Яд."}, {"Id": "red", "Name": "Красный", "Text": "Стихия: Огонь."}, {"Id": "silver", "Name": "Серебряный", "Text": "Стихия: Холод."}, {"Id": "white", "Name": "Белый", "Text": "Стихия: Холод."}], "Recommended": "red"}
+      ],
       "Traits": [
         { "Id": "draconic-ancestry", "Name": "Драконье происхождение",
           "Text": "Твой род восходит к дракону-прародителю. Выбери вид дракона: чёрный (кислота), синий (электричество), латунный (огонь), бронзовый (электричество), медный (кислота), золотой (огонь), зелёный (яд), красный (огонь), серебряный (холод) или белый (холод). Выбор определяет тип урона твоего Дыхания дракона и Сопротивления урону, а также твою внешность." },
@@ -138,6 +202,8 @@
       "Id": "dwarf", "Name": "Дварф",
       "Blurb": "Крепкий и упрямый мастер камня и металла.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "medium", "LanguageIds": [],
+      "Choices": [],
       "Traits": [
         { "Id": "darkvision", "Name": "Тёмное зрение",
           "Text": "Ты видишь в Тёмном зрении на расстоянии 120 футов." },
@@ -153,6 +219,11 @@
       "Id": "elf", "Name": "Эльф",
       "Blurb": "Долгоживущий и грациозный, связанный с волшебством крови.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "medium", "LanguageIds": [],
+      "Choices": [
+        {"Id": "elven-lineage", "Name": "Эльфийская линия", "Text": "Ветвь эльфийского народа, к которой ты принадлежишь.", "Count": 1, "Grants": null, "Options": [{"Id": "drow", "Name": "Дроу", "Text": "Тёмное зрение дальше обычного и магия тьмы."}, {"Id": "high-elf", "Name": "Высший эльф", "Text": "Заговор волшебника, который можно менять после продолжительного отдыха."}, {"Id": "wood-elf", "Name": "Лесной эльф", "Text": "Скорость 35 футов и магия леса."}], "Recommended": "wood-elf"},
+        {"Id": "keen-senses", "Name": "Острые чувства", "Text": "Один навык, которым ты владеешь благодаря эльфийской чуткости.", "Count": 1, "Grants": "skill", "FromSkills": ["insight", "perception", "survival"], "Recommended": "perception"}
+      ],
       "Traits": [
         { "Id": "darkvision", "Name": "Тёмное зрение",
           "Text": "Ты видишь в Тёмном зрении на расстоянии 60 футов." },
@@ -170,6 +241,10 @@
       "Id": "gnome", "Name": "Гном",
       "Blurb": "Маленький, любопытный и одержимый механизмами и магией.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "small", "LanguageIds": [],
+      "Choices": [
+        {"Id": "gnomish-lineage", "Name": "Гномья линия", "Text": "Ветвь гномьего народа.", "Count": 1, "Grants": null, "Options": [{"Id": "forest-gnome", "Name": "Лесной гном", "Text": "Малая иллюзия и разговор с мелкими зверями."}, {"Id": "rock-gnome", "Name": "Скальный гном", "Text": "Починка и мелкие заводные игрушки."}], "Recommended": "rock-gnome"}
+      ],
       "Traits": [
         { "Id": "darkvision", "Name": "Тёмное зрение",
           "Text": "Ты видишь в Тёмном зрении на расстоянии 60 футов." },
@@ -183,6 +258,10 @@
       "Id": "goliath", "Name": "Голиаф",
       "Blurb": "Огромный горец, испытывающий себя стихией и высотой.",
       "Speed": 35, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "medium", "LanguageIds": [],
+      "Choices": [
+        {"Id": "giant-ancestry", "Name": "Великаний предок", "Text": "Дар предков-великанов.", "Count": 1, "Grants": null, "Options": [{"Id": "cloud", "Name": "Облачный", "Text": "Короткая телепортация."}, {"Id": "fire", "Name": "Огненный", "Text": "Добавочный урон огнём."}, {"Id": "frost", "Name": "Ледяной", "Text": "Добавочный урон холодом и замедление."}, {"Id": "hill", "Name": "Холмовой", "Text": "Сбивает с ног."}, {"Id": "stone", "Name": "Каменный", "Text": "Уменьшает полученный урон."}, {"Id": "storm", "Name": "Грозовой", "Text": "Ответный урон громом."}], "Recommended": "stone"}
+      ],
       "Traits": [
         { "Id": "giant-ancestry", "Name": "Происхождение от великанов",
           "Text": "Ты происходишь от великанов. Выбери одно из благословений предков — использовать его можно число раз, равное бонусу мастерства, с восстановлением после Долгого отдыха: Прыжок Тучи (Облачный великан) — бонусным действием телепортируешься на 30 футов в видимую свободную клетку; Ожог Огня (Огненный великан) — при попадании по цели атакой можешь нанести ей дополнительно 1к10 урона огнём; Хватка Мороза (Ледяной великан) — при попадании по цели атакой можешь нанести ей дополнительно 1к6 урона холодом и снизить её Скорость на 10 футов до начала твоего следующего хода; Обвал Холма (Холмовой великан) — при попадании атакой по существу размера Большой или меньше можешь дать ему состояние Ничком; Стойкость Камня (Каменный великан) — получив урон, реакцией бросаешь 1к12, прибавляешь модификатор Телосложения и снижаешь урон на эту сумму; Гром Бури (Штормовой великан) — получив урон от существа в пределах 60 футов, реакцией наносишь ему 1к8 урона громом." },
@@ -196,6 +275,8 @@
       "Id": "halfling", "Name": "Полурослик",
       "Blurb": "Маленький, ловкий и на удивление везучий.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "small", "LanguageIds": [],
+      "Choices": [],
       "Traits": [
         { "Id": "brave", "Name": "Храбрость",
           "Text": "У тебя Преимущество на спасброски, чтобы избежать состояния Испуган или закончить его." },
@@ -211,6 +292,12 @@
       "Id": "human", "Name": "Человек",
       "Blurb": "Универсальный и целеустремлённый — самый распространённый народ миров.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "small-or-medium", "LanguageIds": [],
+      "Choices": [
+        {"Id": "size", "Name": "Размер", "Text": "Ты выбираешь, Маленький ты или Средний.", "Count": 1, "Grants": null, "Options": [{"Id": "small", "Name": "Маленький", "Text": "Ростом примерно с полурослика."}, {"Id": "medium", "Name": "Средний", "Text": "Ростом с обычного человека."}], "Recommended": "medium"},
+        {"Id": "skillful", "Name": "Умелый", "Text": "Владение одним навыком на твой выбор.", "Count": 1, "Grants": "skill", "Recommended": null},
+        {"Id": "versatile", "Name": "Разносторонний", "Text": "Ещё одна черта происхождения на твой выбор.", "Count": 1, "Grants": "feat", "FromFeatCategory": "origin", "Recommended": "skilled"}
+      ],
       "Traits": [
         { "Id": "resourceful", "Name": "Находчивость",
           "Text": "Ты получаешь Героическое вдохновение всякий раз, завершая Долгий отдых." },
@@ -224,6 +311,8 @@
       "Id": "orc", "Name": "Орк",
       "Blurb": "Неутомимый и яростный в бою обитатель суровых земель.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "medium", "LanguageIds": [],
+      "Choices": [],
       "Traits": [
         { "Id": "adrenaline-rush", "Name": "Прилив адреналина",
           "Text": "Ты можешь совершить действие Рывок бонусным действием. Делая это, ты получаешь временные хиты в количестве, равном бонусу мастерства. Использовать эту черту можно число раз, равное бонусу мастерства, с восстановлением после Короткого или Долгого отдыха." },
@@ -237,6 +326,11 @@
       "Id": "tiefling", "Name": "Тифлинг",
       "Blurb": "Отмеченный потусторонним наследием, независимый от своего происхождения.",
       "Speed": 30, "AbilityChoices": [], "AbilityChoiceCount": 0,
+      "Size": "small-or-medium", "LanguageIds": [],
+      "Choices": [
+        {"Id": "size", "Name": "Размер", "Text": "Ты выбираешь, Маленький ты или Средний.", "Count": 1, "Grants": null, "Options": [{"Id": "small", "Name": "Маленький", "Text": "Ростом примерно с полурослика."}, {"Id": "medium", "Name": "Средний", "Text": "Ростом с обычного человека."}], "Recommended": "medium"},
+        {"Id": "fiendish-legacy", "Name": "Дьявольское наследие", "Text": "Наследие, определяющее твою врождённую магию и сопротивление.", "Count": 1, "Grants": null, "Options": [{"Id": "abyssal", "Name": "Бездна", "Text": "Сопротивление яду, магия Бездны."}, {"Id": "chthonic", "Name": "Хтоническое", "Text": "Сопротивление некротической энергии, магия смерти."}, {"Id": "infernal", "Name": "Инфернальное", "Text": "Сопротивление огню, адская магия."}], "Recommended": "infernal"}
+      ],
       "Traits": [
         { "Id": "darkvision", "Name": "Тёмное зрение",
           "Text": "Ты видишь в Тёмном зрении на расстоянии 60 футов." },
@@ -253,25 +347,47 @@
       "AbilityChoices": ["int", "wis", "cha"],
       "OriginFeatId": "magic-initiate",
       "SkillIds": ["insight", "religion"],
-      "Equipment": ["calligraphers-supplies", "book", "holy-symbol", "parchment", "robe"] },
+      "ToolIds": ["calligraphers-supplies"],
+      "Choices": [],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["calligraphers-supplies", "book", "holy-symbol", "parchment", "robe"], "Gold": 8},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ] },
     { "Id": "criminal", "Name": "Преступник",
       "Text": "Ты вырос в подполье, среди краж, контрабанды и нарушенных законов. Ты владеешь Воровскими инструментами.",
       "AbilityChoices": ["dex", "con", "int"],
       "OriginFeatId": "alert",
       "SkillIds": ["sleight-of-hand", "stealth"],
-      "Equipment": ["dagger", "thieves-tools", "crowbar", "pouch", "travelers-clothes"] },
+      "ToolIds": ["thieves-tools"],
+      "Choices": [],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["dagger", "thieves-tools", "crowbar", "pouch", "travelers-clothes"], "Gold": 16},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ] },
     { "Id": "sage", "Name": "Мудрец",
       "Text": "Ты провёл годы за книгами, разыскивая знания в библиотеках и архивах. Черта происхождения даётся со списком заклинаний Волшебника: заговоры и заклинание 1 уровня выбираются из него. Также ты владеешь Письменными принадлежностями.",
       "AbilityChoices": ["con", "int", "wis"],
       "OriginFeatId": "magic-initiate",
       "SkillIds": ["arcana", "history"],
-      "Equipment": ["quarterstaff", "calligraphers-supplies", "book", "parchment", "robe"] },
+      "ToolIds": ["calligraphers-supplies"],
+      "Choices": [],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["quarterstaff", "calligraphers-supplies", "book", "parchment", "robe"], "Gold": 8},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ] },
     { "Id": "soldier", "Name": "Солдат",
       "Text": "Ты служил в войске и знаешь строй, приказ и цену выучки. Также ты владеешь одним игровым набором на выбор.",
       "AbilityChoices": ["str", "dex", "con"],
       "OriginFeatId": "savage-attacker",
       "SkillIds": ["athletics", "intimidation"],
-      "Equipment": ["spear", "shortbow", "arrows", "gaming-set", "healers-kit", "quiver", "travelers-clothes"] }
+      "ToolIds": [],
+      "Choices": [
+        {"Id": "soldier-gaming", "Name": "Игровой набор", "Text": "Игра, которой ты коротал время в лагере.", "Count": 1, "Grants": "tool", "FromToolGroups": ["gaming"], "Recommended": "dice-set"}
+      ],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["spear", "shortbow", "arrows", "gaming-set", "healers-kit", "quiver", "travelers-clothes"], "Gold": 14},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ] }
   ],
   "Classes": [
     {
@@ -283,7 +399,15 @@
       "SkillChoices": ["acrobatics", "animal-handling", "athletics", "history", "insight",
                        "intimidation", "perception", "persuasion", "survival"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["chain-mail", "greatsword", "flail", "javelin", "dungeoneers-pack"],
+      "Role": "martial", "ArmorTraining": "Лёгкие, средние и тяжёлые доспехи, щиты", "WeaponTraining": "Простое и воинское",
+      "ToolIds": [], "RecommendedSkills": ["athletics", "perception"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["chain-mail", "greatsword", "flail", "javelin", "dungeoneers-pack"], "Gold": 4},
+        {"Id": "B", "Items": [], "Gold": 155}
+      ],
+      "Choices": [
+        {"Id": "fighting-style", "Name": "Боевой стиль", "Text": "Манера боя, которой ты обучен. Для начала проще всего «Оборона»: +1 к КД, пока на тебе доспех.", "Count": 1, "Grants": "feat", "FromFeatCategory": "fighting-style", "Recommended": "defense"}
+      ],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": null, "Features": [
@@ -373,8 +497,13 @@
                        "investigation", "perception", "performance", "persuasion",
                        "sleight-of-hand", "stealth"],
       "SkillPickCount": 4,
-      "StartingEquipment": ["leather", "dagger", "shortsword", "shortbow", "arrows", "quiver",
-                            "thieves-tools", "burglars-pack"],
+      "Role": "skirmisher", "ArmorTraining": "Лёгкие доспехи", "WeaponTraining": "Простое и воинское со свойством «фехтовальное» или «лёгкое»",
+      "ToolIds": ["thieves-tools"], "RecommendedSkills": ["stealth", "perception"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["leather", "dagger", "shortsword", "shortbow", "arrows", "quiver", "thieves-tools", "burglars-pack"], "Gold": 8},
+        {"Id": "B", "Items": [], "Gold": 100}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [{ "Level": 1, "PickCount": 2 }, { "Level": 6, "PickCount": 2 }],
       "ExpertiseChoices": [],
       "Levels": [
@@ -462,7 +591,13 @@
       "PrimaryAbilities": ["str"],
       "SkillChoices": ["animal-handling", "athletics", "intimidation", "nature", "perception", "survival"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["greataxe", "handaxe", "explorers-pack"],
+      "Role": "martial", "ArmorTraining": "Лёгкие и средние доспехи, щиты", "WeaponTraining": "Простое и воинское",
+      "ToolIds": [], "RecommendedSkills": ["athletics", "perception"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["greataxe", "handaxe", "explorers-pack"], "Gold": 15},
+        {"Id": "B", "Items": [], "Gold": 75}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": "con", "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": null, "Features": [
@@ -549,7 +684,15 @@
       "PrimaryAbilities": ["wis"],
       "SkillChoices": ["history", "insight", "medicine", "persuasion", "religion"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["chain-shirt", "shield", "mace", "holy-symbol", "priests-pack"],
+      "Role": "caster", "ArmorTraining": "Лёгкие и средние доспехи, щиты", "WeaponTraining": "Простое",
+      "ToolIds": [], "RecommendedSkills": ["insight", "medicine"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["chain-shirt", "shield", "mace", "holy-symbol", "priests-pack"], "Gold": 7},
+        {"Id": "B", "Items": [], "Gold": 110}
+      ],
+      "Choices": [
+        {"Id": "divine-order", "Name": "Божественный порядок", "Text": "Кем ты служишь своему божеству.", "Count": 1, "Grants": null, "Options": [{"Id": "protector", "Name": "Защитник", "Text": "Воинская выучка: тяжёлые доспехи и воинское оружие. Для тех, кто стоит в первом ряду."}, {"Id": "thaumaturge", "Name": "Чудотворец", "Text": "Лишний заговор и прибавка к проверкам Магии и Религии от Мудрости. Для тех, кто держится позади."}], "Recommended": "protector"}
+      ],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": [2, 0, 0, 0, 0, 0, 0, 0, 0], "Features": [
@@ -622,7 +765,15 @@
                        "nature", "perception", "performance", "persuasion", "religion",
                        "sleight-of-hand", "stealth", "survival"],
       "SkillPickCount": 3,
-      "StartingEquipment": ["leather", "dagger", "musical-instrument", "entertainers-pack"],
+      "Role": "caster", "ArmorTraining": "Лёгкие доспехи", "WeaponTraining": "Простое",
+      "ToolIds": [], "RecommendedSkills": ["persuasion", "performance"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["leather", "dagger", "musical-instrument", "entertainers-pack"], "Gold": 19},
+        {"Id": "B", "Items": [], "Gold": 90}
+      ],
+      "Choices": [
+        {"Id": "bard-instruments", "Name": "Музыкальные инструменты", "Text": "Три инструмента, на которых ты играешь.", "Count": 3, "Grants": "tool", "FromToolGroups": ["music"], "Recommended": "lute"}
+      ],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [{ "Level": 2, "PickCount": 2 }, { "Level": 9, "PickCount": 2 }],
       "ExpertiseChoices": [],
       "Levels": [
@@ -696,7 +847,13 @@
       "SkillChoices": ["arcana", "history", "insight", "investigation", "medicine", "nature",
                        "religion"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["dagger", "quarterstaff", "robe", "spellbook", "scholars-pack"],
+      "Role": "caster", "ArmorTraining": "Нет", "WeaponTraining": "Простое",
+      "ToolIds": [], "RecommendedSkills": ["arcana", "investigation"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["dagger", "quarterstaff", "robe", "spellbook", "scholars-pack"], "Gold": 5},
+        {"Id": "B", "Items": [], "Gold": 55}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [{ "Level": 2, "PickCount": 1 }],
       "ExpertiseChoices": ["arcana", "history", "medicine", "nature", "investigation", "religion"],
       "Levels": [
@@ -767,8 +924,15 @@
       "SkillChoices": ["animal-handling", "arcana", "insight", "medicine", "nature", "perception",
                        "religion", "survival"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["leather", "shield", "sickle", "druidic-focus", "herbalism-kit",
-                            "explorers-pack"],
+      "Role": "caster", "ArmorTraining": "Лёгкие доспехи, щиты", "WeaponTraining": "Простое",
+      "ToolIds": ["herbalism-kit"], "RecommendedSkills": ["nature", "perception"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["leather", "shield", "sickle", "druidic-focus", "herbalism-kit", "explorers-pack"], "Gold": 9},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ],
+      "Choices": [
+        {"Id": "primal-order", "Name": "Первородный уклад", "Text": "Какую роль ты взял в своём круге.", "Count": 1, "Grants": null, "Options": [{"Id": "magician", "Name": "Маг", "Text": "Лишний заговор и прибавка к проверкам Магии и Природы от Мудрости."}, {"Id": "warden", "Name": "Страж", "Text": "Воинское оружие и средние доспехи. Для тех, кто защищает круг."}], "Recommended": "warden"}
+      ],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": [2, 0, 0, 0, 0, 0, 0, 0, 0], "Features": [
@@ -844,7 +1008,13 @@
       "SkillChoices": ["arcana", "deception", "history", "intimidation", "investigation", "nature",
                        "religion"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["leather", "sickle", "dagger", "arcane-focus", "book", "scholars-pack"],
+      "Role": "caster", "ArmorTraining": "Лёгкие доспехи", "WeaponTraining": "Простое",
+      "ToolIds": [], "RecommendedSkills": ["arcana", "deception"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["leather", "sickle", "dagger", "arcane-focus", "book", "scholars-pack"], "Gold": 15},
+        {"Id": "B", "Items": [], "Gold": 100}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [],
       "PactMagic": true,
       "Levels": [
@@ -918,7 +1088,15 @@
       "PrimaryAbilities": ["dex", "wis"],
       "SkillChoices": ["acrobatics", "athletics", "history", "insight", "religion", "stealth"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["spear", "dagger", "artisans-tools", "explorers-pack"],
+      "Role": "skirmisher", "ArmorTraining": "Нет", "WeaponTraining": "Простое и воинское со свойством «лёгкое»",
+      "ToolIds": [], "RecommendedSkills": ["acrobatics", "stealth"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["spear", "dagger", "artisans-tools", "explorers-pack"], "Gold": 11},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ],
+      "Choices": [
+        {"Id": "monk-tool", "Name": "Инструмент", "Text": "Один ремесленный или музыкальный инструмент, которым ты владеешь.", "Count": 1, "Grants": "tool", "FromToolGroups": ["artisan", "music"], "Recommended": "flute"}
+      ],
       "UnarmoredDefenseAbility": "wis", "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": null, "Features": [
@@ -1009,8 +1187,13 @@
       "PrimaryAbilities": ["str", "cha"],
       "SkillChoices": ["athletics", "insight", "intimidation", "medicine", "persuasion", "religion"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["chain-mail", "shield", "longsword", "javelin", "holy-symbol",
-                            "priests-pack"],
+      "Role": "martial", "ArmorTraining": "Лёгкие, средние и тяжёлые доспехи, щиты", "WeaponTraining": "Простое и воинское",
+      "ToolIds": [], "RecommendedSkills": ["athletics", "persuasion"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["chain-mail", "shield", "longsword", "javelin", "holy-symbol", "priests-pack"], "Gold": 9},
+        {"Id": "B", "Items": [], "Gold": 150}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": [2, 0, 0, 0, 0, 0, 0, 0, 0], "Features": [
@@ -1094,8 +1277,13 @@
       "SkillChoices": ["animal-handling", "athletics", "insight", "investigation", "nature",
                        "perception", "stealth", "survival"],
       "SkillPickCount": 3,
-      "StartingEquipment": ["studded-leather", "scimitar", "shortsword", "longbow", "arrows",
-                            "quiver", "druidic-focus", "explorers-pack"],
+      "Role": "skirmisher", "ArmorTraining": "Лёгкие и средние доспехи, щиты", "WeaponTraining": "Простое и воинское",
+      "ToolIds": [], "RecommendedSkills": ["perception", "stealth"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["studded-leather", "scimitar", "shortsword", "longbow", "arrows", "quiver", "druidic-focus", "explorers-pack"], "Gold": 7},
+        {"Id": "B", "Items": [], "Gold": 150}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [{ "Level": 2, "PickCount": 1 }, { "Level": 9, "PickCount": 2 }],
       "ExpertiseChoices": [],
       "Levels": [
@@ -1179,7 +1367,13 @@
       "PrimaryAbilities": ["cha"],
       "SkillChoices": ["arcana", "deception", "insight", "intimidation", "persuasion", "religion"],
       "SkillPickCount": 2,
-      "StartingEquipment": ["spear", "dagger", "arcane-focus", "dungeoneers-pack"],
+      "Role": "caster", "ArmorTraining": "Нет", "WeaponTraining": "Простое",
+      "ToolIds": [], "RecommendedSkills": ["arcana", "persuasion"],
+      "EquipmentOptions": [
+        {"Id": "A", "Items": ["spear", "dagger", "arcane-focus", "dungeoneers-pack"], "Gold": 28},
+        {"Id": "B", "Items": [], "Gold": 50}
+      ],
+      "Choices": [],
       "UnarmoredDefenseAbility": null, "ExpertiseGrants": [],
       "Levels": [
         { "Level": 1, "Choice": null, "SpellSlots": [2, 0, 0, 0, 0, 0, 0, 0, 0], "Features": [

@@ -866,6 +866,49 @@ namespace WorldGen.PlayerPrep.Data
             Done(ok);
         }
 
+        [ContextMenu("Self-Test: справочник — ПОСТАВЛЯЕМЫЙ файл несёт данные мастера")]
+        public void SelfTestShippedRulesHaveWizardData()
+        {
+            // Целостность пустые данные мастера РАЗРЕШАЕТ (чужой справочник). Поставляемый обязан их
+            // иметь: мутант — забытый класс без наборов или без роли — зелен для целостности, а мастер
+            // показал бы его без снаряжения и вне групп.
+            if (RulesTextSource.Provider == null)
+            {
+                Debug.LogError("FAIL данные мастера: RulesTextSource.Provider не задан — проверка не выполнялась");
+                return;
+            }
+            var r = RulesLoader.FromJson(RulesTextSource.Provider());
+            var problems = new List<string>();
+            foreach (var c in r.Classes)
+            {
+                if (ChoiceOps.Safe(c.EquipmentOptions).Count != 2) problems.Add($"{c.Id}: наборов не 2");
+                if (string.IsNullOrEmpty(c.Role)) problems.Add($"{c.Id}: нет роли");
+                if (string.IsNullOrEmpty(c.ArmorTraining) || string.IsNullOrEmpty(c.WeaponTraining))
+                    problems.Add($"{c.Id}: нет строк доспехов/оружия");
+                if (ChoiceOps.Safe(c.RecommendedSkills).Count == 0) problems.Add($"{c.Id}: нет советуемых навыков");
+            }
+            foreach (var b in r.Backgrounds)
+                if (ChoiceOps.Safe(b.EquipmentOptions).Count != 2) problems.Add($"{b.Id}: наборов не 2");
+            foreach (var x in r.Races)
+                if (string.IsNullOrEmpty(x.Size)) problems.Add($"{x.Id}: нет размера");
+            var fighter = r.Classes.FirstOrDefault(c => c.Id == "fighter");
+            if (fighter == null || !ChoiceOps.Safe(fighter.Choices).Any(ch => ch.FromFeatCategory == "fighting-style"))
+                problems.Add("fighter: нет выбора боевого стиля");
+            foreach (var id in new[] { "elf", "human" })
+            {
+                var race = r.Races.FirstOrDefault(x => x.Id == id);
+                if (race == null || !ChoiceOps.Safe(race.Choices).Any(ch => ch.Grants == "skill"))
+                    problems.Add($"{id}: нет выбора навыка");
+            }
+            int common = ChoiceOps.Safe(r.Languages).Count(l => !l.Rare);
+            if (common < 10) problems.Add($"стандартных языков {common}, а нужно ≥10");
+            int gaming = ChoiceOps.Safe(r.Tools).Count(t => t.Group == "gaming");
+            if (gaming < 4) problems.Add($"игровых наборов {gaming}, а нужно ≥4");
+            bool ok = problems.Count == 0;
+            if (!ok) Debug.LogError("FAIL данные мастера:\n  " + string.Join("\n  ", problems));
+            Done(ok);
+        }
+
         static void Done(bool ok, [System.Runtime.CompilerServices.CallerMemberName] string name = null)
         { if (ok) Debug.Log($"PASS {name}"); }
     }
