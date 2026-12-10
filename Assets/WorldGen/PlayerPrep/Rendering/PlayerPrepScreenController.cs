@@ -344,18 +344,7 @@ namespace WorldGen.PlayerPrep.Rendering
         /// целой.</summary>
         void ShowWizard(CharacterFile file)
         {
-            if (trialWizard) Wizard.WizardShell.Build(contentRt, file, () => OpenSheet(file));
-            else WizardView.Build(contentRt, file, () => OpenSheet(file));
-        }
-
-        // ЭТАП 2 мастера «9 шагов»: флаг живёт ровно один вызов CreateNew. Удаляется на этапе 3.
-        bool trialWizard;
-
-        void CreateNewTrial()
-        {
-            trialWizard = true;
-            try { CreateNew(); }
-            finally { trialWizard = false; }
+            Wizard.WizardShell.Build(contentRt, file, () => OpenSheet(file));
         }
 
         /// <summary>Лист (задача 11). Возвращённый компонент запоминается в Sheet — через него задача
@@ -433,8 +422,6 @@ namespace WorldGen.PlayerPrep.Rendering
             row.childForceExpandHeight = true;
             AddButton(buttons, "Создать персонажа", 200f, CreateNew, SoftButtonKind.Primary);
             AddButton(buttons, "Открыть лист…", 170f, OpenFromDisk, SoftButtonKind.Normal);
-            // ЭТАП 2 мастера «9 шагов»: пробный вход в новый мастер рядом со старым. Удаляется на этапе 3.
-            AddButton(buttons, "Новый мастер (проба)", 200f, CreateNewTrial, SoftButtonKind.Normal);
 
             Spacer(column, 8f);
             SoftUi.FieldLabel(column, "Последние листы");

@@ -48,7 +48,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             shell.ctx = new WizardContext { File = file, Rules = rules };
             shell.ctx.Rebuild = shell.RebuildKeepScroll;
             shell.ctx.Confirm = shell.Confirm;
-            for (int i = 0; i < shell.steps.Length; i++) shell.steps[i] = new StepPlaceholder();
+            shell.ctx.GoTo = shell.GoTo;
             shell.steps[0] = new StepClass();
             shell.steps[1] = new StepRace();
             shell.steps[2] = new StepBackground();
@@ -57,6 +57,10 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             shell.steps[5] = new StepProficiencies();
             shell.steps[6] = new StepEquipment();
             shell.steps[7] = new StepBiography();
+            shell.steps[8] = new StepReview();
+            // «Доделать в мастере» с листа: начать с первого незаполненного шага, а не с класса.
+            if (rules != null && !string.IsNullOrEmpty(file?.ClassId))
+                shell.step = WizardFlow.FirstIncomplete(file, rules);
             shell.Rebuild();
             return shell;
         }

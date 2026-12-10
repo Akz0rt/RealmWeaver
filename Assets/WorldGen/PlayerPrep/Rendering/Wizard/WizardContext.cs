@@ -19,6 +19,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         public Action Rebuild;
         /// <summary>(заголовок, текст, onYes) — вопрос перед необратимым.</summary>
         public Action<string, string, Action> Confirm;
+        /// <summary>Перейти на шаг (блоки «Обзора»).</summary>
+        public Action<int> GoTo;
         public System.Random Rng = new System.Random();
     }
 }

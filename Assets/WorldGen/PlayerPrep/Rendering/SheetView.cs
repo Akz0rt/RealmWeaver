@@ -15,14 +15,14 @@ namespace WorldGen.PlayerPrep.Rendering
     /// НИ ОДНОГО ПРАВИЛА ЗДЕСЬ НЕТ. Строку «+3 ловкость, +2 мастерство» собирает чистый слой и держат
     /// самопроверки; лист только выводит готовое. Собери он её сам — на экране появилось бы второе
     /// объяснение того же числа, которое никто не проверяет и которое разойдётся с первым при первой
-    /// же правке правил. Ровно эта копия уже жила в WizardView.ExplainAbility и переехала в
+    /// же правке правил. Ровно эта копия уже жила в прежний мастер (ExplainAbility) и переехала в
     /// SheetMath.ExplainAbility вместе с этой задачей.
     ///
     /// НИЧЕГО НЕ УДАЛЯЕТ. Неизвестные справочнику записи (UnknownIds) перечисляются в полосе
     /// предупреждений и остаются в файле: лист, собранный чужим или более новым справочником,
     /// открывается как есть, а не «чинится» молчаливой потерей выборов игрока.
     ///
-    /// СТРОИТСЯ ИЗ Build, А НЕ ИЗ Awake, по той же причине, что и WizardView. Правило
+    /// СТРОИТСЯ ИЗ Build, А НЕ ИЗ Awake, по той же причине, что и прежний мастер. Правило
     /// WorkspaceBuilder.DemolishForRebuild (WorkspaceBuilder.cs:133-136) — «строишь интерфейс в Awake,
     /// сначала снеси прошлую постройку, потому что Unity зовёт Awake заново при каждой перекомпиляции
     /// скриптов» — применимо только к тому, кто строит себя в Awake. Здесь Awake нет вовсе, а
@@ -819,7 +819,7 @@ namespace WorldGen.PlayerPrep.Rendering
 
         /// <summary>Выбрать портрет. Отменённый диалог отдаёт null, и затирать им уже выбранный
         /// портрет нельзя: отмена значит «ничего не менять», а не «убрать» — убирает отдельная
-        /// кнопка. То же правило и та же формулировка, что в WizardView.PickPortrait.</summary>
+        /// кнопка. То же правило и та же формулировка, что в прежний мастер (PickPortrait).</summary>
         void PickPortrait()
         {
             try
@@ -1383,7 +1383,7 @@ namespace WorldGen.PlayerPrep.Rendering
         // ── Мелкие построители ───────────────────────────────────────────────────
 
         /// <summary>Две колонки листа. Ширины заданы ОБЕИМ и все три — min, preferred и flexible.
-        /// Причина расписана в WizardView.AddTwoColumns: незаданный min превращает левую колонку в
+        /// Причина расписана в прежний мастер (AddTwoColumns): незаданный min превращает левую колонку в
         /// столбик обрезков, как только справа окажется длинный текст, потому что Text.preferredWidth
         /// меряется без переноса. Здесь тот же приём с той же оговоркой.</summary>
         (Transform left, Transform right) AddTwoColumns(Transform content)
@@ -1471,7 +1471,7 @@ namespace WorldGen.PlayerPrep.Rendering
             SoftUi.LayoutOf(label.gameObject).preferredHeight = 20f;
         }
 
-        /// <summary>Поле правки. Собирается тем же порядком, что и в WizardView.AddInput и
+        /// <summary>Поле правки. Собирается тем же порядком, что и в прежний мастер (AddInput) и
         /// QuickOpenPopup.BuildInputRow: textComponent и placeholder назначаются ДО присваивания text,
         /// иначе InputField пишет в пустоту.
         ///
@@ -1498,7 +1498,7 @@ namespace WorldGen.PlayerPrep.Rendering
             text.supportRichText = false;
             // Подпись набора переносит по словам — многострочному полю это нужно, однострочному вредно:
             // длинное имя уехало бы на вторую строку внутри поля высотой в одну. Та же оговорка, что
-            // в WizardView.AddInput.
+            // в прежний мастер (AddInput).
             text.horizontalOverflow = multiline ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
             text.verticalOverflow = multiline ? VerticalWrapMode.Truncate : VerticalWrapMode.Overflow;
             StretchInside(text.rectTransform);
