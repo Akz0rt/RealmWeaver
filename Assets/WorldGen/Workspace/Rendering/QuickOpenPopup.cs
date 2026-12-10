@@ -30,10 +30,11 @@ namespace WorldGen.Workspace.Rendering
     /// </summary>
     public class QuickOpenPopup : MonoBehaviour
     {
-        const float PaletteWidth = 560f;
-        const float InputHeight = 40f;
+        const float PaletteWidth = 640f;   // макет d12
+        const float InputHeight = 52f;
         const float RowHeight = 34f;
-        const float FooterHeight = 22f;
+        const float FooterHeight = 38f;
+        const float TwoLineRowHeight = 50f, CaptionHeight = 26f;
         const float KindColumnWidth = 170f;
         const int ResultLimit = 20;
 
@@ -311,6 +312,7 @@ namespace WorldGen.Workspace.Rendering
             // PoiManager.OnPoisChanged the way the navigator does would buy nothing here: a search runs on the
             // keystroke, so it always reads the POIs as they are at that instant.
             hits.AddRange(QuickOpen.Search(doc, WorldObjectSource.Collect(poiManager), query, ResultLimit));
+            lastQuery = query ?? "";
 
             // THE WORLD MAP IS NOT A LINK TARGET. Its hit exists so Ctrl+K can open the map tab, and it
             // carries no id at all (QuickOpen.CollectWorldMapHit builds Target with Id="" and no World) —
@@ -319,6 +321,7 @@ namespace WorldGen.Workspace.Rendering
             if (acceptChosen != null)
                 hits.RemoveAll(h => h == null || h.World == null && (h.Target == null || string.IsNullOrEmpty(h.Target.Id)));
 
+            QuickOpen.OrderBySection(hits);   // разделы d12; индексы выделения — уже по этому порядку
             highlighted = hits.Count > 0 ? 0 : -1;
             RebuildRows();
         }
@@ -327,7 +330,7 @@ namespace WorldGen.Workspace.Rendering
         {
             if (hits.Count == 0) { highlighted = -1; return; }
             highlighted = ((highlighted + delta) % hits.Count + hits.Count) % hits.Count;
-            RefreshHighlight();
+            RebuildRows();   // не только фон: у тёмной выделенной строки и текст другого цвета (OnSelected)
         }
 
         void Choose(bool inOtherPane) => ChooseIndex(highlighted, inOtherPane);
@@ -396,7 +399,7 @@ namespace WorldGen.Workspace.Rendering
             var backdropGO = new GameObject("Backdrop", typeof(RectTransform));
             backdropGO.transform.SetParent(canvasGO.transform, false);
             var backdropImg = backdropGO.AddComponent<Image>();
-            ThemeService.Tag(backdropImg, ThemeRole.Bg, 0.6f);   // dimmed, per the brief's Step 1 — unlike
+            ThemeService.Tag(backdropImg, ThemeRole.Scrim);
                                                                   // NavContextMenu's fully invisible one.
             var backdropBtn = backdropGO.AddComponent<Button>();
             backdropBtn.onClick.AddListener(Close);   // dismiss-on-click: ordinary desktop behaviour for a
@@ -412,18 +415,23 @@ namespace WorldGen.Workspace.Rendering
             var panelGO = new GameObject("Palette", typeof(RectTransform));
             panelGO.transform.SetParent(canvasGO.transform, false);   // AFTER backdrop → wins raycasts, the
                                                                         // same ordering NavContextMenu documents.
-            var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel2);
             var panelRect = panelGO.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
-            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            panelRect.pivot = new Vector2(0.5f, 0.5f);
+            // Карточка d12: surface, скругление 16, тень; висит сверху (110 от верха), а не по центру —
+            // при длинном списке поле ввода не прыгает.
+            const int blur = 24;
+            var shadow = SoftUi.Layer(panelRect, "Shadow", SoftSprites.Shadow(SoftMetrics.PanelRadius, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 10f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 10f);
+            SoftUi.Layer(panelRect, "Fill", SoftSprites.Rounded(SoftMetrics.PanelRadius), ThemeRole.Panel).raycastTarget = true;
+            panelRect.anchorMin = new Vector2(0.5f, 1f);
+            panelRect.anchorMax = new Vector2(0.5f, 1f);
+            panelRect.pivot = new Vector2(0.5f, 1f);
             panelRect.sizeDelta = new Vector2(PaletteWidth, 0f);   // width fixed; height content-driven below.
-            panelRect.anchoredPosition = Vector2.zero;
+            panelRect.anchoredPosition = new Vector2(0f, -110f);
 
             var vlg = panelGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(0, 0, 10, 8);
-            vlg.spacing = 6f;
+            vlg.padding = new RectOffset(0, 0, 0, 0);
+            vlg.spacing = 0f;
             vlg.childControlWidth = true;
             vlg.childForceExpandWidth = true;
             vlg.childControlHeight = true;
@@ -445,24 +453,39 @@ namespace WorldGen.Workspace.Rendering
             go.transform.SetParent(parent, false);
             go.AddComponent<LayoutElement>().preferredHeight = InputHeight;
 
+            // Строка поиска d12: без своей заливки, лупа слева, текст 18, снизу черта line.
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
+            ThemeService.Tag(img, ThemeRole.Panel, 0f);
             var input = go.AddComponent<InputField>();
             input.targetGraphic = img;
+            input.transition = Selectable.Transition.None;
+            var loupe = SoftUi.Label(go.transform, "⌕", 20, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+            loupe.raycastTarget = false;
+            var lr = loupe.rectTransform;
+            lr.anchorMin = new Vector2(0f, 0f); lr.anchorMax = new Vector2(0f, 1f);
+            lr.pivot = new Vector2(0f, 0.5f);
+            lr.sizeDelta = new Vector2(24f, 0f); lr.anchoredPosition = new Vector2(16f, 0f);
+            var rule = SoftUi.Node("Rule", go.transform);
+            rule.anchorMin = Vector2.zero; rule.anchorMax = new Vector2(1f, 0f);
+            rule.pivot = new Vector2(0.5f, 0f);
+            rule.sizeDelta = new Vector2(0f, 1f);
+            var ruleImg = rule.gameObject.AddComponent<Image>();
+            ruleImg.raycastTarget = false;
+            ThemeService.Tag(ruleImg, ThemeRole.Border);
 
             var textGO = new GameObject("Text", typeof(RectTransform));
             textGO.transform.SetParent(go.transform, false);
             var text = textGO.AddComponent<Text>();
             text.font = builtinFont;
-            text.fontSize = 15;
+            text.fontSize = 18;
             ThemeService.Tag(text, ThemeRole.Txt);
             text.alignment = TextAnchor.MiddleLeft;
             text.supportRichText = false;
             var textRect = textGO.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(12f, 0f);
-            textRect.offsetMax = new Vector2(-12f, 0f);
+            textRect.offsetMin = new Vector2(48f, 0f);
+            textRect.offsetMax = new Vector2(-18f, 0f);
             input.textComponent = text;
 
             var placeholderGO = new GameObject("Placeholder", typeof(RectTransform));
@@ -470,15 +493,14 @@ namespace WorldGen.Workspace.Rendering
             var placeholder = placeholderGO.AddComponent<Text>();
             placeholder.text = "Поиск по страницам и тексту...";
             placeholder.font = builtinFont;
-            placeholder.fontSize = 15;
-            placeholder.fontStyle = FontStyle.Italic;
+            placeholder.fontSize = 18;
             ThemeService.Tag(placeholder, ThemeRole.Mut);
             placeholder.alignment = TextAnchor.MiddleLeft;
             var placeholderRect = placeholderGO.GetComponent<RectTransform>();
             placeholderRect.anchorMin = Vector2.zero;
             placeholderRect.anchorMax = Vector2.one;
-            placeholderRect.offsetMin = new Vector2(12f, 0f);
-            placeholderRect.offsetMax = new Vector2(-12f, 0f);
+            placeholderRect.offsetMin = new Vector2(48f, 0f);
+            placeholderRect.offsetMax = new Vector2(-18f, 0f);
             input.placeholder = placeholder;
 
             // Re-run QuickOpen.Search on every keystroke, no debounce (brief Step 3) — flagged pending and
@@ -508,6 +530,7 @@ namespace WorldGen.Workspace.Rendering
             vlg.childControlHeight = true;
             vlg.childForceExpandHeight = false;
             vlg.spacing = 0f;
+            vlg.padding = new RectOffset(8, 8, 8, 8);
 
             listElement = go.AddComponent<LayoutElement>();
             listElement.preferredHeight = 0f;   // updated every RebuildRows to hits.Count * RowHeight; 0 here
@@ -534,17 +557,25 @@ namespace WorldGen.Workspace.Rendering
             // NOT focused" (NavContextMenu's own comment makes the identical point for «Открыть рядом»), and
             // with focus already on the right-hand pane, «справа» would open on the LEFT and lie. ↑↓/Esc are
             // added context around that required phrase, not a replacement for it.
-            text.text = "↑↓ — выбор · Enter — открыть · Shift+Enter — открыть рядом · Esc — закрыть";
+            text.text = "<b>↑↓</b> — выбор     <b>Enter</b> — открыть     <b>Shift+Enter</b> — открыть рядом     <b>Esc</b> — закрыть";
+            text.supportRichText = true;
             text.font = builtinFont;
-            text.fontSize = 11;
+            text.fontSize = SoftMetrics.CaptionSize;
             ThemeService.Tag(text, ThemeRole.Mut);
             text.alignment = TextAnchor.MiddleLeft;
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             var textRect = textGO.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(12f, 0f);
-            textRect.offsetMax = new Vector2(-12f, 0f);
+            textRect.offsetMin = new Vector2(18f, 0f);
+            textRect.offsetMax = new Vector2(-18f, 0f);
+            var topRule = SoftUi.Node("Rule", go.transform);
+            topRule.anchorMin = new Vector2(0f, 1f); topRule.anchorMax = Vector2.one;
+            topRule.pivot = new Vector2(0.5f, 1f);
+            topRule.sizeDelta = new Vector2(0f, 1f);
+            var topRuleImg = topRule.gameObject.AddComponent<Image>();
+            topRuleImg.raycastTarget = false;
+            ThemeService.Tag(topRuleImg, ThemeRole.Border);
         }
 
         // ── Rows ─────────────────────────────────────────────────────────────────
@@ -562,17 +593,53 @@ namespace WorldGen.Workspace.Rendering
             }
             rowBackgrounds.Clear();
 
+            float height = hits.Count > 0 ? 16f : 0f;   // поля списка сверху и снизу
+            QuickSection? section = null;
             for (int i = 0; i < hits.Count; i++)
+            {
+                var sec = QuickOpen.SectionOf(hits[i]);
+                if (sec != section)
+                {
+                    section = sec;
+                    BuildCaption(QuickOpen.SectionTitle(sec), i > 0);
+                    height += CaptionHeight + (i > 0 ? 8f : 0f);
+                }
                 rowBackgrounds.Add(BuildRow(i, hits[i], i == highlighted));
+                height += sec == QuickSection.Text ? TwoLineRowHeight : RowHeight;
+            }
+            listElement.preferredHeight = height;
+        }
 
-            listElement.preferredHeight = hits.Count * RowHeight;
+        string lastQuery = "";
+
+        /// <summary>Подпись раздела (rw-label): 15, приглушённая.</summary>
+        void BuildCaption(string title, bool gapAbove)
+        {
+            var go = new GameObject("Caption_" + title, typeof(RectTransform));
+            go.transform.SetParent(listContent, false);
+            go.AddComponent<LayoutElement>().preferredHeight = CaptionHeight + (gapAbove ? 8f : 0f);
+            var t = SoftUi.Label(go.transform, title, SoftMetrics.LabelSize, ThemeRole.Mut, anchor: TextAnchor.LowerLeft);
+            t.raycastTarget = false;
+            var r = t.rectTransform;
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+            r.offsetMin = new Vector2(10f, 2f); r.offsetMax = new Vector2(-10f, 0f);
+        }
+
+        /// <summary>Совпадение в строке — цветом accent-soft-text и полужирным (выделить фоном, как в
+        /// макете, обычный Text не умеет).</summary>
+        string Marked(string text, bool onSelected)
+        {
+            var c = ThemeService.Get(onSelected ? ThemeRole.OnSelected : ThemeRole.AccentSoftText);
+            return QuickOpen.MarkMatch(text, lastQuery, $"<color=#{ColorUtility.ToHtmlStringRGB(c)}><b>", "</b></color>");
         }
 
         Image BuildRow(int index, QuickHit hit, bool isHighlighted)
         {
+            var section = QuickOpen.SectionOf(hit);
+            float rowHeight = section == QuickSection.Text ? TwoLineRowHeight : RowHeight;
             var rowGO = new GameObject($"Row_{index}", typeof(RectTransform));
             rowGO.transform.SetParent(listContent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = RowHeight;
+            rowGO.AddComponent<LayoutElement>().preferredHeight = rowHeight;
             // Structural containment for long titles/snippets — Tasks 6/7 both learned arithmetic truncation
             // alone is not a guarantee, because the row's ancestor layout can still land it narrower than
             // whatever width truncation was budgeted against. Clips every child to the row's REAL post-layout
@@ -580,11 +647,12 @@ namespace WorldGen.Workspace.Rendering
             // context window was cut — nothing further is added at render time).
             rowGO.AddComponent<RectMask2D>();
 
-            var bg = rowGO.AddComponent<Image>();
+            var bg = SoftUi.Plate(rowGO, ThemeRole.Selected, SoftMetrics.SegmentRadius);
             TagRowBackground(bg, isHighlighted);
 
             var btn = rowGO.AddComponent<Button>();
             btn.targetGraphic = bg;
+            btn.transition = Selectable.Transition.None;
             int capturedIndex = index;
             // Mouse click opens the SAME way Enter does — in the focused pane, never the other; Shift-click
             // isn't wired (the brief specifies Shift+ENTER, not a mouse chord, for "other pane").
@@ -593,19 +661,54 @@ namespace WorldGen.Workspace.Rendering
             var titleGO = new GameObject("Title", typeof(RectTransform));
             titleGO.transform.SetParent(rowGO.transform, false);
             var title = titleGO.AddComponent<Text>();
-            title.text = hit.Title ?? "";
+            title.supportRichText = true;
+            title.text = section == QuickSection.Text ? (hit.Title ?? "") : Marked(hit.Title ?? "", isHighlighted);
             title.font = builtinFont;
-            title.fontSize = 13;
-            ThemeService.Tag(title, ThemeRole.Txt);
-            title.alignment = TextAnchor.MiddleLeft;
+            title.fontSize = SoftMetrics.BodySize;
+            ThemeService.Tag(title, isHighlighted ? ThemeRole.OnSelected : ThemeRole.Txt);
+            title.alignment = section == QuickSection.Text ? TextAnchor.LowerLeft : TextAnchor.MiddleLeft;
             title.horizontalOverflow = HorizontalWrapMode.Overflow;
             title.verticalOverflow = VerticalWrapMode.Truncate;
             title.raycastTarget = false;   // clicks must reach the row's own Button, not the label.
             var titleRect = titleGO.GetComponent<RectTransform>();
             titleRect.anchorMin = Vector2.zero;
             titleRect.anchorMax = Vector2.one;
-            titleRect.offsetMin = new Vector2(12f, 0f);
+            if (section == QuickSection.Text)
+            {
+                // Две строки d12: имя страницы, под ним выдержка с отмеченным совпадением.
+                titleRect.anchorMin = new Vector2(0f, 0.5f);
+                titleRect.offsetMin = new Vector2(10f, 1f);
+                titleRect.offsetMax = new Vector2(-10f, -4f);
+                var snip = SoftUi.Label(rowGO.transform, Marked(hit.Snippet ?? "", isHighlighted), SoftMetrics.SmallSize,
+                    isHighlighted ? ThemeRole.OnSelected : ThemeRole.Mut);
+                snip.supportRichText = true;
+                snip.raycastTarget = false;
+                snip.horizontalOverflow = HorizontalWrapMode.Overflow;
+                snip.alignment = TextAnchor.UpperLeft;
+                var sr = snip.rectTransform;
+                sr.anchorMin = Vector2.zero; sr.anchorMax = new Vector2(1f, 0.5f);
+                sr.offsetMin = new Vector2(10f, 4f); sr.offsetMax = new Vector2(-10f, -1f);
+                return bg;
+            }
+            titleRect.offsetMin = new Vector2(10f, 0f);
             titleRect.offsetMax = new Vector2(-(KindColumnWidth + 8f), 0f);
+            if (section == QuickSection.World && !string.IsNullOrEmpty(hit.Kind))
+            {
+                // Тип места — плашкой справа (rw-pill на surface-2).
+                var pillHost = SoftUi.Node("KindPill", rowGO.transform);
+                var label = SoftUi.Label(pillHost, hit.Kind, SoftMetrics.CaptionSize, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+                label.raycastTarget = false;
+                float w = Mathf.Min(label.preferredWidth + 18f, KindColumnWidth);
+                pillHost.anchorMin = pillHost.anchorMax = new Vector2(1f, 0.5f);
+                pillHost.pivot = new Vector2(1f, 0.5f);
+                pillHost.sizeDelta = new Vector2(w, SoftMetrics.PillHeight);
+                pillHost.anchoredPosition = new Vector2(-10f, 0f);
+                var pillImg = SoftUi.Plate(pillHost.gameObject, ThemeRole.Panel2, (int)(SoftMetrics.PillHeight / 2f));
+                pillImg.raycastTarget = false;
+                label.transform.SetAsLastSibling();
+                SoftUi.Stretch(label.rectTransform);
+                return bg;
+            }
 
             // Right column: Snippet when this hit HAS one (a body-text hit), else Kind. This is a deliberate
             // reading of the brief's literal "title left, kind right" beyond QuickHit's own field shapes —
@@ -620,8 +723,8 @@ namespace WorldGen.Workspace.Rendering
             var kind = kindGO.AddComponent<Text>();
             kind.text = hit.Snippet ?? hit.Kind ?? "";
             kind.font = builtinFont;
-            kind.fontSize = 11;
-            ThemeService.Tag(kind, ThemeRole.Mut);
+            kind.fontSize = SoftMetrics.SmallSize;
+            ThemeService.Tag(kind, isHighlighted ? ThemeRole.OnSelected : ThemeRole.Mut);
             kind.alignment = TextAnchor.MiddleRight;
             kind.horizontalOverflow = HorizontalWrapMode.Overflow;
             kind.verticalOverflow = VerticalWrapMode.Truncate;
@@ -647,8 +750,9 @@ namespace WorldGen.Workspace.Rendering
 
         static void TagRowBackground(Image bg, bool isHighlighted)
         {
-            if (isHighlighted) ThemeService.Tag(bg, ThemeRole.AccentSoft, 0.9f);
-            else ThemeService.Tag(bg, ThemeRole.Panel, 0f);   // alpha 0 — invisible but still raycasts (the
+            // Выделенная строка — тёмная (is-selected d12), прочие без заливки, но ловят луч.
+            if (isHighlighted) ThemeService.Tag(bg, ThemeRole.Selected);
+            else ThemeService.Tag(bg, ThemeRole.Selected, 0f);
                                                                 // same trick NavigatorView's row bg uses),
                                                                 // needed so an unhighlighted row stays clickable.
         }

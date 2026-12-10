@@ -98,8 +98,49 @@ namespace WorldGen.Workspace.Data
     /// distinguishable but weakly. Labelling page hits («заметка») is a separate improvement and is NOT a
     /// reason to suppress either row.
     /// </summary>
+    /// <summary>Раздел окна быстрого открытия (макет d12).</summary>
+    public enum QuickSection { Pages = 0, Text = 1, World = 2 }
+
     public static class QuickOpen
     {
+        /// <summary>Попадание в мир (место или карта) — «Объекты мира»; с выдержкой из текста — «Текст
+        /// страниц»; остальное — «Страницы». По World/Target/Snippet, а не по Kind: у попадания в текст
+        /// Kind — имя страницы.</summary>
+        public static QuickSection SectionOf(QuickHit h)
+        {
+            if (h == null) return QuickSection.Pages;
+            if (h.World != null || (h.Target != null && h.Target.Kind == SurfaceKind.WorldMap)) return QuickSection.World;
+            if (!string.IsNullOrEmpty(h.Snippet)) return QuickSection.Text;
+            return QuickSection.Pages;
+        }
+
+        public static string SectionTitle(QuickSection s) =>
+            s == QuickSection.Pages ? "Страницы" : s == QuickSection.Text ? "Текст страниц" : "Объекты мира";
+
+        /// <summary>Устойчиво раскладывает попадания по разделам: внутри раздела — порядок поиска.</summary>
+        public static void OrderBySection(List<QuickHit> hits)
+        {
+            if (hits == null || hits.Count < 2) return;
+            var ordered = new List<QuickHit>(hits.Count);
+            for (int sec = 0; sec <= (int)QuickSection.World; sec++)
+                foreach (var h in hits)
+                    if ((int)SectionOf(h) == sec) ordered.Add(h);
+            hits.Clear();
+            hits.AddRange(ordered);
+        }
+
+        /// <summary>Оборачивает первое вхождение needle (без учёта регистра) в open/close. Текст с «<»
+        /// возвращается как есть: в разметке Unity его нечем экранировать.</summary>
+        public static string MarkMatch(string text, string needle, string open, string close)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+            string n = (needle ?? "").Trim();
+            if (n.Length == 0 || text.IndexOf('<') >= 0) return text;
+            int i = text.IndexOf(n, StringComparison.OrdinalIgnoreCase);
+            if (i < 0) return text;
+            return text.Substring(0, i) + open + text.Substring(i, n.Length) + close + text.Substring(i + n.Length);
+        }
+
         const int NamePrefix = 0;
         const int NameContains = 1;
         const int BodyPrefix = 2;

@@ -1030,7 +1030,7 @@ namespace WorldGen.Workspace.Rendering
             var click = go.AddComponent<NavRowClickRouter>();
             click.OnRightClick = screenPos => NavContextMenu.Show(builtinFont, screenPos,
                 ("Переименовать", () => StartRename(textGO, input, rawTitle), false),
-                ("Удалить", () => ConfirmDialog.Show(builtinFont, "Удалить группу?",
+                ("Удалить…", () => ConfirmDialog.Show(builtinFont, "Удалить группу?",
                     // The REAL page count, "Удалить группу", not group.Nodes.Count — Nodes reflects the current search
                     // filter (NavigatorTree's N3), and the cost report must name what deletion actually
                     // takes, not just what a filtered view happens to be showing right now.
@@ -1276,7 +1276,7 @@ namespace WorldGen.Workspace.Rendering
                 click.OnRightClick = screenPos => NavContextMenu.Show(builtinFont, screenPos,
                     ("Открыть рядом", () => controller.Open(node.Target, node.Title, inOtherPane: true), false),
                     ("Переименовать", () => StartRename(labelGO, input, rawTitle), false),
-                    ("Удалить", () => ConfirmDialog.Show(builtinFont, "Удалить страницу?", $"«{rawTitle}»", "Удалить страницу", confirmed =>
+                    ("Удалить…", () => ConfirmDialog.Show(builtinFont, "Удалить страницу?", $"«{rawTitle}»", "Удалить страницу", confirmed =>
                     {
                         if (confirmed) documentController?.DeletePage(pageId);
                     }), true));
@@ -1564,7 +1564,7 @@ namespace WorldGen.Workspace.Rendering
     /// </summary>
     static class NavContextMenu
     {
-        const float MenuWidth = 176f;
+        const float MenuWidth = 196f;   // макет d13: карточка 196, скругление 12, тень
         const float ItemHeight = 30f;
 
         static GameObject activeMenuGO;
@@ -1593,11 +1593,14 @@ namespace WorldGen.Workspace.Rendering
             backdropRect.offsetMin = Vector2.zero;
             backdropRect.offsetMax = Vector2.zero;
 
-            var panelGO = new GameObject("Menu");
+            var panelGO = new GameObject("Menu", typeof(RectTransform));
             panelGO.transform.SetParent(canvasGO.transform, false);   // after backdrop → wins raycasts over it.
-            var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel2);
             var panelRect = panelGO.GetComponent<RectTransform>();
+            const int blur = 18;
+            var shadow = SoftUi.Layer(panelRect, "Shadow", SoftSprites.Shadow(12, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            SoftUi.Layer(panelRect, "Fill", SoftSprites.Rounded(12), ThemeRole.Panel).raycastTarget = true;
             // Anchored to the canvas's CENTRE, not its bottom-left corner (Vector2.zero) — see the block
             // below where `local` is computed for the full reasoning. Fixed here rather than switched to
             // `panelRect.position = screenPos`, matching the established idiom (NotesToolbar.cs:195-196)
@@ -1611,8 +1614,8 @@ namespace WorldGen.Workspace.Rendering
             panelRect.pivot = new Vector2(0f, 1f);   // top-left pivot: the menu hangs DOWN-right from the click.
 
             var vlg = panelGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(4, 4, 4, 4);
-            vlg.spacing = 2f;
+            vlg.padding = new RectOffset(6, 6, 6, 6);
+            vlg.spacing = 0f;
             vlg.childControlWidth = true;
             vlg.childForceExpandWidth = true;
             // TRUE, not false: this is the group that must APPLY each item's own preferredHeight (ItemHeight,
@@ -1634,8 +1637,14 @@ namespace WorldGen.Workspace.Rendering
             panelGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             panelRect.sizeDelta = new Vector2(MenuWidth, 0f);
 
-            foreach (var item in items)
+            // Опасные пункты — после черты (d13): «Удалить…» отделён от обычных.
+            bool separated = false;
+            for (int i = 0; i < items.Length; i++)
+            {
+                var item = items[i];
+                if (item.Danger && i > 0 && !separated) { AddSeparator(panelGO.transform); separated = true; }
                 AddItem(font, panelGO.transform, item.Label, item.OnClick, item.Danger);
+            }
 
             // Forces the deferred layout pass (ContentSizeFitter above, plus the Canvas's own first-frame
             // sizing) to run NOW, before anything below reads a size off either rect — the same idiom
@@ -1682,16 +1691,35 @@ namespace WorldGen.Workspace.Rendering
             panelRect.anchoredPosition = new Vector2(x, y);
         }
 
+        static void AddSeparator(Transform parent)
+        {
+            var go = new GameObject("Separator", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            go.AddComponent<LayoutElement>().preferredHeight = 9f;
+            var line = new GameObject("Line", typeof(RectTransform));
+            line.transform.SetParent(go.transform, false);
+            var lr = line.GetComponent<RectTransform>();
+            lr.anchorMin = new Vector2(0f, 0.5f); lr.anchorMax = new Vector2(1f, 0.5f);
+            lr.offsetMin = new Vector2(8f, -0.5f); lr.offsetMax = new Vector2(-8f, 0.5f);
+            var img = line.AddComponent<Image>();
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Border);
+        }
+
         static void AddItem(Font font, Transform parent, string label, Action onClick, bool danger = false)
         {
             var go = new GameObject($"Item_{label}", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             go.AddComponent<LayoutElement>().preferredHeight = ItemHeight;
 
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Panel2, 0f);   // invisible hit-area; no hover state (out of scope).
+            // Строка меню (rw-row): прозрачная, наведение — surface-2.
+            var img = SoftUi.Plate(go, ThemeRole.Panel2, SoftMetrics.SegmentRadius);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
+            var hover = go.AddComponent<SoftHover>();
+            hover.Init(btn, img, ThemeRole.Panel2, ThemeRole.Panel2);
+            hover.SetNormalAlpha(0f);
             // Closes the menu BEFORE invoking the callback — «Удалить» opens ConfirmDialog next, and the
             // menu must not still be on screen (or worse, still be the active singleton) underneath it.
             btn.onClick.AddListener(() => { Close(); onClick?.Invoke(); });
@@ -1701,7 +1729,7 @@ namespace WorldGen.Workspace.Rendering
             var text = textGO.AddComponent<Text>();
             text.text = label;
             text.font = font;
-            text.fontSize = 12;
+            text.fontSize = SoftMetrics.BodySize;
             ThemeService.Tag(text, danger ? ThemeRole.Danger : ThemeRole.Txt);
             text.alignment = TextAnchor.MiddleLeft;
             var textRect = textGO.GetComponent<RectTransform>();

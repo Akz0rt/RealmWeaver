@@ -672,9 +672,14 @@ namespace WorldGen.Rendering
             btn.targetGraphic = img;
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onClick?.Invoke());
+            // Отмеченная строка (текущая тема) — тёмная, как выбранная строка d13.
             var hover = rt.gameObject.AddComponent<SoftHover>();
-            hover.Init(btn, img, ThemeRole.Panel2, ThemeRole.Panel2);
-            hover.SetNormalAlpha(0f);
+            if (ticked) hover.Init(btn, img, ThemeRole.Selected, null);
+            else
+            {
+                hover.Init(btn, img, ThemeRole.Panel2, ThemeRole.Panel2);
+                hover.SetNormalAlpha(0f);
+            }
             SoftUi.LayoutOf(rt.gameObject).preferredHeight = PopupRowHeight;
 
             var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
@@ -684,12 +689,12 @@ namespace WorldGen.Rendering
             h.childControlWidth = true; h.childControlHeight = true;
             h.childForceExpandWidth = false; h.childForceExpandHeight = true;
 
-            var tickBox = SoftUi.Tick(rt, ThemeRole.Accent, 1f);
+            var tickBox = SoftUi.Tick(rt, ticked ? ThemeRole.OnSelected : ThemeRole.Accent, 1f);
             var tle = tickBox.GetComponent<LayoutElement>();
             tle.minWidth = tle.preferredWidth = 14f;
             if (!ticked) tickBox.GetComponentsInChildren<Image>().ToList().ForEach(i => i.enabled = false);
 
-            var text = SoftUi.Label(rt, label, SoftMetrics.BodySize, ThemeRole.Txt);
+            var text = SoftUi.Label(rt, label, SoftMetrics.BodySize, ticked ? ThemeRole.OnSelected : ThemeRole.Txt);
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             SoftUi.LayoutOf(text.gameObject).flexibleWidth = 1f;
             if (!string.IsNullOrEmpty(meta))
