@@ -25,14 +25,11 @@ namespace WorldGen.Notes.Rendering
         {
             var rowGO = new GameObject(name);
             rowGO.transform.SetParent(parent, false);
-            var rowBg = rowGO.AddComponent<Image>();
-            ThemeService.Tag(rowBg, ThemeRole.Bg, 0.9f);
-            var rowOutline = rowGO.AddComponent<Outline>();
-            rowOutline.effectColor = ThemeService.Get(ThemeRole.Border);
-            rowOutline.effectDistance = new Vector2(1f, -1f);
+            rowGO.AddComponent<RectTransform>();
+            SoftUi.Plate(rowGO, ThemeRole.Spine, 10);   // тёмная полоса над объектом (n19)
             var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hLayout.spacing = 5f;
-            hLayout.padding = new RectOffset(6, 6, 4, 4);
+            hLayout.spacing = 6f;
+            hLayout.padding = new RectOffset(8, 8, 5, 5);
             hLayout.childControlWidth = false;
             hLayout.childControlHeight = false;
             hLayout.childForceExpandWidth = false;
@@ -101,7 +98,7 @@ namespace WorldGen.Notes.Rendering
             le.preferredHeight = Swatch;
 
             var frame = go.AddComponent<Image>();
-            frame.sprite = RoundedRectSprite.Get();
+            frame.sprite = SoftSprites.Rounded((int)(Swatch / 2f));   // круглые образцы (n19): кольцо = выбран
             frame.type = Image.Type.Sliced;
             frame.color = idleColor;
 
@@ -113,15 +110,15 @@ namespace WorldGen.Notes.Rendering
             var fillGO = new GameObject("Fill");
             fillGO.transform.SetParent(go.transform, false);
             var fillImg = fillGO.AddComponent<Image>();
-            fillImg.sprite = RoundedRectSprite.Get();
+            fillImg.sprite = SoftSprites.Rounded((int)(Swatch / 2f));
             fillImg.type = Image.Type.Sliced;
             fillImg.color = checkered ? Color.white : fill;
             fillImg.raycastTarget = false;
             var fillRect = fillImg.rectTransform;
             fillRect.anchorMin = Vector2.zero;
             fillRect.anchorMax = Vector2.one;
-            fillRect.offsetMin = new Vector2(2f, 2f);
-            fillRect.offsetMax = new Vector2(-2f, -2f);
+            fillRect.offsetMin = new Vector2(3f, 3f);
+            fillRect.offsetMax = new Vector2(-3f, -3f);
 
             // ПРОЗРАЧНЫЙ ТОН РИСУЕТСЯ ШАХМАТКОЙ, А НЕ ПУСТЫМ КВАДРАТОМ: пустой квадрат на полоске
             // неотличим от «кнопка не нарисовалась», и ДМ решил бы, что интерфейс сломан.

@@ -28,11 +28,10 @@ namespace WorldGen.Notes.Rendering
         Canvas rootCanvas;
         RectTransform tooltipRect;
         Text tooltipText;
+        Image[] icons;
         CanvasGroup tooltipGroup;
         int hoveredIndex = -1;
         NotesTool activeTool = NotesTool.Select;
-
-        static Sprite cachedBackdropSprite;
 
         static readonly (NotesTool tool, string label)[] ToolDefs =
         {
@@ -46,7 +45,10 @@ namespace WorldGen.Notes.Rendering
         public void Initialize(CanvasInteractionController interactionController, Transform parent)
         {
             controller = interactionController;
-            activeColor = ThemedAlpha(ThemeRole.AccentSoft, 0.65f); // theme read moved out of the field initializer (PlayerPrefs is forbidden there)
+            // Плашка инструментов доски (n19) — тёмная, как на карте: выбранный — tool-active, наведение —
+            // spine-raised. Цвета перечитываются в RefreshButtonVisuals (смена темы на лету).
+            activeColor = ThemeService.Get(ThemeRole.ToolActive);
+            hoverColor = ThemeService.Get(ThemeRole.SpineRaised);
             builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             rootCanvas = parent.GetComponentInParent<Canvas>();
 
@@ -54,14 +56,11 @@ namespace WorldGen.Notes.Rendering
             rowGO.transform.SetParent(parent, false);
             // Container background so the icons read as one grouped toolbar (per 01-main mockup)
             // instead of borderless icons floating loose over the canvas.
-            var rowBg = rowGO.AddComponent<Image>();
-            ThemeService.Tag(rowBg, ThemeRole.Bg, 0.9f);
-            var rowOutline = rowGO.AddComponent<Outline>();
-            rowOutline.effectColor = ThemeService.Get(ThemeRole.Border);
-            rowOutline.effectDistance = new Vector2(1f, -1f);
+            rowGO.AddComponent<RectTransform>();
+            SoftUi.Plate(rowGO, ThemeRole.Spine, 12);
             var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hLayout.spacing = 6f;
-            hLayout.padding = new RectOffset(6, 6, 4, 4);
+            hLayout.spacing = 4f;
+            hLayout.padding = new RectOffset(6, 6, 6, 6);
             hLayout.childControlWidth = false;
             hLayout.childControlHeight = false;
             hLayout.childForceExpandWidth = false;
@@ -86,6 +85,7 @@ namespace WorldGen.Notes.Rendering
             BuildTooltip(rootCanvas.transform);
 
             buttons = new Button[ToolDefs.Length];
+            icons = new Image[ToolDefs.Length];
             for (int i = 0; i < ToolDefs.Length; i++)
             {
                 int index = i;
@@ -100,7 +100,8 @@ namespace WorldGen.Notes.Rendering
                 le.preferredHeight = ButtonSize;
 
                 var img = btnGO.AddComponent<Image>();
-                img.sprite = GetBackdropSprite();
+                img.sprite = SoftSprites.Rounded(8);
+                img.type = Image.Type.Sliced;
                 img.color = Color.clear;
                 var btn = btnGO.AddComponent<Button>();
                 btn.targetGraphic = img;
@@ -115,8 +116,9 @@ namespace WorldGen.Notes.Rendering
                 iconGO.transform.SetParent(btnGO.transform, false);
                 var iconImg = iconGO.AddComponent<Image>();
                 iconImg.sprite = NotesIconFactory.GetIcon(tool);
-                ThemeService.Tag(iconImg, ThemeRole.Txt);
+                ThemeService.Tag(iconImg, ThemeRole.SpineText);
                 iconImg.raycastTarget = false;
+                icons[index] = iconImg;
                 var iconRect = iconImg.rectTransform;
                 iconRect.anchorMin = new Vector2(0.15f, 0.15f);
                 iconRect.anchorMax = new Vector2(0.85f, 0.85f);
@@ -180,7 +182,9 @@ namespace WorldGen.Notes.Rendering
             var tooltipGO = new GameObject("Tooltip");
             tooltipGO.transform.SetParent(canvasRoot, false);
             var img = tooltipGO.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Panel2, 0.95f);
+            img.sprite = SoftSprites.Rounded(8);
+            img.type = Image.Type.Sliced;
+            ThemeService.Tag(img, ThemeRole.Spine);
             img.raycastTarget = false;
             tooltipRect = tooltipGO.GetComponent<RectTransform>();
             tooltipRect.pivot = new Vector2(0f, 1f);
@@ -190,8 +194,8 @@ namespace WorldGen.Notes.Rendering
             textGO.transform.SetParent(tooltipGO.transform, false);
             tooltipText = textGO.AddComponent<Text>();
             tooltipText.font = builtinFont;
-            tooltipText.fontSize = 11;
-            ThemeService.Tag(tooltipText, ThemeRole.Txt);
+            tooltipText.fontSize = 12;
+            ThemeService.Tag(tooltipText, ThemeRole.SpineText);
             tooltipText.alignment = TextAnchor.MiddleCenter;
             tooltipText.raycastTarget = false;
             var textRect = textGO.GetComponent<RectTransform>();
@@ -232,9 +236,13 @@ namespace WorldGen.Notes.Rendering
 
         void RefreshButtonVisuals()
         {
+            activeColor = ThemeService.Get(ThemeRole.ToolActive);
+            hoverColor = ThemeService.Get(ThemeRole.SpineRaised);
             for (int i = 0; i < buttons.Length; i++)
             {
                 var img = buttons[i].GetComponent<Image>();
+                if (icons != null && icons[i] != null)
+                    ThemeService.Tag(icons[i], ToolDefs[i].tool == activeTool ? ThemeRole.OnToolActive : ThemeRole.SpineText);
                 if (ToolDefs[i].tool == activeTool)
                     img.color = activeColor;
                 else if (i == hoveredIndex)
@@ -252,30 +260,6 @@ namespace WorldGen.Notes.Rendering
             var c = ThemeService.Get(role);
             c.a = alpha;
             return c;
-        }
-
-        static Sprite GetBackdropSprite()
-        {
-            if (cachedBackdropSprite != null) return cachedBackdropSprite;
-
-            const int size = 64;
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            tex.filterMode = FilterMode.Bilinear;
-            tex.name = "NotesToolbarBackdrop";
-
-            var center = new Vector2(size * 0.5f, size * 0.5f);
-            float radius = size * 0.5f;
-            for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    var p = new Vector2(x + 0.5f, y + 0.5f);
-                    bool inside = (p - center).sqrMagnitude <= radius * radius;
-                    tex.SetPixel(x, y, inside ? Color.white : Color.clear);
-                }
-            tex.Apply();
-
-            cachedBackdropSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
-            return cachedBackdropSprite;
         }
 
         // ── Self-tests ─────────────────────────────────────────────────────────

@@ -28,7 +28,7 @@ namespace WorldGen.Notes.Rendering
             controller = interactionController;
             canvasController = canvas;
             activeColor = ThemeService.Get(ThemeRole.Accent);
-            idleColor = ThemeService.Get(ThemeRole.Border);
+            idleColor = ThemeService.Get(ThemeRole.Spine);
 
             RowRect = ObjectBarAnchor.BuildRow(parent, "DrawingPropertyBar");
 

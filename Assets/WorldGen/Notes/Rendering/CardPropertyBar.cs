@@ -23,6 +23,7 @@ namespace WorldGen.Notes.Rendering
         NotesCanvasController canvasController;
         Image[] colorFrames;
         Image[] fontFrames;
+        readonly System.Collections.Generic.List<Text> fontTexts = new System.Collections.Generic.List<Text>();
         Color activeColor;
         Color idleColor;
         string cardId;
@@ -44,7 +45,7 @@ namespace WorldGen.Notes.Rendering
             controller = interactionController;
             canvasController = canvas;
             activeColor = ThemeService.Get(ThemeRole.Accent);
-            idleColor = ThemeService.Get(ThemeRole.Border);
+            idleColor = ThemeService.Get(ThemeRole.Spine);
             var builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
             RowRect = ObjectBarAnchor.BuildRow(parent, "CardPropertyBar");
@@ -128,7 +129,7 @@ namespace WorldGen.Notes.Rendering
             le.preferredHeight = Swatch;
 
             var frame = go.AddComponent<Image>();
-            frame.sprite = RoundedRectSprite.Get();
+            frame.sprite = SoftSprites.Rounded(SoftMetrics.SegmentRadius);
             frame.type = Image.Type.Sliced;
             frame.color = idleColor;
 
@@ -141,10 +142,11 @@ namespace WorldGen.Notes.Rendering
             textGO.transform.SetParent(go.transform, false);
             var text = textGO.AddComponent<Text>();
             text.font = font;
-            text.fontSize = 11;
+            text.fontSize = SoftMetrics.CaptionSize;
             text.alignment = TextAnchor.MiddleCenter;
             text.raycastTarget = false;
-            ThemeService.Tag(text, ThemeRole.Txt);
+            ThemeService.Tag(text, ThemeRole.SpineText);
+            fontTexts.Add(text);
             var textRect = textGO.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
@@ -164,8 +166,15 @@ namespace WorldGen.Notes.Rendering
             for (int i = 0; i < colorFrames.Length; i++)
                 colorFrames[i].color = card.FrameColorIndex == i ? activeColor : idleColor;
 
+            // кегль — тёмный сегмент (n19): выбранный — tool-active с тёмной надписью, прочие — на полосе
+            var on = ThemeService.Get(ThemeRole.ToolActive);
             for (int i = 0; i < fontFrames.Length; i++)
-                fontFrames[i].color = card.FontSize == FontDefs[i].size ? activeColor : idleColor;
+            {
+                bool chosen = card.FontSize == FontDefs[i].size;
+                fontFrames[i].color = chosen ? on : ThemeService.Get(ThemeRole.SpineRaised);
+                if (i < fontTexts.Count)
+                    ThemeService.Tag(fontTexts[i], chosen ? ThemeRole.OnToolActive : ThemeRole.SpineText);
+            }
         }
     }
 }

@@ -405,8 +405,11 @@ namespace WorldGen.Notes.Rendering
             canvasFrame.pivot = new Vector2(0.5f, 1f);
             canvasFrame.anchoredPosition = new Vector2(0f, -VerticalPadding * 0.5f);
 
+            // Доска в странице (n19): поле цвета фона, скруглённое, с тонкой линией по краю (Ring ниже).
             var bg = frameGO.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel2);
+            bg.sprite = SoftSprites.Rounded(SoftMetrics.ChoiceRadius);
+            bg.type = Image.Type.Sliced;
+            ThemeService.Tag(bg, ThemeRole.Bg);
             // A RAYCAST TARGET, and it has to be: Ctrl+wheel zooms the board (CanvasWheelRelay, attached to
             // this same object), and uGUI delivers a scroll by walking UP from whatever the pointer is over —
             // so over the board's EMPTY space, where no card is, nothing would be walked up from and the
@@ -431,7 +434,9 @@ namespace WorldGen.Notes.Rendering
             expandRect.anchoredPosition = new Vector2(-4f, -4f);
             expandRect.sizeDelta = new Vector2(20f, 20f);
             var expandBg = expandGO.AddComponent<Image>();
-            ThemeService.Tag(expandBg, ThemeRole.Panel2, 0.9f);
+            expandBg.sprite = SoftSprites.Rounded(6);
+            expandBg.type = Image.Type.Sliced;
+            ThemeService.Tag(expandBg, ThemeRole.Panel);
             var expandButton = expandGO.AddComponent<Button>();
             expandButton.targetGraphic = expandBg;
             expandButton.onClick.AddListener(() => OnExpandCanvasRequested?.Invoke(data.Id));
@@ -462,9 +467,13 @@ namespace WorldGen.Notes.Rendering
             gripRect.pivot = new Vector2(1f, 0f);
             gripRect.sizeDelta = new Vector2(16f, 16f);
             var gripImage = gripGO.AddComponent<Image>();
-            ThemeService.Tag(gripImage, ThemeRole.Accent, 0.6f);
+            ThemeService.Tag(gripImage, ThemeRole.Border);
             var resizer = gripGO.AddComponent<CanvasBlockResizer>();
             resizer.Initialize(this);
+
+            // Линия по краю — поверх содержимого доски, мышь не ловит.
+            var ring = SoftUi.Layer(canvasFrame, "Ring", SoftSprites.Ring(SoftMetrics.ChoiceRadius, 1f), ThemeRole.Border);
+            ring.transform.SetAsLastSibling();
 
             ApplyCanvasFrameSize();
         }

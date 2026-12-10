@@ -32,7 +32,7 @@ namespace WorldGen.Notes.Rendering
             // Цвета читаются здесь, а не в инициализаторе поля: ThemeService идёт в PlayerPrefs, а
             // тот в инициализаторе поля ещё не поднят (та же причина, что у NotesToolbar.activeColor).
             activeColor = ThemeService.Get(ThemeRole.Accent);
-            idleColor = ThemeService.Get(ThemeRole.Border);
+            idleColor = ThemeService.Get(ThemeRole.Spine);
 
             // Начальные значения — то, чем рисовали в прошлый раз.
             controller.brushColorIndex = NotesUserPrefs.BrushColorIndex;
@@ -41,14 +41,11 @@ namespace WorldGen.Notes.Rendering
 
             var rowGO = new GameObject("NotesBrushBar");
             rowGO.transform.SetParent(parent, false);
-            var rowBg = rowGO.AddComponent<Image>();
-            ThemeService.Tag(rowBg, ThemeRole.Bg, 0.9f);
-            var rowOutline = rowGO.AddComponent<Outline>();
-            rowOutline.effectColor = ThemeService.Get(ThemeRole.Border);
-            rowOutline.effectDistance = new Vector2(1f, -1f);
+            rowGO.AddComponent<RectTransform>();
+            SoftUi.Plate(rowGO, ThemeRole.Spine, 10);   // тёмная полоса над объектом (n19)
             var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
             hLayout.spacing = Gap;
-            hLayout.padding = new RectOffset(6, 6, 4, 4);
+            hLayout.padding = new RectOffset(8, 8, 6, 6);
             hLayout.childControlWidth = false;
             hLayout.childControlHeight = false;
             hLayout.childForceExpandWidth = false;
@@ -68,6 +65,9 @@ namespace WorldGen.Notes.Rendering
             float toolbarHeight = toolbarRow != null ? toolbarRow.rect.height : 44f;
             var toolbarPos = toolbarRow != null ? toolbarRow.anchoredPosition : new Vector2(12f, -8f);
             RowRect.anchoredPosition = new Vector2(toolbarPos.x, toolbarPos.y - toolbarHeight - 6f);
+
+            var caption = SoftUi.Label(rowGO.transform, "Кисть", SoftMetrics.CaptionSize, ThemeRole.SpineMuted);
+            caption.rectTransform.sizeDelta = new Vector2(caption.preferredWidth + 4f, Swatch);
 
             colorFrames = new Image[NotesPalette.Count];
             for (int i = 0; i < NotesPalette.Count; i++)
@@ -143,7 +143,7 @@ namespace WorldGen.Notes.Rendering
             le.preferredHeight = Swatch;
 
             var frame = go.AddComponent<Image>();
-            frame.sprite = RoundedRectSprite.Get();
+            frame.sprite = SoftSprites.Rounded((int)(Swatch / 2f));
             frame.type = Image.Type.Sliced;
             frame.color = idleColor;
 
@@ -156,15 +156,15 @@ namespace WorldGen.Notes.Rendering
             var fillGO = new GameObject("Fill");
             fillGO.transform.SetParent(go.transform, false);
             var fillImg = fillGO.AddComponent<Image>();
-            fillImg.sprite = RoundedRectSprite.Get();
+            fillImg.sprite = SoftSprites.Rounded((int)(Swatch / 2f));
             fillImg.type = Image.Type.Sliced;
             fillImg.color = fill;
             fillImg.raycastTarget = false;
             var fillRect = fillImg.rectTransform;
             fillRect.anchorMin = Vector2.zero;
             fillRect.anchorMax = Vector2.one;
-            fillRect.offsetMin = new Vector2(2f, 2f);
-            fillRect.offsetMax = new Vector2(-2f, -2f);
+            fillRect.offsetMin = new Vector2(3f, 3f);
+            fillRect.offsetMax = new Vector2(-3f, -3f);
 
             return frame;
         }
@@ -179,7 +179,7 @@ namespace WorldGen.Notes.Rendering
             dotGO.transform.SetParent(frame.transform, false);
             var dot = dotGO.AddComponent<Image>();
             dot.sprite = GetDotSprite();
-            ThemeService.Tag(dot, ThemeRole.Txt);
+            ThemeService.Tag(dot, ThemeRole.SpineText);
             dot.raycastTarget = false;
             float d = Mathf.Min(Swatch - 6f, BrushOps.DiameterInCanvasUnits(width) + 2f);
             dot.rectTransform.sizeDelta = new Vector2(d, d);
@@ -203,7 +203,7 @@ namespace WorldGen.Notes.Rendering
             iconGO.transform.SetParent(frame.transform, false);
             var icon = iconGO.AddComponent<Image>();
             icon.sprite = NotesIconFactory.GetEraserIcon();
-            ThemeService.Tag(icon, ThemeRole.Txt);
+            ThemeService.Tag(icon, ThemeRole.SpineText);
             icon.raycastTarget = false;
             float d = Swatch - 6f;
             icon.rectTransform.sizeDelta = new Vector2(d, d);
