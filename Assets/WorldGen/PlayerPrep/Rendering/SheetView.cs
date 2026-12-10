@@ -920,7 +920,7 @@ namespace WorldGen.PlayerPrep.Rendering
         }
 
         string RaceName() => rules == null ? null
-            : rules.Races.FirstOrDefault(r => r.Id == file.RaceId)?.Name;
+            : CharacterRules.RaceOf(file, rules)?.Name;
 
         ClassDef CurrentClass() => rules == null ? null
             : rules.Classes.FirstOrDefault(c => c.Id == file.ClassId);
@@ -931,7 +931,7 @@ namespace WorldGen.PlayerPrep.Rendering
             .FirstOrDefault(s => s.Id == file.SubclassId)?.Name;
 
         string BackgroundName() => rules == null ? null
-            : rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId)?.Name;
+            : CharacterRules.BackgroundOf(file, rules)?.Name;
 
         // ── Две колонки ──────────────────────────────────────────────────────────
 

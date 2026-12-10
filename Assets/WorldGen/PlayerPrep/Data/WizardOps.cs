@@ -36,7 +36,7 @@ namespace WorldGen.PlayerPrep.Data
             if (file == null || rules == null) return result;
 
             var cls = rules.Classes.FirstOrDefault(c => c.Id == file.ClassId);
-            var bg = rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId);
+            var bg = CharacterRules.BackgroundOf(file, rules);
             // Класс НЕ ВЫБРАН — показываем весь справочник (мастер идёт по шагам, до класса он
             // ещё не дошёл). Класс выбран, а список у него пуст — это его данные, и пустой выбор
             // честнее подмены «бери что хочешь».
@@ -253,7 +253,7 @@ namespace WorldGen.PlayerPrep.Data
                 // владения не было и раньше (файл из чужих рук), то и терять нечего — такая строка
                 // на листе не считалась ни разу.
                 var alsoLost = new HashSet<string>(lostSkills.Select(l => l.Id));
-                var bg = rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId);
+                var bg = CharacterRules.BackgroundOf(file, rules);
                 var keeps = SheetMath.ProficientSkillIds(
                     file.SkillIds.Where(id => !alsoLost.Contains(id)), bg);
                 foreach (var name in file.ExpertiseIds
@@ -344,7 +344,7 @@ namespace WorldGen.PlayerPrep.Data
         public static void ApplyBackgroundChange(CharacterFile file, RulesData rules, string newBackgroundId)
         {
             if (file == null || rules == null) return;
-            var next = rules.Backgrounds.FirstOrDefault(b => b.Id == newBackgroundId);
+            var next = CharacterRules.BackgroundById(file, rules, newBackgroundId);
             if (next == null) return;
             file.BackgroundId = newBackgroundId;
 
@@ -426,7 +426,7 @@ namespace WorldGen.PlayerPrep.Data
         {
             if (file == null || rules == null) return 0;
             var cls = rules.Classes.FirstOrDefault(c => c.Id == file.ClassId);
-            var bg = rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId);
+            var bg = CharacterRules.BackgroundOf(file, rules);
             return (OptionOf(ChoiceOps.EquipmentOptionsOf(cls), EquipmentChoiceOf(file, "class"))?.Gold ?? 0)
                  + (OptionOf(ChoiceOps.EquipmentOptionsOf(bg), EquipmentChoiceOf(file, "background"))?.Gold ?? 0);
         }
@@ -438,7 +438,7 @@ namespace WorldGen.PlayerPrep.Data
             if (file == null || rules == null) return new List<EquipmentOption>();
             return StartingEquipment(
                 rules.Classes.FirstOrDefault(c => c.Id == file.ClassId),
-                rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId), rules,
+                CharacterRules.BackgroundOf(file, rules), rules,
                 EquipmentChoiceOf(file, "class"), EquipmentChoiceOf(file, "background"));
         }
 
@@ -490,7 +490,7 @@ namespace WorldGen.PlayerPrep.Data
         /// значило бы соврать ровно так же, как молчать про кожаный доспех Плута.</summary>
         static List<string> EquipmentLostTo(CharacterFile file, RulesData rules, ClassDef next)
         {
-            var bg = rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId);
+            var bg = CharacterRules.BackgroundOf(file, rules);
             var keeps = new HashSet<string>(StartingEquipment(next, bg, rules,
                 EquipmentChoiceOf(file, "class"), EquipmentChoiceOf(file, "background")).Select(o => o.Id));
             return file.Equipment.Where(id => !keeps.Contains(id))

@@ -35,7 +35,7 @@ namespace WorldGen.PlayerPrep.Data
         {
             if (file == null) return new List<string>();
             var result = ProficientSkillIds(file.SkillIds,
-                rules == null ? null : rules.Backgrounds.FirstOrDefault(b => b.Id == file.BackgroundId));
+                CharacterRules.BackgroundOf(file, rules));
             // Навыки из выборов особенностей (эльфийские «Острые чувства», человеческое «Умелый»).
             foreach (var id in ChoiceSkillIds(file, rules)) if (!result.Contains(id)) result.Add(id);
             return result;

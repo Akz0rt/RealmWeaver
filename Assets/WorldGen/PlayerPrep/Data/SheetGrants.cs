@@ -38,9 +38,9 @@ namespace WorldGen.PlayerPrep.Data
         {
             var defs = new List<ChoiceDef>();
             if (file == null || rules == null) return defs;
-            var race = ChoiceOps.Safe(rules.Races).FirstOrDefault(x => x.Id == file.RaceId);
+            var race = CharacterRules.RaceOf(file, rules);
             var cls = ChoiceOps.Safe(rules.Classes).FirstOrDefault(c => c.Id == file.ClassId);
-            var bg = ChoiceOps.Safe(rules.Backgrounds).FirstOrDefault(b => b.Id == file.BackgroundId);
+            var bg = CharacterRules.BackgroundOf(file, rules);
             if (race != null) defs.AddRange(ChoiceOps.Safe(race.Choices));
             if (cls != null) defs.AddRange(ChoiceOps.Safe(cls.Choices));
             if (bg != null) defs.AddRange(ChoiceOps.Safe(bg.Choices));
@@ -54,9 +54,9 @@ namespace WorldGen.PlayerPrep.Data
         {
             var result = new List<Grant>();
             if (file == null || rules == null) return result;
-            var race = ChoiceOps.Safe(rules.Races).FirstOrDefault(x => x.Id == file.RaceId);
+            var race = CharacterRules.RaceOf(file, rules);
             var cls = ChoiceOps.Safe(rules.Classes).FirstOrDefault(c => c.Id == file.ClassId);
-            var bg = ChoiceOps.Safe(rules.Backgrounds).FirstOrDefault(b => b.Id == file.BackgroundId);
+            var bg = CharacterRules.BackgroundOf(file, rules);
 
             string SkillName(string id) => ChoiceOps.Safe(rules.Skills).FirstOrDefault(s => s.Id == id)?.Name ?? id;
             string FeatName(string id) => ChoiceOps.Safe(rules.Feats).FirstOrDefault(f => f.Id == id)?.Name ?? id;

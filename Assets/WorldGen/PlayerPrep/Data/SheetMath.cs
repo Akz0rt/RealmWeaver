@@ -183,9 +183,9 @@ namespace WorldGen.PlayerPrep.Data
             var d = new DerivedSheet();
             if (file == null || rules == null) { d.Missing.Add("нет данных"); return d; }
 
-            var race = rules.Races.FirstOrDefault(x => x.Id == file.RaceId);
+            var race = CharacterRules.RaceOf(file, rules);
             var cls = rules.Classes.FirstOrDefault(x => x.Id == file.ClassId);
-            var bg = rules.Backgrounds.FirstOrDefault(x => x.Id == file.BackgroundId);
+            var bg = CharacterRules.BackgroundOf(file, rules);
             NoteUnknown(d, file.RaceId, race, "вид");
             NoteUnknown(d, file.ClassId, cls, "класс");
             NoteUnknown(d, file.BackgroundId, bg, "предыстория");
