@@ -29,9 +29,18 @@ namespace WorldGen.Rendering
         readonly List<Image> checklistDots = new List<Image>();
         int currentStepIndex = -1;
 
-        RectTransform cardRect;
-        RectTransform contentRect;
-        float cardTargetWidth;
+        Text kickerLabel;
+        readonly List<Image> checklistLinks = new List<Image>();
+        readonly List<Text> checklistGlyphs = new List<Text>();
+        readonly List<Text> checklistSubs = new List<Text>();
+
+        static readonly string[] StepSubs =
+        {
+            "горы и низины", "где кончается суша", "ветра, течения, дожди",
+            "леса, степи, пустыни", "тушь, подписи, береговая линия"
+        };
+
+        const float AsideWidth = 400f;
 
         void Awake()
         {
@@ -39,6 +48,14 @@ namespace WorldGen.Rendering
             BuildUI();
         }
 
+
+
+
+
+
+        /// <summary>Тот же «стол картографа» (s03): слева тёмная колонка — надзаголовок с параметрами,
+        /// «Создание мира…», этапы цепочкой (готовые — ✓, текущий — номер на tool-active), общий
+        /// прогресс и «Отмена»; справа лист-черновик.</summary>
         void BuildUI()
         {
             var canvasGO = new GameObject("GenerationProgressCanvas");
@@ -48,227 +65,169 @@ namespace WorldGen.Rendering
             canvas.sortingOrder = 50;
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
-            var canvasTransform = canvasGO.transform;
+            var root = canvasGO.transform;
 
-            var bgGO = new GameObject("Backdrop");
-            bgGO.transform.SetParent(canvasTransform, false);
-            var bgImg = bgGO.AddComponent<Image>();
-            ThemeService.Tag(bgImg, ThemeRole.Bg);
-            var bgRect = bgGO.GetComponent<RectTransform>();
-            bgRect.anchorMin = Vector2.zero;
-            bgRect.anchorMax = Vector2.one;
-            bgRect.sizeDelta = Vector2.zero;
+            var bgGO = new GameObject("Backdrop", typeof(RectTransform), typeof(Image));
+            bgGO.transform.SetParent(root, false);
+            Fill((RectTransform)bgGO.transform);
+            ThemeService.Tag(bgGO.GetComponent<Image>(), ThemeRole.Spine);
 
-            // Width is capped to the screen so the card never overhangs a narrow window; height
-            // is derived from actual content in ApplyCardHeight below, with a ScrollRect as the
-            // fallback for screens too short to show it all -- see GenerationScreenUI.cs for the
-            // same treatment (a fixed-size card there overflowed off-screen at some resolutions).
-            cardTargetWidth = Mathf.Min(560f, Screen.width - 40f);
+            var aside = SoftUi.Node("Aside", root);
+            aside.anchorMin = new Vector2(0f, 0f); aside.anchorMax = new Vector2(0f, 1f); aside.pivot = new Vector2(0f, 0.5f);
+            aside.sizeDelta = new Vector2(AsideWidth, 0f); aside.anchoredPosition = Vector2.zero;
+            var av = aside.gameObject.AddComponent<VerticalLayoutGroup>();
+            av.padding = new RectOffset(32, 32, 70, 28);
+            av.spacing = 24f;
+            av.childControlWidth = true; av.childControlHeight = true;
+            av.childForceExpandWidth = true; av.childForceExpandHeight = false;
 
-            var cardGO = new GameObject("ProgressCard");
-            cardGO.transform.SetParent(canvasTransform, false);
-            var cardImg = cardGO.AddComponent<Image>();
-            ThemeService.Tag(cardImg, ThemeRole.Panel);
-            cardRect = cardGO.GetComponent<RectTransform>();
-            cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-            cardRect.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRect.sizeDelta = new Vector2(cardTargetWidth, 0f);
-            cardRect.anchoredPosition = Vector2.zero;
-            UiShadow.Add(cardRect, spread: 30f, alpha: 0.45f);
+            var head = Column(aside, 6f);
+            kickerLabel = SoftUi.Label(head, "", 16, ThemeRole.SpineHeading, bold: true);
+            SoftUi.Label(head, "Создание мира…", 40, ThemeRole.SpineText, bold: true);
+            SoftUi.Label(head, "Карта проявляется на листе по мере расчёта.", 15, ThemeRole.SpineMuted);
 
-            var scrollRect = cardGO.AddComponent<ScrollRect>();
-            scrollRect.horizontal = false;
-            scrollRect.vertical = true;
-            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            var list = Column(aside, 4f);
+            for (int i = 0; i < StepLabels.Length; i++) BuildStepRow(list, i);
 
-            var viewportGO = new GameObject("Viewport");
-            viewportGO.transform.SetParent(cardGO.transform, false);
-            viewportGO.AddComponent<RectMask2D>();
-            var viewportRect = viewportGO.GetComponent<RectTransform>();
-            viewportRect.anchorMin = Vector2.zero;
-            viewportRect.anchorMax = Vector2.one;
-            viewportRect.offsetMin = Vector2.zero;
-            viewportRect.offsetMax = Vector2.zero;
-            scrollRect.viewport = viewportRect;
+            var spacer = SoftUi.Node("Spacer", aside);
+            SoftUi.LayoutOf(spacer.gameObject).flexibleHeight = 1f;
 
-            var contentGO = new GameObject("Content");
-            contentGO.transform.SetParent(viewportGO.transform, false);
-            var layout = contentGO.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(28, 28, 28, 28);
-            layout.spacing = 12f;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = true;
-            layout.childControlHeight = false;
-            layout.childForceExpandHeight = false;
-            contentGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            contentRect = contentGO.GetComponent<RectTransform>();
-            contentRect.anchorMin = new Vector2(0f, 1f);
-            contentRect.anchorMax = new Vector2(1f, 1f);
-            contentRect.pivot = new Vector2(0.5f, 1f);
-            contentRect.sizeDelta = Vector2.zero;
-            scrollRect.content = contentRect;
-
-            var titleGO = new GameObject("Title");
-            titleGO.transform.SetParent(contentGO.transform, false);
-            var title = titleGO.AddComponent<Text>();
-            title.text = "Создание мира…";
-            title.font = builtinFont;
-            title.fontSize = 18;
-            title.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(title, ThemeRole.Txt);
-            titleGO.AddComponent<LayoutElement>().preferredHeight = 26f;
-
-            var stepLineGO = new GameObject("StepLine");
-            stepLineGO.transform.SetParent(contentGO.transform, false);
-            stepLineGO.AddComponent<LayoutElement>().preferredHeight = 20f;
-            var stepLineLayout = stepLineGO.AddComponent<HorizontalLayoutGroup>();
-            stepLineLayout.childControlWidth = true;
-
-            var stepGO = new GameObject("StepLabel");
-            stepGO.transform.SetParent(stepLineGO.transform, false);
-            stepGO.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            stepLineLabel = stepGO.AddComponent<Text>();
-            stepLineLabel.font = builtinFont;
-            stepLineLabel.fontSize = 13;
-            ThemeService.Tag(stepLineLabel, ThemeRole.Txt);
-
-            var pctGO = new GameObject("Percent");
-            pctGO.transform.SetParent(stepLineGO.transform, false);
-            pctGO.AddComponent<LayoutElement>().preferredWidth = 50f;
-            percentLabel = pctGO.AddComponent<Text>();
-            percentLabel.font = builtinFont;
-            percentLabel.fontSize = 13;
-            percentLabel.fontStyle = FontStyle.Bold;
-            percentLabel.alignment = TextAnchor.MiddleRight;
-            ThemeService.Tag(percentLabel, ThemeRole.Accent);
-
-            BuildProgressBar(contentGO.transform);
-            BuildChecklist(contentGO.transform);
-            BuildCancelButton(contentGO.transform);
-
-            ApplyCardHeight();
-        }
-
-        void ApplyCardHeight()
-        {
-            Canvas.ForceUpdateCanvases();
-            float contentHeight = LayoutUtility.GetPreferredHeight(contentRect);
-            const float screenMargin = 40f; // breathing room from top/bottom screen edge
-            float maxHeight = Screen.height - screenMargin * 2f;
-            cardRect.sizeDelta = new Vector2(cardTargetWidth, Mathf.Min(contentHeight, maxHeight));
-        }
-
-        void BuildProgressBar(Transform parent)
-        {
-            var trackGO = new GameObject("ProgressTrack");
-            trackGO.transform.SetParent(parent, false);
-            trackGO.AddComponent<LayoutElement>().preferredHeight = 8f;
-            var trackImg = trackGO.AddComponent<Image>();
-            ThemeService.Tag(trackImg, ThemeRole.Elev);
-
-            var fillGO = new GameObject("ProgressFill");
-            fillGO.transform.SetParent(trackGO.transform, false);
-            progressFill = fillGO.AddComponent<Image>();
-            ThemeService.Tag(progressFill, ThemeRole.Accent);
-            progressFillRect = fillGO.GetComponent<RectTransform>();
-            progressFillRect.anchorMin = new Vector2(0f, 0f);
-            progressFillRect.anchorMax = new Vector2(0f, 1f);
-            progressFillRect.sizeDelta = Vector2.zero;
+            var barRow = SoftUi.Node("BarRow", aside);
+            var bh = barRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            bh.spacing = 12f; bh.childAlignment = TextAnchor.MiddleLeft;
+            bh.childControlWidth = true; bh.childControlHeight = true;
+            bh.childForceExpandWidth = false; bh.childForceExpandHeight = false;
+            var track = SoftUi.Node("Track", barRow);
+            SoftUi.Plate(track.gameObject, ThemeRole.SpineSunken, 3).raycastTarget = false;
+            var tle = SoftUi.LayoutOf(track.gameObject);
+            tle.flexibleWidth = 1f; tle.preferredHeight = 6f; tle.minHeight = 6f;
+            var fill = SoftUi.Node("Fill", track);
+            progressFill = SoftUi.Plate(fill.gameObject, ThemeRole.ToolActive, 3);
+            progressFill.raycastTarget = false;
+            progressFillRect = fill;
+            progressFillRect.anchorMin = Vector2.zero; progressFillRect.anchorMax = new Vector2(0f, 1f);
             progressFillRect.pivot = new Vector2(0f, 0.5f);
+            progressFillRect.offsetMin = Vector2.zero; progressFillRect.offsetMax = Vector2.zero;
+            percentLabel = SoftUi.Label(barRow, "0%", SoftMetrics.SmallSize, ThemeRole.SpineText, bold: true);
+            percentLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            SoftUi.LayoutOf(percentLabel.gameObject).preferredWidth = 44f;
+            stepLineLabel = percentLabel;   // строка «этап» ушла в цепочку; поле оставлено одно — процент
+
+            var cancelRow = SoftUi.Node("CancelRow", aside);
+            var ch = cancelRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            ch.childAlignment = TextAnchor.MiddleLeft;
+            ch.childControlWidth = true; ch.childControlHeight = true;
+            ch.childForceExpandWidth = false; ch.childForceExpandHeight = false;
+            var cancel = SoftUi.Button(cancelRow, "Отмена", () => OnCancelRequested?.Invoke());
+            SoftUi.SetFill(cancel, ThemeRole.SpineRaised);
+            SoftUi.SetInk(cancel, ThemeRole.SpineText);
+
+            // лист-черновик справа — тот же, что на форме создания
+            var sheet = SoftUi.Node("Sheet", root);
+            sheet.anchorMin = Vector2.zero; sheet.anchorMax = Vector2.one;
+            sheet.offsetMin = new Vector2(AsideWidth, 28f); sheet.offsetMax = new Vector2(-32f, -28f);
+            SoftUi.Plate(sheet.gameObject, ThemeRole.MapOcean, 18).raycastTarget = false;
+            InsetRing(sheet, 14f, 8, 1.5f, 0.55f);
+            InsetRing(sheet, 20f, 6, 1f, 0.35f);
+
+            SetStep(StepLabels[0], 0f);
         }
 
-        void BuildChecklist(Transform parent)
+        void BuildStepRow(Transform parent, int i)
         {
-            var listGO = new GameObject("Checklist");
-            listGO.transform.SetParent(parent, false);
-            var listLayout = listGO.AddComponent<VerticalLayoutGroup>();
-            listLayout.spacing = 8f;
-            listLayout.childControlWidth = true;
-            listLayout.childForceExpandWidth = true;
-            listGO.AddComponent<LayoutElement>().preferredHeight = StepLabels.Length * 26f;
+            var row = SoftUi.Node("Step_" + StepLabels[i], parent);
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 14f; h.childAlignment = TextAnchor.UpperLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            SoftUi.LayoutOf(row.gameObject).minHeight = 62f;
 
-            foreach (var label in StepLabels)
+            var dot = SoftUi.Node("Dot", row);
+            var dotImg = SoftUi.Plate(dot.gameObject, ThemeRole.SpineRaised, 14);
+            dotImg.raycastTarget = false;
+            var dle = SoftUi.LayoutOf(dot.gameObject);
+            dle.preferredWidth = dle.minWidth = 28f; dle.preferredHeight = dle.minHeight = 28f;
+            var glyph = SoftUi.Label(dot, (i + 1).ToString(), SoftMetrics.SmallSize, ThemeRole.SpineText, bold: true,
+                                     anchor: TextAnchor.MiddleCenter);
+            Fill(glyph.rectTransform);
+            SoftUi.LayoutOf(glyph.gameObject).ignoreLayout = true;
+
+            if (i < StepLabels.Length - 1)
             {
-                var rowGO = new GameObject($"Step_{label}");
-                rowGO.transform.SetParent(listGO.transform, false);
-                rowGO.AddComponent<LayoutElement>().preferredHeight = 22f;
-                var rowLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-                rowLayout.spacing = 8f;
-                rowLayout.childControlWidth = false;
-
-                var dotGO = new GameObject("Dot");
-                dotGO.transform.SetParent(rowGO.transform, false);
-                dotGO.AddComponent<LayoutElement>().preferredWidth = 16f;
-                var dotImg = dotGO.AddComponent<Image>();
-                ThemeService.Tag(dotImg, ThemeRole.Border);
-                checklistDots.Add(dotImg);
-
-                var textGO = new GameObject("Text");
-                textGO.transform.SetParent(rowGO.transform, false);
-                textGO.AddComponent<LayoutElement>().flexibleWidth = 1f;
-                var text = textGO.AddComponent<Text>();
-                text.text = label;
-                text.font = builtinFont;
-                text.fontSize = 12;
-                ThemeService.Tag(text, ThemeRole.Mut);
-                checklistLabels.Add(text);
+                var link = SoftUi.Node("Link", dot);
+                SoftUi.LayoutOf(link.gameObject).ignoreLayout = true;
+                link.anchorMin = link.anchorMax = new Vector2(0.5f, 0f); link.pivot = new Vector2(0.5f, 1f);
+                link.sizeDelta = new Vector2(2f, 30f); link.anchoredPosition = new Vector2(0f, -4f);
+                var linkImg = link.gameObject.AddComponent<Image>();
+                linkImg.raycastTarget = false;
+                ThemeService.Tag(linkImg, ThemeRole.SpineRaised);
+                checklistLinks.Add(linkImg);
             }
+            else checklistLinks.Add(null);
+
+            var text = Column(row, 2f);
+            SoftUi.LayoutOf(text.gameObject).flexibleWidth = 1f;
+            var title = SoftUi.Label(text, StepLabels[i], 17, ThemeRole.SpineText, bold: true);
+            var sub = SoftUi.Label(text, StepSubs[i], SoftMetrics.SmallSize, ThemeRole.SpineMuted);
+
+            checklistDots.Add(dotImg);
+            checklistGlyphs.Add(glyph);
+            checklistLabels.Add(title);
+            checklistSubs.Add(sub);
         }
 
-        void BuildCancelButton(Transform parent)
+        /// <summary>Надзаголовок экрана: «Сид … · форма · размер». Зовёт MapScreenController перед запуском.</summary>
+        public void SetContext(string kicker)
         {
-            var btnGO = new GameObject("CancelButton");
-            btnGO.transform.SetParent(parent, false);
-            btnGO.AddComponent<LayoutElement>().preferredHeight = 44f;
-            var img = btnGO.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            var btn = btnGO.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => OnCancelRequested?.Invoke());
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(btnGO.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = "Отмена";
-            text.font = builtinFont;
-            text.fontSize = 13;
-            text.alignment = TextAnchor.MiddleCenter;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
+            if (kickerLabel != null) kickerLabel.text = kicker ?? "";
         }
 
-        /// <summary>Called by MapScreenController's onProgress callback.</summary>
         public void SetStep(string label, float fraction)
         {
-            stepLineLabel.text = label;
-            percentLabel.text = $"{Mathf.RoundToInt(fraction * 100f)}%";
-            progressFillRect.anchorMax = new Vector2(Mathf.Clamp01(fraction), 1f);
+            if (percentLabel != null) percentLabel.text = $"{Mathf.RoundToInt(fraction * 100f)}%";
+            if (progressFillRect != null) progressFillRect.anchorMax = new Vector2(Mathf.Clamp01(fraction), 1f);
 
             int stepIndex = Array.IndexOf(StepLabels, label);
-            if (stepIndex < 0) return; // "Готово" or unrecognized label -- leave checklist as-is (all done)
+            if (label == "Готово") stepIndex = StepLabels.Length;   // всё сделано — все ✓
+            if (stepIndex < 0) return;
             currentStepIndex = stepIndex;
 
             for (int i = 0; i < checklistLabels.Count; i++)
             {
-                if (i < currentStepIndex)
-                {
-                    ThemeService.Tag(checklistDots[i], ThemeRole.Accent);
-                    ThemeService.Tag(checklistLabels[i], ThemeRole.Txt);
-                }
-                else if (i == currentStepIndex)
-                {
-                    ThemeService.Tag(checklistDots[i], ThemeRole.Accent);
-                    ThemeService.Tag(checklistLabels[i], ThemeRole.Txt);
-                }
-                else
-                {
-                    ThemeService.Tag(checklistDots[i], ThemeRole.Border);
-                    ThemeService.Tag(checklistLabels[i], ThemeRole.Mut);
-                }
+                bool done = i < currentStepIndex, now = i == currentStepIndex;
+                ThemeService.Tag(checklistDots[i], now ? ThemeRole.ToolActive : done ? ThemeRole.SpineRaised : ThemeRole.Spine);
+                checklistGlyphs[i].text = done ? "✓" : (i + 1).ToString();
+                ThemeService.Tag(checklistGlyphs[i], now ? ThemeRole.OnToolActive : done ? ThemeRole.SpineText : ThemeRole.SpineMuted);
+                checklistLabels[i].fontSize = now ? 19 : 17;
+                ThemeService.Tag(checklistLabels[i], ThemeRole.SpineText, done || now ? 1f : 0.6f);
+                ThemeService.Tag(checklistSubs[i], ThemeRole.SpineMuted, done || now ? 1f : 0.6f);
+                if (checklistLinks[i] != null)
+                    ThemeService.Tag(checklistLinks[i], done ? ThemeRole.SpineHeading : ThemeRole.SpineRaised);
             }
+        }
+
+        static RectTransform Column(Transform parent, float spacing)
+        {
+            var rt = SoftUi.Node("Column", parent);
+            var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();
+            v.spacing = spacing;
+            v.childControlWidth = true; v.childControlHeight = true;
+            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            return rt;
+        }
+
+        static void InsetRing(RectTransform host, float inset, int radius, float width, float alpha)
+        {
+            var ring = SoftUi.Layer(host, "Frame", SoftSprites.Ring(radius, width), ThemeRole.Txt);
+            ring.rectTransform.offsetMin = new Vector2(inset, inset);
+            ring.rectTransform.offsetMax = new Vector2(-inset, -inset);
+            ThemeService.Tag(ring, ThemeRole.Txt, alpha);
+        }
+
+        static void Fill(RectTransform r)
+        {
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+            r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero;
         }
     }
 }

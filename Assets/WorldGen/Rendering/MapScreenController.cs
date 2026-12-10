@@ -1232,6 +1232,7 @@ namespace WorldGen.Rendering
             newWorldRequested = false;
 
             ApplyUiParamsToRenderer(uiParams);
+            if (progressScreen != null) progressScreen.SetContext(GenerationScreenUI.Describe(uiParams));
             var genParams = BuildGenerationParams(uiParams);
 
             // Kept for the FIRST-world case, where hasMap is still false and this shows the generation screen

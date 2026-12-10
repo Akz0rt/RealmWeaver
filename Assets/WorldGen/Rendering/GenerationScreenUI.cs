@@ -249,6 +249,14 @@ namespace WorldGen.Rendering
             }
         }
 
+        /// <summary>«Сид … · форма · размер» — надзаголовок экрана прогресса (s03).</summary>
+        public static string Describe(GenerationRequest r)
+        {
+            if (r == null) return "";
+            return "Сид " + r.SeedText + " · " + ShapeNames[(int)r.Shape].ToLowerInvariant()
+                 + " · " + SizeNames[(int)r.Size].ToLowerInvariant();
+        }
+
         void RefreshDraftLine()
         {
             if (draftLine == null) return;
