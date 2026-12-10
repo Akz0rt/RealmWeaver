@@ -178,7 +178,7 @@ namespace WorldGen.Rendering
         void BuildRoomSection(Transform parent, InteriorFloor lvl, Room room, bool locked)
         {
             var sec = AddSection(parent, "RoomSection");
-            AddInfoText(sec.transform, "КОМНАТА", 10, ThemeRole.Mut, FontStyle.Bold);
+            AddInfoText(sec.transform, "Комната", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold);
 
             if (locked)
             {
@@ -287,7 +287,7 @@ namespace WorldGen.Rendering
         void BuildPreviewSection(Transform parent, Room room)
         {
             var sec = AddSection(parent, "PreviewSection");
-            AddInfoText(sec.transform, "ПРЕВЬЮ ЗДАНИЯ", 10, ThemeRole.Mut, FontStyle.Bold);
+            AddInfoText(sec.transform, "Превью здания", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold);
 
             if (room.Preview != null)
             {
@@ -304,7 +304,7 @@ namespace WorldGen.Rendering
                 }
             }
 
-            AddFullWidthButton(sec.transform, "Добавить изображение", ThemeRole.Elev, () => PickPreviewImage(room));
+            AddFullWidthButton(sec.transform, "Добавить изображение", ThemeRole.Panel2, () => PickPreviewImage(room));
 
             if (room.Preview != null)
                 AddFullWidthButton(sec.transform, "Убрать", ThemeRole.Danger, () =>
@@ -349,7 +349,7 @@ namespace WorldGen.Rendering
             AddFullWidthButton(sec.transform, "Карта здания", ThemeRole.Accent,
                                () => OnOpenBuildingRequested?.Invoke(room.Id),
                                labelRole: ThemeRole.AccentInk, height: 30f, fontSize: 13);
-            AddFullWidthButton(sec.transform, "Сделать пустышкой", ThemeRole.Elev, () =>
+            AddFullWidthButton(sec.transform, "Сделать пустышкой", ThemeRole.Panel2, () =>
             {
                 room.IsDummy = true;
                 OnChanged?.Invoke();
@@ -363,7 +363,7 @@ namespace WorldGen.Rendering
         {
             var sec = AddSection(parent, "DummySection");
             AddInfoText(sec.transform, "Пустышка — декоративное здание, игрок не взаимодействует", 11, ThemeRole.Mut, FontStyle.Italic);
-            AddFullWidthButton(sec.transform, "Сделать активным", ThemeRole.Elev, () =>
+            AddFullWidthButton(sec.transform, "Сделать активным", ThemeRole.Panel2, () =>
             {
                 room.IsDummy = false;
                 OnChanged?.Invoke();
@@ -395,14 +395,14 @@ namespace WorldGen.Rendering
         void BuildSecretsSection(Transform parent, Room room)
         {
             var sec = AddSection(parent, "SecretsSection");
-            AddInfoText(sec.transform, "СЕКРЕТНЫЕ ХОДЫ", 10, ThemeRole.Mut, FontStyle.Bold);
+            AddInfoText(sec.transform, "Секретные ходы", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold);
 
             // Snapshot: BuildSecretRow only registers click callbacks during this loop, it never mutates
             // room.Portals while iterating — a defensive copy costs nothing and rules the concern out.
             foreach (var s in new List<Portal>(room.Portals))
                 BuildSecretRow(sec.transform, room, s);
 
-            AddFullWidthButton(sec.transform, "+ Секретный ход", ThemeRole.Elev, () =>
+            AddFullWidthButton(sec.transform, "+ Секретный ход", ThemeRole.Panel2, () =>
             {
                 DungeonOps.AddSecret(room);
                 Rebuild();
@@ -413,7 +413,7 @@ namespace WorldGen.Rendering
         void BuildSecretRow(Transform parent, Room room, Portal s)
         {
             var row = AddSection(parent, "SecretRow", 4f, new RectOffset(6, 6, 4, 4));
-            ThemeService.Tag(row.gameObject.AddComponent<Image>(), ThemeRole.Panel2);
+            SoftUi.Plate(row.gameObject, ThemeRole.Panel2, SoftMetrics.SegmentRadius);
 
             var header = AddRow(row.transform, "Header", 24f, 4f);
             AddChoiceButton(header.transform, "Комната", s.Kind == PortalKind.SecretDoor,
@@ -486,7 +486,7 @@ namespace WorldGen.Rendering
         void BuildCorridorsSection(Transform parent, InteriorFloor lvl, Room room)
         {
             var sec = AddSection(parent, "CorridorsSection");
-            AddInfoText(sec.transform, "КОРИДОРЫ", 10, ThemeRole.Mut, FontStyle.Bold);
+            AddInfoText(sec.transform, "Коридоры", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold);
 
             bool any = false;
             foreach (var c in lvl.Links)
@@ -560,7 +560,7 @@ namespace WorldGen.Rendering
             if (sp.ActiveBuildings > guarantee) sp.ActiveBuildings = guarantee;
 
             var sec = AddSection(parent, "SettlementSection");
-            AddInfoText(sec.transform, "ПОСЕЛЕНИЕ", 10, ThemeRole.Mut, FontStyle.Bold);
+            AddInfoText(sec.transform, "Поселение", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold);
 
             AddInfoText(sec.transform, "Размер города", 11, ThemeRole.Mut, FontStyle.Normal);
             var sizeRow = AddRow(sec.transform, "SizeChoiceRow", 26f, 4f);
@@ -698,7 +698,7 @@ namespace WorldGen.Rendering
         void BuildValidationSection(Transform parent)
         {
             var sec = AddSection(parent, "ValidationSection");
-            AddInfoText(sec.transform, "ПРОВЕРКИ", 10, ThemeRole.Mut, FontStyle.Bold);
+            AddInfoText(sec.transform, "Проверки", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold);
 
             int curLvl = currentLevelIndex != null ? currentLevelIndex() : -1;
             var relevant = lastIssues.FindAll(i => i.LevelIndex == curLvl);
@@ -737,8 +737,8 @@ namespace WorldGen.Rendering
             var contentGO = new GameObject("Content", typeof(RectTransform));
             contentGO.transform.SetParent(viewportGO.transform, false);
             var vlg = contentGO.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 8f;
-            vlg.padding = new RectOffset(8, 8, 8, 8);
+            vlg.spacing = 14f;                          // e21: инспектор 320, отступ 16
+            vlg.padding = new RectOffset(16, 16, 16, 16);
             vlg.childControlWidth = true; vlg.childForceExpandWidth = true;
             vlg.childControlHeight = true; vlg.childForceExpandHeight = false;
             contentGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -809,12 +809,12 @@ namespace WorldGen.Rendering
             var go = new GameObject($"Choice_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, active ? ThemeRole.AccentSoft : ThemeRole.Elev);
+            SoftUi.Plate(go, active ? ThemeRole.Selected : ThemeRole.Panel2, SoftMetrics.SegmentRadius);
             go.AddComponent<LayoutElement>().flexibleWidth = 1f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick());
-            var lbl = MakeText(go.transform, label, 11, active ? ThemeRole.AccentInk : ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var lbl = MakeText(go.transform, label, 12, active ? ThemeRole.OnSelected : ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
             Stretch(lbl.rectTransform); lbl.raycastTarget = false;
         }
 
@@ -823,7 +823,8 @@ namespace WorldGen.Rendering
             var go = new GameObject("Remove");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Danger, 0.25f);
+            SoftUi.Plate(go, ThemeRole.Danger, 6);
+            ThemeService.Tag(img, ThemeRole.Danger, 0.15f);
             go.AddComponent<LayoutElement>().preferredWidth = 22f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
@@ -837,12 +838,16 @@ namespace WorldGen.Rendering
         /// ThemeRole.AccentInk text (dark on gold in the dark theme, white on indigo in the light one),
         /// because the default Txt colour is unreadable on an accent background in both themes.</summary>
         void AddFullWidthButton(Transform parent, string label, ThemeRole bgRole, System.Action onClick,
-                                ThemeRole labelRole = ThemeRole.Txt, float height = 24f, int fontSize = 11)
+                                ThemeRole labelRole = ThemeRole.Txt, float height = 32f, int fontSize = 13)
         {
+            // rw-btn (e21): скругление 10; обычная — Panel2, главная — Accent с тёмной надписью,
+            // опасная — Danger с белой (AccentInk читается и на ней во всех трёх темах).
+            if (bgRole == ThemeRole.Panel2) bgRole = ThemeRole.Panel2;
+            if ((bgRole == ThemeRole.Accent || bgRole == ThemeRole.Danger) && labelRole == ThemeRole.Txt) labelRole = ThemeRole.AccentInk;
             var go = new GameObject($"Btn_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, bgRole);
+            SoftUi.Plate(go, bgRole, SoftMetrics.ControlRadius);
             go.AddComponent<LayoutElement>().preferredHeight = height;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
@@ -856,13 +861,13 @@ namespace WorldGen.Rendering
             var go = new GameObject($"Bool_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, value ? ThemeRole.AccentSoft : ThemeRole.Elev);
+            SoftUi.Plate(go, value ? ThemeRole.Selected : ThemeRole.Panel2, SoftMetrics.SegmentRadius);
             go.AddComponent<LayoutElement>().flexibleWidth = 1f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onToggle(!value));
-            var lbl = MakeText(go.transform, $"{(value ? "✓" : "✗")} {label}", 11,
-                value ? ThemeRole.AccentInk : ThemeRole.Txt, FontStyle.Normal, TextAnchor.MiddleCenter);
+            var lbl = MakeText(go.transform, $"{(value ? "✓" : "✗")} {label}", 12,
+                value ? ThemeRole.OnSelected : ThemeRole.Txt, FontStyle.Normal, TextAnchor.MiddleCenter);
             Stretch(lbl.rectTransform); lbl.raycastTarget = false;
         }
 
@@ -887,8 +892,8 @@ namespace WorldGen.Rendering
             var go = new GameObject($"Step_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            go.AddComponent<LayoutElement>().preferredWidth = 20f;
+            SoftUi.Plate(go, ThemeRole.Panel2, 6);
+            go.AddComponent<LayoutElement>().preferredWidth = 22f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.interactable = interactable;
@@ -904,28 +909,31 @@ namespace WorldGen.Rendering
             var go = new GameObject("InputField");
             go.transform.SetParent(parent, false);
             var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel2, 0.95f);
+            SoftUi.Plate(go, ThemeRole.Panel2, SoftMetrics.ControlRadius);
             var field = go.AddComponent<InputField>();
+            field.transition = Selectable.Transition.None;
             field.targetGraphic = bg;
             field.lineType = multiline ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
 
-            var text = MakeText(go.transform, "", 12, ThemeRole.Txt, FontStyle.Normal, TextAnchor.UpperLeft);
+            var anchor = multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft;
+            var text = MakeText(go.transform, "", SoftMetrics.SmallSize, ThemeRole.Txt, FontStyle.Normal, anchor);
             text.supportRichText = false;
+            if (multiline) text.horizontalOverflow = HorizontalWrapMode.Wrap;
             var textRect = text.rectTransform;
-            textRect.anchorMin = new Vector2(0.03f, 0f);
-            textRect.anchorMax = new Vector2(0.98f, 1f);
-            textRect.sizeDelta = Vector2.zero;
+            Stretch(textRect);
+            textRect.offsetMin = new Vector2(10f, 6f);
+            textRect.offsetMax = new Vector2(-10f, -6f);
             field.textComponent = text;
 
-            var ph = MakeText(go.transform, placeholder, 12, ThemeRole.Mut, FontStyle.Italic, TextAnchor.UpperLeft);
+            var ph = MakeText(go.transform, placeholder, SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Normal, anchor);
             var phRect = ph.rectTransform;
-            phRect.anchorMin = new Vector2(0.03f, 0f);
-            phRect.anchorMax = new Vector2(0.98f, 1f);
-            phRect.sizeDelta = Vector2.zero;
+            Stretch(phRect);
+            phRect.offsetMin = new Vector2(10f, 6f);
+            phRect.offsetMax = new Vector2(-10f, -6f);
             field.placeholder = ph;
 
             var le = go.AddComponent<LayoutElement>();
-            le.preferredHeight = multiline ? 54f : 22f;
+            le.preferredHeight = multiline ? 70f : 32f;
             le.flexibleWidth = 1f;
             return field;
         }

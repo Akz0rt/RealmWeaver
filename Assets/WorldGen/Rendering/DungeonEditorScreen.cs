@@ -60,6 +60,7 @@ namespace WorldGen.Rendering
         SettlementVolumeRenderer volumeRenderer;   // Task 8: the 2.5D town view; picked by Kind, not by a toggle
         DungeonInspectorPanel inspectorPanel;
         Image linkToggleImg;
+        Text linkToggleLabel;
         int selectedRoomId;   // mirrors DungeonViewController.SelectedRoomId; drives inspectorPanel.ShowRoom
 
         // Toolbar swaps per floor: free-edit (dungeon / building floor 0) vs generate-only (building upper
@@ -400,23 +401,24 @@ namespace WorldGen.Rendering
             sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
             sr.pivot = new Vector2(0.5f, 1f); sr.sizeDelta = new Vector2(0f, StripHeight); sr.anchoredPosition = Vector2.zero;
             var stripBg = strip.AddComponent<Image>();
-            ThemeService.Tag(stripBg, ThemeRole.Panel2);
+            ThemeService.Tag(stripBg, ThemeRole.Panel);
+            AddBottomLine(strip.transform);
 
             var backGO = new GameObject("Back");
             backGO.transform.SetParent(strip.transform, false);
             var backImg = backGO.AddComponent<Image>();
-            ThemeService.Tag(backImg, ThemeRole.Elev);
+            ThemeService.Tag(backImg, ThemeRole.Panel, 0f);   // тихая кнопка (e21)
             var backBtn = backGO.AddComponent<Button>();
             backBtn.targetGraphic = backImg;
             backBtn.onClick.AddListener(() => OnCloseRequested?.Invoke());
             var backRect = backGO.GetComponent<RectTransform>();
             backRect.anchorMin = new Vector2(0f, 0.5f); backRect.anchorMax = new Vector2(0f, 0.5f);
             backRect.pivot = new Vector2(0f, 0.5f); backRect.sizeDelta = new Vector2(110f, 28f); backRect.anchoredPosition = new Vector2(12f, 0f);
-            backLabel = MakeText(backGO.transform, "← Назад", 12, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            backLabel = MakeText(backGO.transform, "← Назад", SoftMetrics.BodySize, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleLeft);
             Stretch(backLabel.rectTransform); backLabel.raycastTarget = false;
 
             // Placeholder text only — SetLevel replaces it with the bound interior's profile term.
-            titleLabel = MakeText(strip.transform, "", 14, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleLeft);
+            titleLabel = MakeText(strip.transform, "", 18, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleLeft);
             var tr = titleLabel.rectTransform;
             tr.anchorMin = new Vector2(0f, 0.5f); tr.anchorMax = new Vector2(0f, 0.5f);
             tr.pivot = new Vector2(0f, 0.5f); tr.anchoredPosition = new Vector2(134f, 0f); tr.sizeDelta = new Vector2(200f, 28f);
@@ -444,9 +446,17 @@ namespace WorldGen.Rendering
             br.anchoredPosition = new Vector2(0f, -StripHeight);
             var bg = bar.AddComponent<Image>();
             ThemeService.Tag(bg, ThemeRole.Panel);
+            // линия под полосой — у РОДИТЕЛЯ: RefreshToolbar сносит всех детей полосы
+            var tbLine = new GameObject("ToolbarLine", typeof(RectTransform), typeof(Image));
+            tbLine.transform.SetParent(parent, false);
+            var tlr = (RectTransform)tbLine.transform;
+            tlr.anchorMin = new Vector2(0f, 1f); tlr.anchorMax = new Vector2(1f, 1f); tlr.pivot = new Vector2(0.5f, 1f);
+            tlr.sizeDelta = new Vector2(0f, 1f); tlr.anchoredPosition = new Vector2(0f, -(StripHeight + ToolbarHeight - 1f));
+            tbLine.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(tbLine.GetComponent<Image>(), ThemeRole.Border);
 
             var hlg = bar.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 6f; hlg.padding = new RectOffset(12, 12, 4, 4);
+            hlg.spacing = 8f; hlg.padding = new RectOffset(16, 16, 3, 4);
             hlg.childControlWidth = true; hlg.childForceExpandWidth = false;   // honour each item's preferredWidth
             hlg.childControlHeight = true; hlg.childForceExpandHeight = true;
             hlg.childAlignment = TextAnchor.MiddleLeft;
@@ -493,9 +503,9 @@ namespace WorldGen.Rendering
                 if (hasColumn)
                 {
                     upperRoomCount = Mathf.Clamp(CurrentLevel != null ? CurrentLevel.Rooms.Count : DefaultRooms, 1, cap);
-                    AddToolbarButton(toolbarBar, "−", 32f, ThemeRole.Elev, () => AdjustUpperRoomCount(-1));
+                    AddToolbarButton(toolbarBar, "−", 32f, ThemeRole.Panel2, () => AdjustUpperRoomCount(-1));
                     upperCountLabel = AddToolbarLabel(toolbarBar, upperRoomCount.ToString(), 30f);
-                    AddToolbarButton(toolbarBar, "+", 32f, ThemeRole.Elev, () => AdjustUpperRoomCount(+1));
+                    AddToolbarButton(toolbarBar, "+", 32f, ThemeRole.Panel2, () => AdjustUpperRoomCount(+1));
                     AddToolbarLabel(toolbarBar, $"из {cap}", 52f);   // the contour's deterministic packable capacity
                 }
                 else
@@ -506,7 +516,7 @@ namespace WorldGen.Rendering
                 // The layout is generate-only, but the DM may still author TRANSITIONS between rooms: «Связать»
                 // adds a corridor (click two rooms); removal is in the inspector. Links don't move rooms, so the
                 // generated layout is undisturbed. Drag stays locked (OnBeginDrag early-returns on upper floors).
-                linkToggleImg = AddToolbarButton(toolbarBar, "Связать", 90f, ThemeRole.Elev, ToggleLinkMode);
+                linkToggleImg = AddToolbarButton(toolbarBar, "Связать", 90f, ThemeRole.Panel2, ToggleLinkMode, out linkToggleLabel);
                 regenMsgLabel = AddToolbarLabel(toolbarBar, "", 300f);
                 ThemeService.Tag(regenMsgLabel, ThemeRole.Danger);
                 if (!hasColumn) ShowRegenMsg("Добавьте лестницу на 1-м этаже");
@@ -523,26 +533,26 @@ namespace WorldGen.Rendering
                     // PoiManager.TogglePlacement), down to the «Отмена (Esc)» label it takes while armed. The
                     // building is then created on the tile the DM clicks. Dungeons and building interiors keep
                     // the immediate AddRoomAtCenter below, unchanged.
-                    addBuildingBtnImg = AddToolbarButton(toolbarBar, addBuildingBtnBaseLabel, 110f, ThemeRole.Elev,
+                    addBuildingBtnImg = AddToolbarButton(toolbarBar, addBuildingBtnBaseLabel, 110f, ThemeRole.Panel2,
                                                          () => viewController?.TogglePlacement(), out addBuildingBtnLabel);
                     // Task 3 (settlement brushes): a drag-to-paint sibling of click-to-place «+ Здание». Captured
                     // via the out-overload, not the plain one, because RefreshBrushButton needs the same
                     // Image+Text handles RefreshPlacementButton uses for «+ Здание»'s own armed/unarmed repaint.
-                    brushBuildingBtnImg = AddToolbarButton(toolbarBar, "Кисть: здание", 130f, ThemeRole.Elev,
+                    brushBuildingBtnImg = AddToolbarButton(toolbarBar, "Кисть: здание", 130f, ThemeRole.Panel2,
                                                             () => viewController?.ToggleBrush(DungeonViewController.SettlementBrush.Building),
                                                             out brushBuildingBtnLabel);
                     // Task 5: the Road and Erase brushes' own toolbar toggles, siblings of the Building one
                     // just above — same ToggleBrush entry point, same out-overload so RefreshBrushButton can
                     // repaint each one's armed/unarmed state independently.
-                    brushRoadBtnImg = AddToolbarButton(toolbarBar, "Кисть: дорога", 130f, ThemeRole.Elev,
+                    brushRoadBtnImg = AddToolbarButton(toolbarBar, "Кисть: дорога", 130f, ThemeRole.Panel2,
                                                         () => viewController?.ToggleBrush(DungeonViewController.SettlementBrush.Road),
                                                         out brushRoadBtnLabel);
-                    brushEraseBtnImg = AddToolbarButton(toolbarBar, "Ластик", 100f, ThemeRole.Elev,
+                    brushEraseBtnImg = AddToolbarButton(toolbarBar, "Ластик", 100f, ThemeRole.Panel2,
                                                          () => viewController?.ToggleBrush(DungeonViewController.SettlementBrush.Erase),
                                                          out brushEraseBtnLabel);
                 }
                 else
-                    AddToolbarButton(toolbarBar, addBuildingBtnBaseLabel, 110f, ThemeRole.Elev, () => viewController?.AddRoomAtCenter());
+                    AddToolbarButton(toolbarBar, addBuildingBtnBaseLabel, 110f, ThemeRole.Panel2, () => viewController?.AddRoomAtCenter());
                 // «Связать» is NOT offered for a TOWN (Task 5). A corridor between two rooms is a real, drawn
                 // thing in a dungeon or a building interior; a town's connectivity is its street cells, and
                 // houses do not link — the DM's own ruling. The controller refuses to arm the mode for a
@@ -550,8 +560,8 @@ namespace WorldGen.Rendering
                 // one decision, not a second opinion. linkToggleImg stays null on that branch and ToggleLinkMode
                 // (its only reader) already null-checks it.
                 if (!settlement)
-                    linkToggleImg = AddToolbarButton(toolbarBar, "Связать", 90f, ThemeRole.Elev, ToggleLinkMode);
-                AddToolbarButton(toolbarBar, "Удалить", 90f, ThemeRole.Elev, RequestDeleteSelected);
+                    linkToggleImg = AddToolbarButton(toolbarBar, "Связать", 90f, ThemeRole.Panel2, ToggleLinkMode, out linkToggleLabel);
+                AddToolbarButton(toolbarBar, "Удалить", 90f, ThemeRole.Panel2, RequestDeleteSelected);
                 // Settlement-only regenerate (spec §7): re-roll the WHOLE town from a new seed. A settlement
                 // has no per-floor «Перегенерировать» (it is always free-edit, never generate-only), so this
                 // is its equivalent — shown only when current is a settlement.
@@ -576,7 +586,7 @@ namespace WorldGen.Rendering
         void RefreshPlacementButton(bool armed)
         {
             if (addBuildingBtnImg != null)
-                ThemeService.Tag(addBuildingBtnImg, armed ? ThemeRole.Accent : ThemeRole.Elev);
+                ThemeService.Tag(addBuildingBtnImg, armed ? ThemeRole.Accent : ThemeRole.Panel2);
             if (addBuildingBtnLabel != null)
             {
                 addBuildingBtnLabel.text = armed ? "Отмена (Esc)" : addBuildingBtnBaseLabel;
@@ -613,7 +623,7 @@ namespace WorldGen.Rendering
         static void SetBrushButtonArmed(Image img, Text label, string baseLabel, bool armed)
         {
             if (img != null)
-                ThemeService.Tag(img, armed ? ThemeRole.Accent : ThemeRole.Elev);
+                ThemeService.Tag(img, armed ? ThemeRole.Accent : ThemeRole.Panel2);
             if (label != null)
             {
                 label.text = armed ? "Отмена (Esc)" : baseLabel;
@@ -935,7 +945,8 @@ namespace WorldGen.Rendering
         {
             if (viewController == null) return;
             viewController.SetLinkMode(!viewController.LinkMode);
-            if (linkToggleImg != null) ThemeService.Tag(linkToggleImg, viewController.LinkMode ? ThemeRole.AccentSoft : ThemeRole.Elev);
+            if (linkToggleImg != null) ThemeService.Tag(linkToggleImg, viewController.LinkMode ? ThemeRole.Selected : ThemeRole.Panel2);
+            if (linkToggleLabel != null) ThemeService.Tag(linkToggleLabel, viewController.LinkMode ? ThemeRole.OnSelected : ThemeRole.Txt);
         }
 
         Image AddToolbarButton(Transform parent, string label, float width, ThemeRole bgRole, System.Action onClick)
@@ -947,15 +958,17 @@ namespace WorldGen.Rendering
         Image AddToolbarButton(Transform parent, string label, float width, ThemeRole bgRole, System.Action onClick,
                                out Text labelText)
         {
+            // rw-btn (e21): скругление 10; главная (Accent) — с тёмной надписью
             var go = new GameObject($"Tool_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, bgRole);
+            SoftUi.Plate(go, bgRole == ThemeRole.Panel2 ? ThemeRole.Panel2 : bgRole, SoftMetrics.ControlRadius);
             go.AddComponent<LayoutElement>().preferredWidth = width;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick?.Invoke());
-            var lbl = MakeText(go.transform, label, 12, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var lbl = MakeText(go.transform, label, SoftMetrics.SmallSize, bgRole == ThemeRole.Accent ? ThemeRole.AccentInk : ThemeRole.Txt,
+                               FontStyle.Bold, TextAnchor.MiddleCenter);
             Stretch(lbl.rectTransform); lbl.raycastTarget = false;
             labelText = lbl;
             return img;
@@ -963,7 +976,7 @@ namespace WorldGen.Rendering
 
         void BuildBody(Transform parent)
         {
-            const float sidebarWidth = 300f;
+            const float sidebarWidth = 320f;   // инспектор справа (e20–e23)
 
             var body = new GameObject("Body", typeof(RectTransform));
             body.transform.SetParent(parent, false);
@@ -975,9 +988,9 @@ namespace WorldGen.Rendering
             mapGO.transform.SetParent(body.transform, false);
             MapArea = mapGO.GetComponent<RectTransform>();
             MapArea.anchorMin = new Vector2(0f, 0f); MapArea.anchorMax = new Vector2(1f, 1f);
-            MapArea.offsetMin = new Vector2(12f, 12f); MapArea.offsetMax = new Vector2(-(sidebarWidth + 18f), -12f);
+            MapArea.offsetMin = Vector2.zero; MapArea.offsetMax = new Vector2(-sidebarWidth, 0f);
             var mapBg = mapGO.AddComponent<Image>();
-            ThemeService.Tag(mapBg, ThemeRole.Panel2); mapBg.raycastTarget = true;
+            ThemeService.Tag(mapBg, ThemeRole.Bg); mapBg.raycastTarget = true;
             // Clip the graph canvas to its own panel. For a BUILDING the projection is fit to floor 0's
             // CONTOUR bbox (DungeonViewController.FitBoundsFor), not to the current floor's content, so an
             // upper-floor room parked OUTSIDE the contour — a state C6 deliberately permits and red-flags
@@ -1067,9 +1080,16 @@ namespace WorldGen.Rendering
             sidebarGO.transform.SetParent(body.transform, false);
             Sidebar = sidebarGO.GetComponent<RectTransform>();
             Sidebar.anchorMin = new Vector2(1f, 0f); Sidebar.anchorMax = new Vector2(1f, 1f);
-            Sidebar.offsetMin = new Vector2(-(sidebarWidth + 12f), 12f); Sidebar.offsetMax = new Vector2(-12f, -12f);
+            Sidebar.offsetMin = new Vector2(-sidebarWidth, 0f); Sidebar.offsetMax = Vector2.zero;
             var sidebarBg = sidebarGO.AddComponent<Image>();
-            ThemeService.Tag(sidebarBg, ThemeRole.Elev); sidebarBg.raycastTarget = false;
+            ThemeService.Tag(sidebarBg, ThemeRole.Panel); sidebarBg.raycastTarget = false;
+            var edge = new GameObject("LeftLine", typeof(RectTransform), typeof(Image));
+            edge.transform.SetParent(sidebarGO.transform, false);
+            var er = (RectTransform)edge.transform;
+            er.anchorMin = new Vector2(0f, 0f); er.anchorMax = new Vector2(0f, 1f); er.pivot = new Vector2(0f, 0.5f);
+            er.sizeDelta = new Vector2(1f, 0f); er.anchoredPosition = Vector2.zero;
+            edge.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(edge.GetComponent<Image>(), ThemeRole.Border);
 
             var inspGO = new GameObject("InspectorPanel", typeof(RectTransform));
             inspGO.transform.SetParent(Sidebar, false);
@@ -1113,13 +1133,31 @@ namespace WorldGen.Rendering
             var go = new GameObject($"Tab_{label}");
             go.transform.SetParent(levelTabsRow, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, active ? ThemeRole.AccentSoft : ThemeRole.Elev);
+            // сегмент этажей (e21): выбранный — Selected; «+ / ×» — тихие
+            bool quiet = label.StartsWith("+") || label.StartsWith("×");
+            SoftUi.Plate(go, active ? ThemeRole.Selected : ThemeRole.Panel2, SoftMetrics.SegmentRadius);
+            if (quiet) ThemeService.Tag(img, ThemeRole.Panel2, 0f);
             go.AddComponent<LayoutElement>().preferredWidth = width;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick?.Invoke());
-            var lbl = MakeText(go.transform, label, 12, active ? ThemeRole.AccentInk : ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var lbl = MakeText(go.transform, label, SoftMetrics.SmallSize, active ? ThemeRole.OnSelected : quiet ? ThemeRole.Mut : ThemeRole.Txt,
+                               FontStyle.Bold, TextAnchor.MiddleCenter);
             Stretch(lbl.rectTransform); lbl.raycastTarget = false;
+        }
+
+        static void AddBottomLine(Transform host)
+        {
+            var line = new GameObject("BottomLine", typeof(RectTransform), typeof(Image));
+            line.transform.SetParent(host, false);
+            var le = line.AddComponent<LayoutElement>();
+            le.ignoreLayout = true;
+            var lr = (RectTransform)line.transform;
+            lr.anchorMin = new Vector2(0f, 0f); lr.anchorMax = new Vector2(1f, 0f); lr.pivot = new Vector2(0.5f, 0f);
+            lr.sizeDelta = new Vector2(0f, 1f); lr.anchoredPosition = Vector2.zero;
+            var img = line.GetComponent<Image>();
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Border);
         }
 
         Text MakeText(Transform parent, string content, int size, ThemeRole role, FontStyle style, TextAnchor anchor)
