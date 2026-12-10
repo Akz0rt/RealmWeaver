@@ -143,6 +143,7 @@ namespace WorldGen.Rendering
             lastChrome = layout;
             foreach (var slider in AllSliders())
                 slider?.ApplyChrome(layout);
+            if (selectionCountLabel != null) selectionCountLabel.gameObject.SetActive(!layout.Compact);
         }
 
         IEnumerable<MapOptionBarWidgets.BarSlider> AllSliders()

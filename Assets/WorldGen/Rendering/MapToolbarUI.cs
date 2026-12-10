@@ -160,6 +160,15 @@ namespace WorldGen.Rendering
             lastChromeWidth = width;
 
             var layout = MapChromeLayout.For(width);
+            // компактная полоса: сведения о карте и «− % +» уходят (колесо мыши масштабирует и так),
+            // «По размеру» остаётся
+            if (mapInfoLabel != null) mapInfoLabel.gameObject.SetActive(!layout.Compact);
+            if (zoomPercentLabel != null) zoomPercentLabel.gameObject.SetActive(!layout.Compact);
+            foreach (var name in new[] { "Status_−", "Status_+" })
+            {
+                var b = optionBarRect.Find(name);
+                if (b != null) b.gameObject.SetActive(!layout.Compact);
+            }
             foreach (var panel in DockedPanels)
             {
                 if (panel == null) continue;

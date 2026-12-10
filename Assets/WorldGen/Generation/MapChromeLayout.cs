@@ -23,9 +23,12 @@ namespace WorldGen.Rendering
         public readonly float SliderWidth;
         /// <summary>Свёрнут ли докер в корешок. Свёрнутый раскрывается поверх карты.</summary>
         public readonly bool DockerCollapsed;
+        /// <summary>Совсем узкая вкладка: ползунки, масштаб «− % +» и сведения о карте прячутся.</summary>
+        public readonly bool Compact;
 
-        public ChromeLayout(bool showSliderCaptions, float sliderWidth, bool dockerCollapsed)
+        public ChromeLayout(bool showSliderCaptions, float sliderWidth, bool dockerCollapsed, bool compact = false)
         {
+            Compact = compact;
             ShowSliderCaptions = showSliderCaptions;
             SliderWidth = sliderWidth;
             DockerCollapsed = dockerCollapsed;
@@ -67,6 +70,7 @@ namespace WorldGen.Rendering
         public const float DockerCollapseAtOrBelow = 800f;
         public const float SliderWide = 80f;
         public const float SliderNarrow = 52f;
+        public const float CompactBelow = 720f;
 
         /// <summary>Правило целиком. Границы взяты из макета дословно: ярлыки пропадают НИЖЕ 1000
         /// (на самой 1000 они ещё есть), докер складывается НА 800 И УЖЕ (на 800 уже свёрнут).
@@ -78,7 +82,8 @@ namespace WorldGen.Rendering
             return new ChromeLayout(
                 showSliderCaptions: captions,
                 sliderWidth: captions ? SliderWide : SliderNarrow,
-                dockerCollapsed: width <= DockerCollapseAtOrBelow);
+                dockerCollapsed: width <= DockerCollapseAtOrBelow,
+                compact: width < CompactBelow);
         }
 
         /// <summary>Отрезать у прямоугольника вкладки место под чром: карта рисуется только

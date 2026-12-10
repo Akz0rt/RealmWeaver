@@ -332,8 +332,14 @@ namespace WorldGen.Rendering
             /// словесный ярлык (значение остаётся видно) и укорачивается дорожка.</summary>
             public void ApplyChrome(ChromeLayout layout)
             {
-                if (caption != null) caption.gameObject.SetActive(layout.ShowSliderCaptions);
-                if (trackLayout != null) trackLayout.preferredWidth = layout.SliderWidth;
+                // компактно — прячем всё содержимое, а не Root: Root включает/выключает сама панель
+                if (caption != null) caption.gameObject.SetActive(layout.ShowSliderCaptions && !layout.Compact);
+                if (trackLayout != null)
+                {
+                    trackLayout.preferredWidth = layout.SliderWidth;
+                    trackLayout.gameObject.SetActive(!layout.Compact);
+                }
+                if (valueText != null) valueText.gameObject.SetActive(!layout.Compact);
             }
         }
 

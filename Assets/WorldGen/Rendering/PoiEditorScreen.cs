@@ -421,6 +421,7 @@ namespace WorldGen.Rendering
             var hint = SoftUi.Label(bar.transform, "Смена типа при созданной карте спросит: карта сбросится",
                 SoftMetrics.SmallSize, ThemeRole.Mut);
             hint.horizontalOverflow = HorizontalWrapMode.Overflow;
+            topHint = hint.gameObject;
 
             // нижняя линия полосы
             var line = new GameObject("Line", typeof(RectTransform), typeof(Image));
@@ -477,6 +478,9 @@ namespace WorldGen.Rendering
             lr.anchorMax = new Vector2(1f, 1f);
             lr.offsetMin = new Vector2(24f, 22f);
             lr.offsetMax = new Vector2(-(24f + SideWidth + 28f), -(TopBarHeight + 22f));
+            // в узкой панели правая колонка ужимается, иначе форма сжималась до 100 px (тур, 10.12.2026)
+            var cs = parent.gameObject.AddComponent<ColumnsSizer>();
+            cs.side = rr; cs.form = lr; cs.hint = topHint;
 
             var scrollRect = left.AddComponent<ScrollRect>();
             scrollRect.horizontal = false;
@@ -569,8 +573,13 @@ namespace WorldGen.Rendering
             grid.spacing = new Vector2(6f, 6f);
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 4;
-            container.AddComponent<LayoutElement>().preferredHeight = SoftMetrics.ControlHeight * 2f + 6f;
-            container.AddComponent<TypeGridSizer>().grid = grid;
+            // ширина = ширине колонки, а не «4 ячейки»: иначе сетка сама себе задавала ширину
+            // (её preferred = 4 ячейки → ячейки по этой ширине) и уезжала за край (тур, 10.12.2026)
+            var gle = container.AddComponent<LayoutElement>();
+            gle.minWidth = 0f; gle.preferredWidth = 0f; gle.flexibleWidth = 1f;
+            gle.preferredHeight = SoftMetrics.ControlHeight * 2f + 6f;
+            var sizer = container.AddComponent<TypeGridSizer>();
+            sizer.grid = grid; sizer.le = gle;
 
             foreach (var (type, label) in pickTypes)
             {
@@ -584,6 +593,7 @@ namespace WorldGen.Rendering
         sealed class TypeGridSizer : MonoBehaviour
         {
             public GridLayoutGroup grid;
+            public LayoutElement le;
             // каждый кадр, а не по OnRectTransformDimensionsChange: событие приходило со старой,
             // полноэкранной шириной, и вторая колонка типов уезжала за край (тур, 10.12.2026)
             void LateUpdate()
@@ -591,8 +601,36 @@ namespace WorldGen.Rendering
                 if (grid == null) return;
                 float w = ((RectTransform)transform).rect.width;
                 if (w < 1f) return;
-                float cell = Mathf.Floor((w - grid.spacing.x * 3f) / 4f);
+                int cols = w >= 4f * 90f + 18f ? 4 : 2;   // узко — две колонки по четыре ряда
+                if (grid.constraintCount != cols)
+                {
+                    grid.constraintCount = cols;
+                    int rows = 8 / cols;
+                    if (le != null) le.preferredHeight = grid.cellSize.y * rows + grid.spacing.y * (rows - 1);
+                }
+                float cell = Mathf.Floor((w - grid.spacing.x * (cols - 1)) / cols);
                 if (Mathf.Abs(cell - grid.cellSize.x) > 0.5f) grid.cellSize = new Vector2(cell, grid.cellSize.y);
+            }
+        }
+
+        GameObject topHint;
+
+        /// <summary>Правая колонка: 420, но не больше 42% ширины поверхности (не уже 220);
+        /// подсказку в шапке прячем, когда поверхность уже 900.</summary>
+        sealed class ColumnsSizer : MonoBehaviour
+        {
+            public RectTransform side, form;
+            public GameObject hint;
+            float lastW = -1f;
+            void LateUpdate()
+            {
+                float w = ((RectTransform)transform).rect.width;
+                if (w < 1f || Mathf.Abs(w - lastW) < 0.5f) return;
+                lastW = w;
+                float sw = Mathf.Clamp(Mathf.Floor(w * 0.42f), 220f, SideWidth);
+                if (side != null) side.sizeDelta = new Vector2(sw, side.sizeDelta.y);
+                if (form != null) form.offsetMax = new Vector2(-(24f + sw + 28f), form.offsetMax.y);
+                if (hint != null) hint.SetActive(w >= 900f);
             }
         }
 

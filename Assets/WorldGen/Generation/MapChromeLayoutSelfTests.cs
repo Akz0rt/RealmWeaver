@@ -40,6 +40,14 @@ namespace WorldGen.Rendering
             var narrow = MapChromeLayout.For(620f);
             ok &= !narrow.ShowSliderCaptions && narrow.SliderWidth == MapChromeLayout.SliderNarrow;
 
+            // Совсем узкая вкладка (вторая панель): ниже 720 — компактная полоса (ползунки, масштаб и
+            // сведения о карте прячутся, иначе подписи наезжают — тур, 10.12.2026). На 720 — ещё нет.
+            // Мутанты: `<=` вместо `<`, перепутанный порог с докером (800).
+            ok &= !MapChromeLayout.For(720f).Compact;
+            ok &= MapChromeLayout.For(719f).Compact;
+            ok &= !MapChromeLayout.For(780f).Compact;
+            ok &= !MapChromeLayout.For(1280f).Compact;
+
             Debug.Log(ok ? "Self-Test Chrome Breakpoints: PASS" : "Self-Test Chrome Breakpoints: FAIL");
         }
 
