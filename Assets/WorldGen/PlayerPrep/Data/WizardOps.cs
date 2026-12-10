@@ -262,6 +262,17 @@ namespace WorldGen.PlayerPrep.Data
                     losses.Add($"Компетентность в навыке «{name}» — класс «{next.Name}» "
                              + "даёт компетентность не в нём");
             }
+            // Выборы особенностей прежнего класса (боевой стиль, порядок…), которых у нового нет:
+            // ApplyClassChange снимет их через PruneChoices, и окно обязано сказать это вслух.
+            var current = rules.Classes.FirstOrDefault(c => c.Id == file.ClassId);
+            foreach (var def in ChoiceOps.Safe(current?.Choices))
+            {
+                if (ChoiceOps.Safe(next.Choices).Any(n => n.Id == def.Id)) continue;
+                if (file.Choices == null || !file.Choices.TryGetValue(def.Id, out var vals) || vals == null || vals.Count == 0) continue;
+                var opts = ChoiceOps.OptionsOf(def, rules);
+                var names = vals.Select(v => opts.FirstOrDefault(o => o.Id == v)?.Name ?? v);
+                losses.Add($"{def.Name}: {string.Join(", ", names)} — у класса «{next.Name}» такого выбора нет");
+            }
             if (!string.IsNullOrEmpty(file.SubclassId))
                 losses.Add("Подкласс — его придётся выбрать заново");
             var classPlan = file.Plan.Where(IsSubclassMark).ToList();
