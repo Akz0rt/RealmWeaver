@@ -142,6 +142,9 @@ namespace WorldGen.Rendering
             SoftUi.SetFill(dice, ThemeRole.SpineRaised);
             SoftUi.SetInk(dice, ThemeRole.SpineText);
             SoftUi.Label(seed, "Один и тот же сид с теми же настройками всегда даёт тот же мир.", 12, ThemeRole.SpineMuted);
+            // забирает остаток высоты колонки: без него плитки и строка сида растягивались (тур, 10.12.2026)
+            var tail = SoftUi.Node("Tail", aside);
+            SoftUi.LayoutOf(tail.gameObject).flexibleHeight = 10000f;
 
             // ── справа: лист-черновик и строка действий ──
             var main = SoftUi.Node("Main", root);

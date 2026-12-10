@@ -95,9 +95,10 @@ namespace WorldGen.PlayerPrep.Rendering
             ApplyEmblem();
             ThemeService.ThemeChanged += ApplyEmblem;
 
-            var title = SoftUi.Label(col.transform, "RealmWeaver", 112, ThemeRole.SpineText, bold: true);
+            // 84 px макета × 1.333 = 112 — но наш шрифт шире макетного и вылезал за половину (тур): 92
+            var title = SoftUi.Label(col.transform, "RealmWeaver", 92, ThemeRole.SpineText, bold: true);
             title.horizontalOverflow = HorizontalWrapMode.Overflow;
-            SoftUi.LayoutOf(title.gameObject).preferredHeight = 120f;
+            SoftUi.LayoutOf(title.gameObject).preferredHeight = 100f;
             var sub = SoftUi.Label(col.transform,
                 "Мир, заметки и персонажи для ведущего и игроков D&D 5e по правилам 2024 года.", 23, ThemeRole.SpineMuted);
             SoftUi.LayoutOf(sub.gameObject).preferredWidth = 560f;

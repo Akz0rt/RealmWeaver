@@ -90,7 +90,9 @@ namespace WorldGen.Rendering
             for (int i = 0; i < StepLabels.Length; i++) BuildStepRow(list, i);
 
             var spacer = SoftUi.Node("Spacer", aside);
-            SoftUi.LayoutOf(spacer.gameObject).flexibleHeight = 1f;
+            // огромная гибкость: остаток высоты уходит сюда, а не делится с плитками, чьи раскладки
+            // тоже сообщают «гибкость 1» (тур скриншотов, 10.12.2026)
+            SoftUi.LayoutOf(spacer.gameObject).flexibleHeight = 10000f;
 
             var barRow = SoftUi.Node("BarRow", aside);
             var bh = barRow.gameObject.AddComponent<HorizontalLayoutGroup>();

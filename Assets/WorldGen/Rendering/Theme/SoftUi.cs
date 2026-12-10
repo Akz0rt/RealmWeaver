@@ -160,6 +160,11 @@ namespace WorldGen.Rendering.Theme
             var le = rt.gameObject.AddComponent<LayoutElement>();
             le.minHeight = SoftMetrics.ControlHeight;
             le.preferredHeight = SoftMetrics.ControlHeight;
+            // ЯВНЫЕ нули: внутренняя раскладка кнопки тянет детей (childForceExpand), а такая раскладка
+            // сама сообщает родителю «гибкость 1» — и кнопка без этих строк молча расползалась на всю
+            // высоту и ширину шапки (тур скриншотов, 10.12.2026). Кому нужна ширина — ставит сам.
+            le.flexibleWidth = 0f;
+            le.flexibleHeight = 0f;
 
             var text = Label(rt, label, SoftMetrics.ControlTextSize, InkOf(kind), bold: true,
                 anchor: TextAnchor.MiddleCenter);
@@ -319,6 +324,7 @@ namespace WorldGen.Rendering.Theme
             h.childForceExpandHeight = true;
             var le = rt.gameObject.AddComponent<LayoutElement>();
             le.minHeight = le.preferredHeight = SoftMetrics.SegmentHeight + 2 * inset;
+            le.flexibleHeight = 0f;   // см. Button: иначе сегменты растут по высоте родителя
 
             var seg = rt.gameObject.AddComponent<SoftSegments>();
             seg.Build(rt, labels, selected, onPick, dark);
@@ -507,6 +513,7 @@ namespace WorldGen.Rendering.Theme
             h.childForceExpandWidth = false; h.childForceExpandHeight = true;
             var le = rt.gameObject.AddComponent<LayoutElement>();
             le.flexibleWidth = 0f;
+            le.flexibleHeight = 0f;   // см. Button
             le.minHeight = le.preferredHeight = SoftMetrics.PillHeight;
             Label(rt, text, SoftMetrics.CaptionSize, ink, anchor: TextAnchor.MiddleCenter)
                 .horizontalOverflow = HorizontalWrapMode.Overflow;
