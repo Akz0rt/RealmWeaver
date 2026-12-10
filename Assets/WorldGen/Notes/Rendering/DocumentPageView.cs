@@ -988,13 +988,33 @@ namespace WorldGen.Notes.Rendering
             placeholderRect.anchorMax = Vector2.one;
             placeholderRect.offsetMin = Vector2.zero;
             placeholderRect.offsetMax = Vector2.zero;
-            var placeholderText = placeholderGO.AddComponent<Text>();
-            placeholderText.text = "Страницы, на которую смотрит эта вкладка, здесь нет.\n" +
-                                   "Скорее всего, ещё не открыт проект, в котором она лежит.";
-            placeholderText.font = font;
-            placeholderText.fontSize = 14;
-            ThemeService.Tag(placeholderText, ThemeRole.Mut);
-            placeholderText.alignment = TextAnchor.MiddleCenter;
+            // Заглушка (n18, правая вкладка): по центру — заголовок, пояснение и «Открыть проект…».
+            var column = new GameObject("Column", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            column.transform.SetParent(placeholderGO.transform, false);
+            var columnRect = (RectTransform)column.transform;
+            columnRect.anchorMin = columnRect.anchorMax = new Vector2(0.5f, 0.5f);
+            columnRect.pivot = new Vector2(0.5f, 0.5f);
+            columnRect.sizeDelta = new Vector2(340f, 0f);
+            var cv = column.GetComponent<VerticalLayoutGroup>();
+            cv.spacing = 8f;
+            cv.childAlignment = TextAnchor.MiddleCenter;
+            cv.childControlWidth = true; cv.childControlHeight = true;
+            cv.childForceExpandWidth = false; cv.childForceExpandHeight = false;
+            column.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var placeholderTitle = SoftUi.Label(columnRect, "Страницы, на которую смотрит эта вкладка, здесь нет",
+                18, ThemeRole.Txt, bold: true, anchor: TextAnchor.MiddleCenter);
+            placeholderTitle.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SoftUi.LayoutOf(placeholderTitle.gameObject).preferredWidth = 340f;
+            var placeholderText = SoftUi.Label(columnRect,
+                "Проект не открыт, или страницу удалили. Откройте проект или закройте вкладку.",
+                SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+            placeholderText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SoftUi.LayoutOf(placeholderText.gameObject).preferredWidth = 340f;
+            SoftUi.Button(columnRect, "Открыть проект…", () =>
+            {
+                var menuBar = FindFirstObjectByType<WorldGen.Rendering.ProjectMenuBar>(FindObjectsInactive.Include);
+                if (menuBar != null) menuBar.TriggerOpenFromExternal();
+            });
             placeholderGO.SetActive(false);
 
             // «+ Раздел» — Task 10f review Critical: CreateSessionSheet stopped seeding a Section

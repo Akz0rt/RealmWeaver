@@ -62,10 +62,7 @@ namespace WorldGen.Notes.Rendering
         const float PortraitSize = 96f;
         const float FieldColumnGap = 18f;
         const float FieldsLeftX = PortraitSize + FieldColumnGap;
-        const float LabelWidth = 108f;
-        const float LabelValueGap = 10f;
         const float LabelHeight = 18f;
-        const float RowGap = 10f;
         const float MinValueHeight = 26f;
         const float FieldTextInset = 8f;
 
@@ -141,6 +138,8 @@ namespace WorldGen.Notes.Rendering
         readonly TMP_Text[] valueTexts = new TMP_Text[FieldCount];
         readonly RectTransform[] labelRects = new RectTransform[FieldCount];
         readonly RectTransform[] valueRects = new RectTransform[FieldCount];
+        /// <summary>Плашки полей (n18): сетка 2 × 2 на цвете фона, подпись сверху, значение под ней.</summary>
+        readonly RectTransform[] cellRects = new RectTransform[FieldCount];
         readonly bool[] historyPushed = new bool[FieldCount];
 
         /// <summary>Builds the header into the scrolling column, replacing any previous one — the same
@@ -288,12 +287,18 @@ namespace WorldGen.Notes.Rendering
 
         void BuildFieldRow(int i, Font font)
         {
+            var cellGO = new GameObject("Cell", typeof(RectTransform));
+            cellGO.transform.SetParent(self, false);
+            cellRects[i] = (RectTransform)cellGO.transform;
+            var cellImg = SoftUi.Plate(cellGO, ThemeRole.Bg, SoftMetrics.ChoiceRadius);
+            cellImg.raycastTarget = false;
+
             var labelGO = new GameObject("Label", typeof(RectTransform));
             labelGO.transform.SetParent(self, false);
             labelRects[i] = (RectTransform)labelGO.transform;
             var labelText = labelGO.AddComponent<Text>();
             labelText.font = font;
-            labelText.fontSize = 12;
+            labelText.fontSize = SoftMetrics.BodySize;   // rw-label 14 в плашке (n18)
             labelText.text = Captions[i];
             // MiddleLeft, not UpperLeft — the DM asked the caption centred against the value's full
             // height rather than pinned to its first line. Same idiom as PageFooterView.Label
@@ -312,7 +317,7 @@ namespace WorldGen.Notes.Rendering
             var fieldBg = fieldGO.AddComponent<Image>();
             fieldBg.sprite = RoundedRectSprite.Get();
             fieldBg.type = Image.Type.Sliced;
-            ThemeService.Tag(fieldBg, ThemeRole.Panel2, 0.9f);
+            ThemeService.Tag(fieldBg, ThemeRole.Bg, 0f);   // поле сливается с плашкой — подложку даёт Cell
 
             // ПОДЛОЖКА ПОДСВЕТКИ ПОИСКА — отдельная картинка, а не перекраска fieldBg. Перекрасить фон
             // значило бы драться с ThemeService: он держит этот Image под своим тегом и вернёт свой цвет
@@ -421,27 +426,31 @@ namespace WorldGen.Notes.Rendering
             if (self == null || element == null) return;
             if (!gameObject.activeInHierarchy) return;   // скрыта — измерять нечего, Hide() уже обнулила высоту
 
+            // Сетка 2 × 2 (n18): в ряду высота — по более высокой из двух плашек.
             float y = TopPadding;
-            for (int i = 0; i < FieldCount; i++)
+            for (int r = 0; r < (FieldCount + 1) / 2; r++)
             {
-                float valueH = MinValueHeight;
-                if (valueTexts[i] != null)
-                    valueH = Mathf.Max(MinValueHeight, valueTexts[i].preferredHeight + FieldTextInset * 2f);
-                float rowH = Mathf.Max(LabelHeight, valueH);
-
-                // The label's rect now spans the WHOLE row (rowH), not just LabelHeight — MiddleLeft
-                // alignment on the Text component centres within whatever box it is given, and a box
-                // pinned at LabelHeight (one line, top of the row) would leave the caption looking
-                // unchanged no matter what alignment is set. LabelHeight itself still only sets the
-                // row's MINIMUM height a line below (Mathf.Max above) — this does not feed back into
-                // rowH, so the height ApplyHeightNow hands to `element.preferredHeight` is unchanged by
-                // this edit; only where the label's own rect sits within that height changes. The value
-                // field keeps StretchRow untouched — top-aligned text, growing downward, as before.
-                FixedRow(labelRects[i], FieldsLeftX, y, LabelWidth, rowH);
-                StretchRow(valueRects[i], FieldsLeftX + LabelWidth + LabelValueGap, y, rowH);
-
+                float rowH = 0f;
+                for (int c = 0; c < 2; c++)
+                {
+                    int i = r * 2 + c;
+                    if (i >= FieldCount) break;
+                    float valueH = MinValueHeight;
+                    if (valueTexts[i] != null)
+                        valueH = Mathf.Max(MinValueHeight, valueTexts[i].preferredHeight + FieldTextInset * 2f);
+                    rowH = Mathf.Max(rowH, CellPadTop + LabelHeight + valueH + CellPadBottom);
+                }
+                for (int c = 0; c < 2; c++)
+                {
+                    int i = r * 2 + c;
+                    if (i >= FieldCount) break;
+                    PlaceInColumn(cellRects[i], c, y, rowH, 0f, 0f);
+                    PlaceInColumn(labelRects[i], c, y + CellPadTop, LabelHeight, 12f, 12f);
+                    PlaceInColumn(valueRects[i], c, y + CellPadTop + LabelHeight,
+                        rowH - CellPadTop - LabelHeight - CellPadBottom, 4f, 4f);
+                }
                 y += rowH;
-                if (i < FieldCount - 1) y += RowGap;
+                if (r < (FieldCount + 1) / 2 - 1) y += CellGap;
             }
 
             if (portraitRect != null) portraitRect.anchoredPosition = new Vector2(0f, -TopPadding);
@@ -462,30 +471,32 @@ namespace WorldGen.Notes.Rendering
             }
         }
 
-        /// <summary>Full width from `left` to the header's own right edge, fixed height, hung from the top
-        /// by `y` — identical in shape to PageFooterView.Stretch, which is where this was copied from: a
-        /// value field must follow the column's width when the pane is resized, so it is expressed as an
-        /// anchor stretch rather than a fixed sizeDelta.</summary>
-        static void StretchRow(RectTransform rect, float left, float y, float height)
-        {
-            if (rect == null) return;
-            rect.anchorMin = new Vector2(0f, 1f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.pivot = new Vector2(0.5f, 1f);
-            rect.offsetMin = new Vector2(left, -y - height);
-            rect.offsetMax = new Vector2(0f, -y);
-        }
-
         /// <summary>A fixed-width box hung from the top-left by `y`/`left` — the label column, which never
         /// needs to follow the pane's width the way the value beside it does.</summary>
-        static void FixedRow(RectTransform rect, float left, float y, float width, float height)
+        const float CellGap = 8f;
+        const float CellPadTop = 10f;
+        const float CellPadBottom = 4f;
+
+        /// <summary>Прямоугольник в одной из двух колонок справа от портрета: колонки делят остаток
+        /// ширины пополам с зазором CellGap — якорями, так что ширина хозяина знать не нужно.</summary>
+        static void PlaceInColumn(RectTransform rect, int column, float y, float height, float insetL, float insetR)
         {
             if (rect == null) return;
-            rect.anchorMin = new Vector2(0f, 1f);
-            rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(left, -y);
-            rect.sizeDelta = new Vector2(width, height);
+            if (column == 0)
+            {
+                rect.anchorMin = new Vector2(0f, 1f);
+                rect.anchorMax = new Vector2(0.5f, 1f);
+                rect.offsetMin = new Vector2(FieldsLeftX + insetL, -y - height);
+                rect.offsetMax = new Vector2(FieldsLeftX / 2f - CellGap / 2f - insetR, -y);
+            }
+            else
+            {
+                rect.anchorMin = new Vector2(0.5f, 1f);
+                rect.anchorMax = new Vector2(1f, 1f);
+                rect.offsetMin = new Vector2(FieldsLeftX / 2f + CellGap / 2f + insetL, -y - height);
+                rect.offsetMax = new Vector2(-insetR, -y);
+            }
         }
 
         // ── field data ────────────────────────────────────────────────────────
