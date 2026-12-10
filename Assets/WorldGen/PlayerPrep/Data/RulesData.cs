@@ -18,6 +18,7 @@ namespace WorldGen.PlayerPrep.Data
         public List<SkillDef> Skills = new List<SkillDef>();
         public List<ItemDef> Items = new List<ItemDef>();
         public List<NameListDef> NameLists = new List<NameListDef>();   // случайные имена по видам
+        public List<PresetDef> Presets = new List<PresetDef>();         // «Быстрый старт»: готовые герои
         // Мастер «9 шагов». null законен (чужой справочник) — читать через ChoiceOps.Safe.
         public List<LanguageDef> Languages = new List<LanguageDef>();
         public List<ToolDef> Tools = new List<ToolDef>();
@@ -27,6 +28,20 @@ namespace WorldGen.PlayerPrep.Data
 
     /// <summary>Инструмент. Group: "artisan" | "gaming" | "music" | "other" — по ней выборы
     /// вида «один игровой набор» перечисляют варианты (ChoiceDef.FromToolGroups).</summary>
+    /// <summary>Готовый герой «Быстрого старта». Значения явные (данные, не советы из кода): законность
+    /// каждого поставляемого пресета стережёт PresetOpsSelfTests по настоящему справочнику.</summary>
+    public class PresetDef
+    {
+        public string Id, Name, Text;
+        public string ClassId, RaceId, BackgroundId;
+        public Dictionary<string, int> Abilities = new Dictionary<string, int>();
+        public string Plus2, Plus1;
+        public List<string> SkillIds = new List<string>();
+        public List<string> ExpertiseIds = new List<string>();
+        public List<string> Languages = new List<string>();
+        public Dictionary<string, List<string>> Choices = new Dictionary<string, List<string>>();
+    }
+
     /// <summary>Имена для кнопки «Случайное» на шаге «Обзор». Свои, без деления по полу.</summary>
     public class NameListDef { public string RaceId; public List<string> Names = new List<string>(); }
 
