@@ -169,19 +169,27 @@ namespace WorldGen.Rendering
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
 
-            cardGO = new GameObject("Card");
+            // Карточка места rw-poi (макет m17): surface со скруглением 14, тень, полоса акцента 6 сверху.
+            cardGO = new GameObject("Card", typeof(RectTransform));
             cardGO.transform.SetParent(canvasGO.transform, false);
-            var bg = cardGO.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel);
             cardRect = cardGO.GetComponent<RectTransform>();
+            const int blur = 18;
+            var shadow = SoftUi.Layer(cardRect, "Shadow", SoftSprites.Shadow(SoftMetrics.CardRadius, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            SoftUi.Layer(cardRect, "Fill", SoftSprites.Rounded(SoftMetrics.CardRadius), ThemeRole.Panel).raycastTarget = true;
+            var band = SoftUi.Layer(cardRect, "Band", SoftSprites.BandTop(SoftMetrics.CardRadius, 6), ThemeRole.Accent);
+            band.rectTransform.anchorMin = new Vector2(0f, 1f);
+            band.rectTransform.pivot = new Vector2(0.5f, 1f);
+            band.rectTransform.offsetMin = new Vector2(0f, -6f);
+            band.rectTransform.offsetMax = Vector2.zero;
             cardRect.anchorMin = new Vector2(0f, 0f);
             cardRect.anchorMax = new Vector2(0f, 0f);
             cardRect.pivot = new Vector2(0.5f, 0f);
             cardRect.sizeDelta = new Vector2(cardWidth, 10f);
-            UiShadow.Add(cardRect);
 
             var vlg = cardGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(10, 10, 8, 8);
+            vlg.padding = new RectOffset(14, 14, 16, 12);
             vlg.spacing = 4f;
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
@@ -193,7 +201,7 @@ namespace WorldGen.Rendering
             var t = cardGO.transform;
             BuildHeader(t);
             BuildPreviewImageRow(t);
-            descText = BuildBodyText(t, wrap: true, size: 11, role: ThemeRole.Mut);
+            descText = BuildBodyText(t, wrap: true, size: SoftMetrics.SmallSize, role: ThemeRole.Mut);
             BuildEditButton(t);
         }
 
@@ -227,8 +235,8 @@ namespace WorldGen.Rendering
             colVlg.childForceExpandWidth = true;
             textCol.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
-            nameText = MakeText(textCol.transform, "", 13, ThemeRole.Txt, FontStyle.Bold, TextAnchor.LowerLeft);
-            typeText = MakeText(textCol.transform, "", 10, ThemeRole.Mut, FontStyle.Normal, TextAnchor.UpperLeft);
+            nameText = MakeText(textCol.transform, "", SoftMetrics.TitleM, ThemeRole.Txt, FontStyle.Bold, TextAnchor.LowerLeft);
+            typeText = MakeText(textCol.transform, "", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Normal, TextAnchor.UpperLeft);
         }
 
 
@@ -262,28 +270,22 @@ namespace WorldGen.Rendering
             return text;
         }
 
+        /// <summary>«Редактировать» — обычная кнопка набора по левому краю (макет m17), а не золотая
+        /// во всю ширину: главная кнопка на экране одна.</summary>
         void BuildEditButton(Transform t)
         {
-            var go = new GameObject("EditButton");
-            go.transform.SetParent(t, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Accent);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() =>
+            var row = SoftUi.Node("EditRow", t);
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(0, 0, 6, 0);
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            SoftUi.Button(row, "Редактировать", () =>
             {
                 var poi = current;
                 Hide();
                 if (poi != null) OnEditRequested?.Invoke(poi);
-            });
-            go.AddComponent<LayoutElement>().preferredHeight = 28f;
-
-            var label = MakeText(go.transform, "Редактировать", 12, ThemeRole.AccentInk, FontStyle.Bold, TextAnchor.MiddleCenter);
-            var lr = label.GetComponent<RectTransform>();
-            lr.anchorMin = Vector2.zero;
-            lr.anchorMax = Vector2.one;
-            lr.sizeDelta = Vector2.zero;
-            label.raycastTarget = false;
+            }).gameObject.name = "EditButton";
         }
 
         Text MakeText(Transform parent, string content, int size, ThemeRole role, FontStyle style, TextAnchor anchor)
