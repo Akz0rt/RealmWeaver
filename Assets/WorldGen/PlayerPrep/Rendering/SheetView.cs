@@ -42,18 +42,13 @@ namespace WorldGen.PlayerPrep.Rendering
     /// А ЗОВЁТСЯ ЭТО ОТЛОЖЕННО, если правка пришла из поля ввода, — см. RequestRefresh.</summary>
     public class SheetView : MonoBehaviour
     {
-        /// <summary>Высота нижней полосы. Полоса в ДВА ЯРУСА: кнопки внизу (44), путь к файлу вверху
-        /// (26) и воздух между ними — итого 94 плюс 10 точек отступа от низа экрана. Было 66 в один
-        /// ярус; ярусов стало два, когда кнопок стало шесть (см. BuildBottomBar).</summary>
-        const float BottomBarHeight = 84f;
-        const float BarButtonHeight = SoftMetrics.ControlHeight;
-        const float BarPathHeight = 26f;
+        /// <summary>Тёмная шапка листа (макет p07): имя, портрет, уровень и все действия.</summary>
+        const float TopBarHeight = 96f;
+        const float AvatarSide = 60f;
         const float RowHeight = 32f;
         const float LeftColumnWidth = 520f;
         const float TitleWidth = 230f;
         const float ValueWidth = 96f;
-        const float PortraitSide = 112f;
-        const float PortraitActionsWidth = 176f;
         const float MaxBackstoryHeight = 260f;
         /// <summary>Ниже этого предыстория не сжимается, даже будучи пустой: это поле ввода, и в
         /// нулевую высоту по нему не попасть мышью.</summary>
@@ -415,8 +410,8 @@ namespace WorldGen.PlayerPrep.Rendering
             var warnings = Warnings();
             float warnHeight = WarnBandHeight(warnings);
             if (warnHeight > 0f) BuildWarnBand(warnings, warnHeight);
+            BuildTopBar();
             var content = BuildBody(warnHeight);
-            BuildBottomBar();
 
             if (sheet == null)
             {
@@ -426,7 +421,6 @@ namespace WorldGen.PlayerPrep.Rendering
                 return;
             }
 
-            BuildHeader(content);
             BuildColumns(content);
             BuildProficiencies(content);
             BuildFeatures(content);
@@ -477,9 +471,10 @@ namespace WorldGen.PlayerPrep.Rendering
             band.anchorMin = new Vector2(0f, 1f);
             band.anchorMax = new Vector2(1f, 1f);
             band.pivot = new Vector2(0.5f, 1f);
-            band.offsetMin = new Vector2(24f, -height);
-            band.offsetMax = new Vector2(-24f, 0f);
-            SoftUi.Plate(band.gameObject, WarnFill.Value, SoftMetrics.ControlRadius);
+            // Полоса «чего не хватает» под шапкой (p07): accent-soft, скругление 12, поля 12 / 24.
+            band.offsetMin = new Vector2(24f, -(TopBarHeight + 12f + height));
+            band.offsetMax = new Vector2(-24f, -(TopBarHeight + 12f));
+            SoftUi.Plate(band.gameObject, WarnFill.Value, SoftMetrics.ChoiceRadius);
 
             var vlg = band.GetComponent<VerticalLayoutGroup>();
             vlg.spacing = 4f;
@@ -493,13 +488,13 @@ namespace WorldGen.PlayerPrep.Rendering
             foreach (var w in warnings)
             {
                 var label = SoftUi.Label(band, w, WarnFontSize);
-                ThemeService.Tag(label, WarnText.Value);
+                ThemeService.Tag(label, ThemeRole.AccentSoftText);
                 SoftUi.LayoutOf(label.gameObject).preferredHeight =
                     WarnLines(w) * WarnLineHeight;
             }
 
             // КНОПКИ «Доделать в мастере» ЗДЕСЬ БОЛЬШЕ НЕТ, и это не потеря. Дорога в мастер теперь
-            // открыта всегда — кнопкой «Изменить» в нижней полосе (задача 11б), а вторая кнопка в ту
+            // открыта всегда — кнопкой «Изменить» в шапке листа (задача 11б), а вторая кнопка в ту
             // же дверь появлялась бы и исчезала вместе с полосой предупреждений. Дверь, которая
             // переезжает по экрану в зависимости от того, всё ли заполнено, не запоминается; одна
             // дверь на постоянном месте — запоминается. Строка «Чего не хватает» осталась на месте и
@@ -526,8 +521,8 @@ namespace WorldGen.PlayerPrep.Rendering
             var scrollRt = NewRect(transform, "Body", typeof(ScrollRect));
             scrollRt.anchorMin = Vector2.zero;
             scrollRt.anchorMax = Vector2.one;
-            scrollRt.offsetMin = new Vector2(24f, BottomBarHeight);
-            scrollRt.offsetMax = new Vector2(-24f, -warnHeight);
+            scrollRt.offsetMin = new Vector2(24f, 16f);
+            scrollRt.offsetMax = new Vector2(-24f, -(TopBarHeight + (warnHeight > 0f ? warnHeight + 12f : 0f)));
             var scroll = scrollRt.GetComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
@@ -563,114 +558,147 @@ namespace WorldGen.PlayerPrep.Rendering
             return content;
         }
 
-        /// <summary>Нижняя полоса. ДВА ЯРУСА, и это не украшение: с приходом плана прокачки кнопок
-        /// стало шесть, а путь к файлу стоял между ними.
-        ///
-        /// АРИФМЕТИКА, которую эта полоса обязана сходиться (ширина полосы 1872 = 1920 минус поля по
-        /// 24):
-        ///   слева  «← К списку листов» 0–240, «Изменить» 252–442,
-        ///          «Повысить уровень» 454–684, «План прокачки ▸» 696–926;
-        ///   справа «Сохранить как…» 1382–1622, «Сохранить» 1632–1872.
-        /// Между 926 и 1382 остаётся 456 точек воздуха — кнопки не наезжают ни при какой подписи,
-        /// потому что ширины заданы числами, а не текстом.
-        ///
-        /// ПУТЬ К ФАЙЛУ ПЕРЕЕХАЛ НА ВЕРХНИЙ ЯРУС и получил всю ширину полосы. Оставь мы его в
-        /// прежней щели, ему досталось бы 456 точек вместо 840 — а он не режется (у подписей проекта
-        /// horizontalOverflow = Wrap, verticalOverflow = Overflow), и длинный путь в Windows, до 260
-        /// знаков, свернулся бы в пять строк ПОВЕРХ листа. Прежние 840 точек не спасали и раньше:
-        /// в них помещается около 118 знаков.</summary>
-        void BuildBottomBar()
+        /// <summary>Шапка листа (p07): spine 96. «← Листы», портрет 60 (нажатие — выбрать или убрать),
+        /// имя (правится прямо здесь) и «Плут · Эльф · Преступник», уровень; справа ряд действий —
+        /// «Изменить», «Повысить уровень», «План прокачки ▸», «Сохранить как…» на spine-raised и главная
+        /// «Сохранить», под ним имя файла и «есть несохранённые изменения».</summary>
+        void BuildTopBar()
         {
-            var bar = NewRect(transform, "BottomBar");
-            bar.anchorMin = new Vector2(0f, 0f);
-            bar.anchorMax = new Vector2(1f, 0f);
-            bar.pivot = new Vector2(0.5f, 0f);
-            bar.offsetMin = new Vector2(24f, 10f);
-            bar.offsetMax = new Vector2(-24f, BottomBarHeight);
+            var bar = NewRect(transform, "TopBar", typeof(Image), typeof(HorizontalLayoutGroup));
+            bar.anchorMin = new Vector2(0f, 1f);
+            bar.anchorMax = new Vector2(1f, 1f);
+            bar.pivot = new Vector2(0.5f, 1f);
+            bar.offsetMin = new Vector2(0f, -TopBarHeight);
+            bar.offsetMax = Vector2.zero;
+            ThemeService.Tag(bar.GetComponent<Image>(), ThemeRole.Spine);
+            var h = bar.GetComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(24, 24, 0, 0);
+            h.spacing = 18f;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
 
             var root = PlayerPrepScreenController.Instance;
             bool live = sheet != null && file != null && rules != null;
 
-            AddBarButton(bar, "← К списку листов", 0f, 240f, AskBackToList, true);
+            var back = SoftUi.Button(bar, "← Листы", AskBackToList, SoftButtonKind.Ghost);
+            SoftUi.SetInk(back, ThemeRole.SpineMuted);
+            SoftUi.Hint(back, "К списку листов");
 
-            // «Изменить» ВСЕГДА, а не только когда чего-то не хватает. До задачи 11б дорога в мастер
-            // предлагалась одной кнопкой в полосе предупреждений — то есть ровно тому, у кого лист
-            // недособран; у законченного персонажа изменить класс или разложить прибавки было нечем
-            // вовсе, кроме как создать его заново.
-            AddBarButton(bar, "Изменить", 252f, 190f, BackToWizard, root != null);
-
-            // Кнопка гаснет там, где нажатие ничего не даст, — включённая кнопка, которая ничего не
-            // делает, читается как поломка. Случаев три, и все три настоящие:
-            //   20 уровень            — выше LevelPlanOps.LevelUp не пускает;
-            //   класса нет или он чужой — LevelUp не трогает файл вовсе, чтобы не поднять уровень
-            //                             по таблице, которой нет; кнопка выглядела бы сломанной;
-            //   уровень в файле меньше единицы — испорченный файл, где лист честно показывает 1
-            //                             (прижатое), а нажатие двигало бы −3 на −2 у всех на глазах.
-            // Ни одно из трёх не считает правило заново: LevelUp по-прежнему проверяет всё сам.
-            bool canRaise = live && sheet.Level < 20 && CurrentClass() != null && file.Level >= 1;
-            AddBarButton(bar, "Повысить уровень", 454f, 230f, RaiseLevel, canRaise);
-            AddBarButton(bar, "План прокачки ▸", 696f, 230f, () => OpenPlan(0), live);
-
-            AddBarButton(bar, "Сохранить как…", -250f, 240f, SaveAsThroughRoot, root != null);
-            AddBarButton(bar, "Сохранить", 0f, 240f, SaveThroughRoot, root != null, fromRight: true,
-                kind: SoftButtonKind.Primary);
-
-            if (root != null && !string.IsNullOrEmpty(root.CurrentPath))
+            if (sheet != null && file != null)
             {
-                var path = SoftUi.Label(bar, "Файл: " + root.CurrentPath, 13, TextAnchor.MiddleLeft);
-                ThemeService.Tag(path, Faint.Value);
-                var pathRt = path.rectTransform;
-                pathRt.anchorMin = new Vector2(0f, 1f);
-                pathRt.anchorMax = new Vector2(1f, 1f);
-                pathRt.pivot = new Vector2(0.5f, 1f);
-                pathRt.offsetMin = new Vector2(0f, -BarPathHeight);
-                pathRt.offsetMax = Vector2.zero;
+                BuildAvatar(bar);
+
+                var who = NewRect(bar, "Who", typeof(VerticalLayoutGroup));
+                var wv = who.GetComponent<VerticalLayoutGroup>();
+                wv.spacing = 2f;
+                wv.childControlWidth = true; wv.childControlHeight = true;
+                wv.childForceExpandWidth = true; wv.childForceExpandHeight = false;
+                var wle = SoftUi.LayoutOf(who.gameObject);
+                wle.preferredWidth = 420f;
+                wle.flexibleWidth = 0.01f;
+                var nameInput = AddInput(who, file.Name, "Без имени", v => file.Name = v,
+                    multiline: false, height: 36f, fontSize: 26, textColor: ThemeRole.SpineText);
+                // имя — как заголовок, а не как поле: заливка прозрачная, текст жирный
+                ThemeService.Tag(nameInput.GetComponent<Image>(), ThemeRole.Spine, 0f);
+                nameInput.textComponent.fontStyle = FontStyle.Bold;
+                nameInput.textComponent.fontSize = 26;
+                if (nameInput.placeholder is Text ph) { ph.fontSize = 26; ThemeService.Tag(ph, ThemeRole.SpineMuted); }
+                nameInput.onEndEdit.AddListener(_ => RequestRefresh());
+                SoftUi.Hint(nameInput, "Имя персонажа", "Нажмите, чтобы переименовать");
+                var subtitle = SoftUi.Label(who, Subtitle(), SoftMetrics.BodySize, ThemeRole.SpineMuted);
+                subtitle.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+                SoftUi.Label(bar, $"{sheet.Level} уровень", 16, ThemeRole.SpineHeading, bold: true);
+            }
+
+            var spacer = NewRect(bar, "Spacer");
+            SoftUi.LayoutOf(spacer.gameObject).flexibleWidth = 1f;
+
+            var right = NewRect(bar, "Actions", typeof(VerticalLayoutGroup));
+            var rv = right.GetComponent<VerticalLayoutGroup>();
+            rv.spacing = 8f;
+            rv.childAlignment = TextAnchor.MiddleRight;
+            rv.childControlWidth = true; rv.childControlHeight = true;
+            rv.childForceExpandWidth = false; rv.childForceExpandHeight = false;
+
+            var buttons = NewRect(right, "Buttons", typeof(HorizontalLayoutGroup));
+            var bh = buttons.GetComponent<HorizontalLayoutGroup>();
+            bh.spacing = 6f;
+            bh.childControlWidth = true; bh.childControlHeight = true;
+            bh.childForceExpandWidth = false; bh.childForceExpandHeight = false;
+            bool canRaise = live && sheet.Level < 20 && CurrentClass() != null && file.Level >= 1;
+            SpineButton(buttons, "Изменить", BackToWizard, root != null && file != null);
+            SpineButton(buttons, "Повысить уровень", RaiseLevel, canRaise);
+            SpineButton(buttons, "План прокачки ▸", () => OpenPlan(0), live);
+            SpineButton(buttons, "Сохранить как…", SaveAsThroughRoot, root != null);
+            var save = SoftUi.Button(buttons, "Сохранить", SaveThroughRoot, SoftButtonKind.Primary);
+            if (root == null) SoftUi.SetEnabled(save, false);
+
+            if (root != null)
+            {
+                string fileName = string.IsNullOrEmpty(root.CurrentPath)
+                    ? "ещё не сохранён" : System.IO.Path.GetFileName(root.CurrentPath);
+                string status = root.HasUnsavedChanges
+                    ? $"{fileName} · <color=#{ColorUtility.ToHtmlStringRGB(ThemeService.Get(ThemeRole.SpineHeading))}>есть несохранённые изменения</color>"
+                    : fileName;
+                var line = SoftUi.Label(right, status, SoftMetrics.CaptionSize, ThemeRole.SpineMuted, anchor: TextAnchor.MiddleRight);
+                line.supportRichText = true;
+                if (!string.IsNullOrEmpty(root.CurrentPath)) SoftUi.Hint(line, root.CurrentPath);
             }
         }
 
-        /// <summary>Кнопка нижней полосы. x отсчитывается слева, а при отрицательном значении (или при
-        /// fromRight) — справа; кнопки стоят на НИЖНЕМ ярусе полосы, над ними идёт путь к файлу.</summary>
-        void AddBarButton(Transform bar, string label, float x, float width, Action onClick, bool enabled,
-            bool fromRight = false, SoftButtonKind kind = SoftButtonKind.Normal)
+        static void SpineButton(Transform parent, string label, Action onClick, bool enabled)
         {
-            var btn = SoftUi.Button(bar, label, onClick, kind);
-            if (!enabled) SoftUi.SetEnabled(btn, false);
-            var rt = (RectTransform)btn.transform;
-            bool right = fromRight || x < 0f;
-            rt.anchorMin = new Vector2(right ? 1f : 0f, 0f);
-            rt.anchorMax = new Vector2(right ? 1f : 0f, 0f);
-            rt.pivot = new Vector2(right ? 1f : 0f, 0f);
-            rt.anchoredPosition = new Vector2(x, 0f);
-            rt.sizeDelta = new Vector2(width, BarButtonHeight);
-            var text = btn.GetComponentInChildren<Text>();
-            // Кегль сбавлен с двадцати: «← К списку листов» и «Повысить уровень» на 240 и 230 точках
-            // двадцатым не помещаются, а подпись набора переносит по словам — подпись уехала бы на вторую
-            // строку внутри кнопки высотой в одну.
-            if (text != null) text.fontSize = 17;
+            var b = SoftUi.Button(parent, label, onClick);
+            SoftUi.SetFill(b, ThemeRole.SpineRaised);
+            SoftUi.SetInk(b, ThemeRole.SpineText);
+            if (!enabled) SoftUi.SetEnabled(b, false);
         }
 
-        /// <summary>Повысить уровень: поднять номер, включить намеченное на нём и показать, что
-        /// предстоит выбрать.
-        ///
-        /// ПОРЯДОК ВАЖЕН. LevelUp только двигает номер; подкласс, намеченный заранее, остаётся
-        /// пометкой, пока ApplyPlanFor не перенесёт его в file.SubclassId, — без этого лист на третьем
-        /// уровне сказал бы «Подкласс не выбран» игроку, который выбрал его первым делом.
-        ///
-        /// ПЕРЕСЧЁТ, А НЕ ПЕРЕРИСОВКА, обеими дорогами: изменился уровень, а от него зависит всё —
-        /// мастерство, хиты, умения. Когда открывается панель, пересчёт откладывается до её закрытия
-        /// (лист под ней всё равно не виден), а когда выбирать нечего — делается сразу. Забудь мы
-        /// вторую дорогу, уровень поднимался бы молча.
-        ///
-        /// ПАНЕЛЬ ОТКРЫВАЕТСЯ, ТОЛЬКО ЕСЛИ ЕЙ ЕСТЬ ЧТО ПОКАЗАТЬ. LevelUp возвращает шаги трёх
-        /// видов, а панель плана умеет два — подкласс и повышение характеристик; про компетентность
-        /// она сказать не может ничего (у строки уровня ChoiceKind остаётся пустым, и внутри
-        /// показывать нечего). Раньше третий вид был недостижим: у единственного класса с
-        /// компетентностью, Плута, она на 1 уровне, а LevelUp сравнивает со СЛЕДУЮЩИМ — то есть с
-        /// двойкой и выше. Теперь у Барда, Волшебника и Следопыта компетентность на 2 уровне, и
-        /// Бард 1 уровня по кнопке получал пустую панель, в которой нечего выбрать.
-        ///
-        /// Дорога к выбору компетентности прежняя и другая: строка «Чего не хватает» на листе плюс
-        /// кнопка «Изменить», ведущая в мастер. Отдельного экрана для неё нет намеренно.</summary>
+        /// <summary>Портрет 60 × 60 на spine-raised; без картинки — первая буква имени. Нажатие: нет
+        /// портрета — сразу выбор файла; есть — окно «Заменить… / Убрать».</summary>
+        void BuildAvatar(Transform bar)
+        {
+            var rt = NewRect(bar, "Avatar");
+            var plate = SoftUi.Plate(rt.gameObject, ThemeRole.SpineRaised, SoftMetrics.CardRadius);
+            var le = SoftUi.LayoutOf(rt.gameObject);
+            le.minWidth = le.preferredWidth = AvatarSide;
+            le.minHeight = le.preferredHeight = AvatarSide;
+            if (portrait != null)
+            {
+                var pic = NewRect(rt, "Picture", typeof(Image));
+                pic.anchorMin = Vector2.zero; pic.anchorMax = Vector2.one;
+                pic.offsetMin = new Vector2(3f, 3f); pic.offsetMax = new Vector2(-3f, -3f);
+                var img = pic.GetComponent<Image>();
+                img.sprite = portrait;
+                img.preserveAspect = true;
+                img.raycastTarget = false;
+            }
+            else
+            {
+                var letter = SoftUi.Label(rt, WorldGen.PlayerPrep.Data.SheetCardText.Initial(file.Name), 28,
+                    ThemeRole.SpineText, bold: true, anchor: TextAnchor.MiddleCenter);
+                letter.raycastTarget = false;
+                StretchInside(letter.rectTransform);
+            }
+            var btn = rt.gameObject.AddComponent<Button>();
+            btn.targetGraphic = plate;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(PortraitMenu);
+            SoftUi.Hint(rt, "Портрет", portrait != null ? "Заменить или убрать портрет" : "Выбрать картинку для портрета");
+        }
+
+        void PortraitMenu()
+        {
+            bool hasPortrait = file.Portrait != null && file.Portrait.Length > 0;
+            if (!hasPortrait) { PickPortrait(); return; }
+            SoftDialog.Show(this, "Портрет", "Заменить картинку или убрать портрет с листа?", null,
+                new SoftDialog.Choice("Отмена", SoftButtonKind.Normal, null),
+                new SoftDialog.Choice("Убрать", SoftButtonKind.Danger, () => SetPortrait(null)),
+                new SoftDialog.Choice("Заменить…", SoftButtonKind.Primary, PickPortrait));
+        }
+
         void RaiseLevel()
         {
             if (file == null || rules == null) return;
@@ -739,83 +767,10 @@ namespace WorldGen.PlayerPrep.Rendering
             var root = PlayerPrepScreenController.Instance;
             if (root == null) return;
             root.SaveCurrentAs();
-            Rebuild();   // показать новый путь в нижней полосе
+            Rebuild();   // показать новый путь в шапке
         }
 
         // ── Шапка ────────────────────────────────────────────────────────────────
-
-        /// <summary>Шапка листа: портрет, имя, подзаголовок. Имя и портрет ПРАВЯТСЯ ПРЯМО ЗДЕСЬ —
-        /// «из-за опечатки в имени гонять восемь шагов мастера глупо» (ДМ, задача 11б).
-        ///
-        /// Имя набирается БЕЗ ПЕРЕСБОРКИ ЛИСТА: onValueChanged кладёт букву в файл и на этом всё.
-        /// Позови он Rebuild — каждая набранная буква уничтожала бы поле вместе с кареткой и фокусом,
-        /// и имя длиннее одного знака набрать было бы физически нельзя.
-        ///
-        /// ПО ОКОНЧАНИИ ПРАВКИ — Refresh, а не Rebuild и не молчание. От имени зависит полоса
-        /// предупреждений: пустое имя даёт «Чего не хватает: Имя не задано»
-        /// (SheetMathSkills.cs:120), а строит эту строку чистый слой в SheetMath.Compute, то есть
-        /// пересчёт. Перерисовка по уже посчитанному оставила бы полосу висеть над листом, у которого
-        /// имя уже вписано.</summary>
-        void BuildHeader(Transform content)
-        {
-            var row = AddRow(content, PortraitSide);
-
-            var portraitRt = NewRect(row, "Portrait", typeof(Image));
-            var le = SoftUi.LayoutOf(portraitRt.gameObject);
-            le.minWidth = PortraitSide;
-            le.preferredWidth = PortraitSide;
-            le.flexibleWidth = 0f;
-            var image = portraitRt.GetComponent<Image>();
-            if (portrait != null)
-            {
-                image.sprite = portrait;
-                image.preserveAspect = true;
-            }
-            else
-            {
-                SoftUi.Plate(image.gameObject, PlaceholderFill.Value, SoftMetrics.ControlRadius);
-                var hint = SoftUi.Label(portraitRt, "портрет\nне выбран", 13, TextAnchor.MiddleCenter);
-                ThemeService.Tag(hint, Faint.Value);
-                var hintRt = hint.rectTransform;
-                hintRt.anchorMin = Vector2.zero;
-                hintRt.anchorMax = Vector2.one;
-                hintRt.offsetMin = Vector2.zero;
-                hintRt.offsetMax = Vector2.zero;
-            }
-
-            // Кнопки портрета — в СВОЕЙ колонке. Высоты внутри неё слушаются, потому что у Column
-            // childForceExpandHeight = false; положи мы их прямо в строку — не слушались бы вовсе
-            // (см. оговорку в AddNumberRow).
-            var actions = Column(row, "PortraitActions");
-            var actionsLe = SoftUi.LayoutOf(actions.gameObject);
-            actionsLe.minWidth = PortraitActionsWidth;
-            actionsLe.preferredWidth = PortraitActionsWidth;
-            actionsLe.flexibleWidth = 0f;
-            AddStackedButton(actions, "Портрет…", PickPortrait, true);
-            bool hasPortrait = file.Portrait != null && file.Portrait.Length > 0;
-            // «Убрать» гаснет, когда убирать нечего: включённая кнопка, которая ничего не делает,
-            // читается как поломка.
-            AddStackedButton(actions, "Убрать портрет", () => SetPortrait(null), hasPortrait);
-
-            var column = Column(row, "Who");
-            var columnLe = SoftUi.LayoutOf(column.gameObject);
-            columnLe.preferredWidth = 0f;
-            columnLe.flexibleWidth = 1f;
-
-            var nameInput = AddInput(column, file.Name, "Без имени", v => file.Name = v,
-                multiline: false, height: 46f, fontSize: 28, textColor: Accent);
-            nameInput.onEndEdit.AddListener(_ => RequestRefresh());
-            var subtitle = AddLabel(column, Subtitle(), 17, Muted);
-            SoftUi.LayoutOf(subtitle.gameObject).preferredHeight = 26f;
-        }
-
-        static void AddStackedButton(Transform column, string label, Action onClick, bool enabled)
-        {
-            var btn = SoftUi.Button(column, label, onClick, enabled);
-            SoftUi.LayoutOf(btn.gameObject).preferredHeight = 42f;
-            var text = btn.GetComponentInChildren<Text>();
-            if (text != null) text.fontSize = 16;
-        }
 
         /// <summary>Выбрать портрет. Отменённый диалог отдаёт null, и затирать им уже выбранный
         /// портрет нельзя: отмена значит «ничего не менять», а не «убрать» — убирает отдельная
@@ -1025,7 +980,7 @@ namespace WorldGen.PlayerPrep.Rendering
             var downText = down.GetComponentInChildren<Text>();
             if (downText != null) downText.fontSize = 18;
 
-            var hint = AddLabel(row, "повышается кнопкой «Повысить уровень» внизу листа", 14, Faint);
+            var hint = AddLabel(row, "повышается кнопкой «Повысить уровень» в шапке листа", 14, Faint);
             var hintLe = SoftUi.LayoutOf(hint.gameObject);
             hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
             hintLe.flexibleWidth = 1f;

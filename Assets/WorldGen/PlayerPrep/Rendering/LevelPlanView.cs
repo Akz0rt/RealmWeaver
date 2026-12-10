@@ -34,14 +34,13 @@ namespace WorldGen.PlayerPrep.Rendering
 
         static GameObject activeGO;
 
-        const float PanelWidth = 1240f;
-        /// <summary>Поля сверху и снизу. Высоты у панели своей нет — она берёт «сколько есть минус
-        /// эти поля», см. BuildChrome.</summary>
-        const float PanelMarginY = 46f;
-        const float HeadHeight = 58f;
+        /// <summary>Выдвижная панель справа на всю высоту (макет p08: 620 на экране 1440 — на холсте
+        /// шириной 1920 это ≈ 820).</summary>
+        const float PanelWidth = 820f;
+        const float HeadHeight = 112f;
         const float RowHeight = 34f;
         const float LevelWidth = 62f;
-        const float ChoiceWidth = 430f;
+        const float ChoiceWidth = 280f;
 
         /// <summary>Заведомо больше любой строки панели — та же уловка и по той же причине, что
         /// SheetView.StretchWidth: вертикальная раскладка отдаёт ребёнку Clamp(ширина колонки, min,
@@ -142,51 +141,61 @@ namespace WorldGen.PlayerPrep.Rendering
             backdrop.anchorMax = Vector2.one;
             backdrop.offsetMin = Vector2.zero;
             backdrop.offsetMax = Vector2.zero;
-            ThemeService.Tag(backdrop.GetComponent<Image>(), ThemeRole.Bg, 0.75f);
+            ThemeService.Tag(backdrop.GetComponent<Image>(), ThemeRole.Scrim);
 
-            // ВЫСОТА ОТ ЭКРАНА, А НЕ ПОСТОЯННАЯ. У холста matchWidthOrHeight = 0, то есть в опорных
-            // единицах ширина всегда 1920, а высота — 1920 / пропорция экрана: на 16:9 это 1080, а на
-            // 21:9 всего 823. Панель на постоянных 900 точках вылезала бы за экран целиком, вместе с
-            // «Закрыть». Растягивание по вертикали с полями (anchorMin.y = 0, anchorMax.y = 1,
-            // sizeDelta.y = −2×поля) даёт высоту «сколько есть минус поля» при любой пропорции.
-            // Ширина остаётся постоянной: она-то как раз от пропорции не зависит.
             var panel = NewRect(transform, "Plan", typeof(Image));
-            panel.anchorMin = new Vector2(0.5f, 0f);
-            panel.anchorMax = new Vector2(0.5f, 1f);
-            panel.pivot = new Vector2(0.5f, 0.5f);
-            panel.sizeDelta = new Vector2(PanelWidth, -2f * PanelMarginY);
+            panel.anchorMin = new Vector2(1f, 0f);
+            panel.anchorMax = new Vector2(1f, 1f);
+            panel.pivot = new Vector2(1f, 0.5f);
+            panel.sizeDelta = new Vector2(PanelWidth, 0f);
             panel.anchoredPosition = Vector2.zero;
-            SoftUi.Plate(panel.gameObject, PanelFill.Value, SoftMetrics.CardRadius);
+            // Своя заливка панели прозрачна (ловит клики, чтобы они не закрывали план): дети рисуются
+            // поверх родителя, поэтому тень — первым слоем, а поверхность — слоем за ней.
+            ThemeService.Tag(panel.GetComponent<Image>(), PanelFill.Value, 0f);
+            const int blur = 24;
+            var shadow = SoftUi.Layer(panel, "Shadow", SoftSprites.Shadow(0, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur);
+            shadow.rectTransform.offsetMax = new Vector2(0f, blur);
+            SoftUi.Layer(panel, "Fill", null, PanelFill.Value);
 
-            var title = SoftUi.Title(panel, "План прокачки", 20);
-            var titleRt = title.rectTransform;
-            titleRt.anchorMin = new Vector2(0f, 1f);
-            titleRt.anchorMax = new Vector2(0f, 1f);
-            titleRt.pivot = new Vector2(0f, 1f);
-            titleRt.anchoredPosition = new Vector2(20f, -14f);
-            titleRt.sizeDelta = new Vector2(640f, 32f);
+            // Шапка: надзаголовок «План прокачки», «Класс · уровни 1–20», пояснение; справа «Закрыть».
+            var cls = rules == null || file == null ? null : rules.Classes.FirstOrDefault(c => c.Id == file.ClassId);
+            var head = NewRect(panel, "Head", typeof(VerticalLayoutGroup));
+            head.anchorMin = new Vector2(0f, 1f);
+            head.anchorMax = new Vector2(1f, 1f);
+            head.pivot = new Vector2(0.5f, 1f);
+            head.offsetMin = new Vector2(24f, -HeadHeight);
+            head.offsetMax = new Vector2(-180f, -22f);
+            var hv = head.GetComponent<VerticalLayoutGroup>();
+            hv.spacing = 2f;
+            hv.childControlWidth = true; hv.childControlHeight = true;
+            hv.childForceExpandWidth = true; hv.childForceExpandHeight = false;
+            SoftUi.Label(head, "План прокачки", 15, ThemeRole.Accent);
+            SoftUi.Label(head, cls == null ? "Уровни 1–20" : $"{cls.Name} · уровни 1–20", SoftMetrics.TitleL, ThemeRole.Txt, bold: true);
+            SoftUi.Label(head, "Выборы сохраняются в листе и применяются при «Повысить уровень».",
+                SoftMetrics.SmallSize, ThemeRole.Mut);
+
+            var rule = NewRect(panel, "Rule", typeof(Image));
+            rule.anchorMin = new Vector2(0f, 1f);
+            rule.anchorMax = new Vector2(1f, 1f);
+            rule.pivot = new Vector2(0.5f, 1f);
+            rule.sizeDelta = new Vector2(0f, 1f);
+            rule.anchoredPosition = new Vector2(0f, -HeadHeight - 8f);
+            ThemeService.Tag(rule.GetComponent<Image>(), ThemeRole.Border);
 
             var close = SoftUi.Button(panel, "Закрыть", Close);
             var closeRt = (RectTransform)close.transform;
             closeRt.anchorMin = new Vector2(1f, 1f);
             closeRt.anchorMax = new Vector2(1f, 1f);
             closeRt.pivot = new Vector2(1f, 1f);
-            closeRt.anchoredPosition = new Vector2(-20f, -12f);
-            closeRt.sizeDelta = new Vector2(140f, SoftMetrics.ControlHeight);
+            closeRt.anchoredPosition = new Vector2(-24f, -22f);
+            closeRt.sizeDelta = new Vector2(120f, SoftMetrics.ControlHeight);
 
-            // Прокрутка обязательна: строк двадцать, а под раскрытой ячейкой ещё список вариантов —
-            // на 900 точках это не помещается никогда. Связка ScrollRect + Viewport(RectMask2D) +
-            // Content(VLG + ContentSizeFitter) — та же, что у SheetView.BuildBody.
-            //
-            // ContentSizeFitter на САМОЙ панели не годится, в отличие от UnsavedChangesPrompt: у той
-            // высота идёт от содержимого потому, что прокрутки внутри нет вовсе, а прокрутке нужен
-            // прямоугольник заданного размера — иначе она растёт вместе с содержимым и не прокручивает
-            // ничего.
             var scrollRt = NewRect(panel, "Body", typeof(ScrollRect));
             scrollRt.anchorMin = Vector2.zero;
             scrollRt.anchorMax = Vector2.one;
-            scrollRt.offsetMin = new Vector2(20f, 20f);
-            scrollRt.offsetMax = new Vector2(-20f, -HeadHeight);
+            scrollRt.offsetMin = new Vector2(12f, 12f);
+            scrollRt.offsetMax = new Vector2(-12f, -(HeadHeight + 16f));
             var scroll = scrollRt.GetComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
