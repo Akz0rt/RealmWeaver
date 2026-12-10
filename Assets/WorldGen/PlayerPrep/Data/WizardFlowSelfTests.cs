@@ -110,6 +110,25 @@ namespace WorldGen.PlayerPrep.Data
             Done(ok);
         }
 
+        [ContextMenu("Self-Test: поток — шаги 5–9")]
+        public void SelfTestMissingLaterSteps()
+        {
+            var r = World();
+            var f = new CharacterFile { RulesId = "t", ClassId = "rogue" };
+            r.Classes.First(c => c.Id == "rogue").SkillPickCount = 1;
+            r.Classes.First(c => c.Id == "rogue").SkillChoices.Add("stealth");
+            r.Languages = new List<LanguageDef> { new LanguageDef { Id = "common", Name = "Общий" },
+                new LanguageDef { Id = "elvish", Name = "Эльфийский" }, new LanguageDef { Id = "giant", Name = "Великаний" } };
+            var m4 = WizardFlow.Missing(f, r, 4); var m5 = WizardFlow.Missing(f, r, 5);
+            var m6 = WizardFlow.Missing(f, r, 6); var m7 = WizardFlow.Missing(f, r, 7); var m8 = WizardFlow.Missing(f, r, 8);
+            f.SkillIds.Add("stealth"); f.Languages.AddRange(new[] { "elvish", "giant" }); f.Name = "Ива";
+            bool ok = m4.Contains("навыки класса") && m5.Contains("языки") && m6.Count == 0 && m7.Count == 0
+                   && m8.Contains("имя") && WizardFlow.Missing(f, r, 4).Count == 0 && WizardFlow.Missing(f, r, 5).Count == 0
+                   && WizardFlow.Missing(f, r, 8).Count == 0;
+            if (!ok) Debug.LogError($"FAIL шаги 5–9: {J(m4)} {J(m5)} {J(m6)} {J(m7)} {J(m8)}");
+            Done(ok);
+        }
+
         static void Done(bool ok, [System.Runtime.CompilerServices.CallerMemberName] string name = null)
         { if (ok) Debug.Log($"PASS {name}"); }
     }

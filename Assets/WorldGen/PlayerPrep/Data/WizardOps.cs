@@ -364,7 +364,8 @@ namespace WorldGen.PlayerPrep.Data
             AbilityOps.DropForeignBackgroundBumps(file, next);
         }
 
-        /// <summary>Смена вида. Языки НЕ трогаются: по правилам 2024 их выбирает персонаж, а не вид.
+        /// <summary>Смена вида. Выбранные языки остаются (по правилам 2024 их выбирает персонаж), кроме
+        /// тех, что новый вид даёт сам: иначе язык числился бы дважды и съел бы выбор.
         /// CustomRace остаётся в файле нетронутым: показывается он только при RaceId == "custom", а
         /// стереть его значило бы потерять набранное игроком при случайном щелчке.</summary>
         public static void ApplyRaceChange(CharacterFile file, RulesData rules, string newRaceId)
@@ -372,6 +373,8 @@ namespace WorldGen.PlayerPrep.Data
             if (file == null || rules == null) return;
             if (newRaceId != "custom" && rules.Races.All(x => x.Id != newRaceId)) return;
             file.RaceId = newRaceId;
+            var own = CharacterRules.RaceOf(file, rules)?.LanguageIds;
+            if (own != null) file.Languages.RemoveAll(own.Contains);
             PruneChoices(file, rules);
         }
 

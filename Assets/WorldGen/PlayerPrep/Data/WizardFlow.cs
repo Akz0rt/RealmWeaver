@@ -42,7 +42,7 @@ namespace WorldGen.PlayerPrep.Data
         }
 
         /// <summary>Имена недостающего на шаге, по-русски, с маленькой буквы. Пусто — шаг полон.
-        /// Этап 2 знает шаги 0–3; для 4–8 пока пусто (этап 3 дополнит).</summary>
+        /// Шаги 6 (снаряжение: наборы А по умолчанию) и 7 (биография) необязательны.</summary>
         public static List<string> Missing(CharacterFile f, RulesData r, int step)
         {
             var m = new List<string>();
@@ -91,6 +91,16 @@ namespace WorldGen.PlayerPrep.Data
                     if (!AbilityOps.BackgroundBumpsComplete(f)) m.Add("прибавки предыстории");
                     break;
                 }
+                case 4:
+                    if (StepRules.ClassSkillPicksLeft(f, r) > 0) m.Add("навыки класса");
+                    if (StepRules.ExpertisePicksLeft(f, r) > 0) m.Add("компетентность");
+                    break;
+                case 5:
+                    if (StepRules.LanguagePicksLeft(f, r) > 0) m.Add("языки");
+                    break;
+                case 8:
+                    if (string.IsNullOrWhiteSpace(f.Name)) m.Add("имя");
+                    break;
             }
             return m;
         }
