@@ -27,9 +27,17 @@ namespace WorldGen.Rendering
         MapSizePreset selectedSize = MapSizePreset.Medium;
         LandShapePreset selectedShape = LandShapePreset.Continent;
 
-        RectTransform cardRect;
-        RectTransform contentRect;
-        float cardTargetWidth;
+        Text draftLine;
+        GameObject returnButton;
+        readonly Image[] sizeTiles = new Image[3];
+        readonly Text[][] sizeTexts = new Text[3][];
+        readonly Image[] shapeTiles = new Image[3];
+        readonly Text[][] shapeTexts = new Text[3][];
+
+        static readonly string[] SizeNames = { "Малый", "Средний", "Большой" };
+        static readonly string[] SizeSubs = { "≈ 2 000 клеток", "≈ 8 000 клеток", "≈ 20 000 клеток" };
+        static readonly string[] ShapeNames = { "Материк", "Архипелаг", "Острова" };
+        static readonly string[] ShapeSubs = { "одна большая земля", "несколько крупных", "россыпь малых" };
 
         void Awake()
         {
@@ -66,6 +74,10 @@ namespace WorldGen.Rendering
 
         // ── Build ────────────────────────────────────────────────────────────────
 
+        /// <summary>«Стол картографа» (s02): слева тёмная колонка 400 с настройками, справа лист-черновик
+        /// и строка с главной кнопкой. Своих «назад» у формы два: на главный экран и — если мир уже
+        /// есть — обратно к нему (раньше это жило только в меню «Файл», а его на этом экране не видно:
+        /// столбец ДМ выключен вместе с рабочим пространством).</summary>
         void BuildUI()
         {
             var canvasGO = new GameObject("GenerationScreenCanvas");
@@ -75,108 +87,211 @@ namespace WorldGen.Rendering
             canvas.sortingOrder = 50; // below ProjectMenuBar's popups (100+)
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
-            var canvasTransform = canvasGO.transform;
+            var root = canvasGO.transform;
 
-            var bgGO = new GameObject("Backdrop");
-            bgGO.transform.SetParent(canvasTransform, false);
-            var bgImg = bgGO.AddComponent<Image>();
-            ThemeService.Tag(bgImg, ThemeRole.Bg);
-            var bgRect = bgGO.GetComponent<RectTransform>();
-            bgRect.anchorMin = Vector2.zero;
-            bgRect.anchorMax = Vector2.one;
-            bgRect.sizeDelta = Vector2.zero;
+            var bgGO = new GameObject("Backdrop", typeof(RectTransform), typeof(Image));
+            bgGO.transform.SetParent(root, false);
+            Fill((RectTransform)bgGO.transform);
+            ThemeService.Tag(bgGO.GetComponent<Image>(), ThemeRole.Spine);
 
-            // «Мягкий» вид (макет A-v2): карточка уже прежних 560 — компактнее, без рамки и тени,
-            // от фона её отделяет только оттенок Panel. Прокрутка осталась: на низком окне карточка
-            // ужимается по высоте, и содержимое едет внутри неё.
-            cardTargetWidth = Mathf.Min(420f, Screen.width - 40f);
+            // ── слева: настройки ──
+            var aside = SoftUi.Node("Aside", root);
+            aside.anchorMin = new Vector2(0f, 0f); aside.anchorMax = new Vector2(0f, 1f); aside.pivot = new Vector2(0f, 0.5f);
+            aside.sizeDelta = new Vector2(AsideWidth, 0f); aside.anchoredPosition = Vector2.zero;
+            var av = aside.gameObject.AddComponent<VerticalLayoutGroup>();
+            av.padding = new RectOffset(32, 32, 28, 28);
+            av.spacing = 26f;
+            av.childControlWidth = true; av.childControlHeight = true;
+            av.childForceExpandWidth = true; av.childForceExpandHeight = false;
 
-            var cardGO = new GameObject("GenerationCard", typeof(RectTransform));
-            cardGO.transform.SetParent(canvasTransform, false);
-            SoftUi.Plate(cardGO, ThemeRole.Panel, SoftMetrics.CardRadius);
-            cardRect = cardGO.GetComponent<RectTransform>();
-            cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-            cardRect.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRect.sizeDelta = new Vector2(cardTargetWidth, 0f);
-            cardRect.anchoredPosition = Vector2.zero;
+            var nav = SoftUi.Node("Nav", aside);
+            var nh = nav.gameObject.AddComponent<HorizontalLayoutGroup>();
+            nh.spacing = 16f; nh.childAlignment = TextAnchor.MiddleLeft;
+            nh.childControlWidth = true; nh.childControlHeight = true;
+            nh.childForceExpandWidth = false; nh.childForceExpandHeight = false;
+            var home = SoftUi.Button(nav, "← Главный экран", AskGoHome, SoftButtonKind.Ghost);
+            SoftUi.SetInk(home, ThemeRole.SpineMuted);
+            var back = SoftUi.Button(nav, "Вернуться к текущему миру", () => controller?.CancelNewWorldRequest(), SoftButtonKind.Ghost);
+            SoftUi.SetInk(back, ThemeRole.SpineMuted);
+            returnButton = back.gameObject;
 
-            var scrollRect = cardGO.AddComponent<ScrollRect>();
-            scrollRect.horizontal = false;
-            scrollRect.vertical = true;
-            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            var head = Group(aside, 6f);
+            SoftUi.Label(head, "Стол картографа", 16, ThemeRole.SpineHeading, bold: true);
+            SoftUi.Label(head, "Новый мир", 40, ThemeRole.SpineText, bold: true);
+            SoftUi.Label(head, "Задайте форму и размер — генератор поднимет горы, проложит реки, рассчитает климат и сезоны.",
+                15, ThemeRole.SpineMuted);
 
-            var viewportGO = new GameObject("Viewport");
-            viewportGO.transform.SetParent(cardGO.transform, false);
-            viewportGO.AddComponent<RectMask2D>();
-            var viewportRect = viewportGO.GetComponent<RectTransform>();
-            viewportRect.anchorMin = Vector2.zero;
-            viewportRect.anchorMax = Vector2.one;
-            viewportRect.offsetMin = Vector2.zero;
-            viewportRect.offsetMax = Vector2.zero;
-            scrollRect.viewport = viewportRect;
+            var size = Group(aside, 8f);
+            SoftUi.Label(size, "Размер карты", 15, ThemeRole.SpineMuted, bold: true);
+            TileRow(size, SizeNames, SizeSubs, sizeTiles, sizeTexts, i => { selectedSize = (MapSizePreset)i; RefreshChoices(); });
 
-            var contentGO = new GameObject("Content");
-            contentGO.transform.SetParent(viewportGO.transform, false);
-            var layout = contentGO.AddComponent<VerticalLayoutGroup>();
-            int pad = SoftMetrics.CardPadding;
-            layout.padding = new RectOffset(pad, pad, pad, pad);
-            layout.spacing = SoftMetrics.FieldGap;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandHeight = false;
-            contentGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            contentRect = contentGO.GetComponent<RectTransform>();
-            contentRect.anchorMin = new Vector2(0f, 1f);
-            contentRect.anchorMax = new Vector2(1f, 1f);
-            contentRect.pivot = new Vector2(0.5f, 1f);
-            contentRect.sizeDelta = Vector2.zero;
-            scrollRect.content = contentRect;
+            var shape = Group(aside, 8f);
+            SoftUi.Label(shape, "Форма суши", 15, ThemeRole.SpineMuted, bold: true);
+            TileRow(shape, ShapeNames, ShapeSubs, shapeTiles, shapeTexts, i => { selectedShape = (LandShapePreset)i; RefreshChoices(); });
 
-            var t = contentGO.transform;
-            var head = Group(t, 2f);
-            SoftUi.Title(head, "Создать карту мира", 16);
-            SoftUi.Label(head, "Карта ещё не сгенерирована", SoftMetrics.SmallSize - 1, ThemeRole.Mut);
-            SoftUi.Paragraph(t, "Высоты, биомы, климат и сезоны. " +
-                                "Настройте параметры или начните со случайного сида.");
-
-            var seed = Group(t, 6f);
-            SoftUi.FieldLabel(seed, "Сид");
+            var seed = Group(aside, 8f);
+            SoftUi.Label(seed, "Сид — номер мира", 15, ThemeRole.SpineMuted, bold: true);
             var seedRow = SoftUi.Node("SeedRow", seed);
             var rowLayout = seedRow.gameObject.AddComponent<HorizontalLayoutGroup>();
             rowLayout.spacing = 8f;
-            rowLayout.childControlWidth = true;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childControlHeight = true;
-            rowLayout.childForceExpandHeight = true;
-            seedField = SoftUi.Field(seedRow, RandomSeedString());
-            SoftUi.Button(seedRow, "↻ Случайно", () => seedField.text = RandomSeedString());
+            rowLayout.childControlWidth = true; rowLayout.childForceExpandWidth = false;
+            rowLayout.childControlHeight = true; rowLayout.childForceExpandHeight = true;
+            SoftUi.LayoutOf(seedRow.gameObject).preferredHeight = 44f;
+            seedField = BuildSeedField(seedRow);
+            var dice = SoftUi.Button(seedRow, "Бросить кости", () => seedField.text = RandomSeedString());
+            SoftUi.SetFill(dice, ThemeRole.SpineRaised);
+            SoftUi.SetInk(dice, ThemeRole.SpineText);
+            SoftUi.Label(seed, "Один и тот же сид с теми же настройками всегда даёт тот же мир.", 12, ThemeRole.SpineMuted);
 
-            var size = Group(t, 6f);
-            SoftUi.FieldLabel(size, "Размер карты");
-            SoftUi.Segments(size, new[] { "Малый", "Средний", "Большой" }, (int)selectedSize,
-                i => selectedSize = (MapSizePreset)i);
+            // ── справа: лист-черновик и строка действий ──
+            var main = SoftUi.Node("Main", root);
+            main.anchorMin = Vector2.zero; main.anchorMax = Vector2.one;
+            main.offsetMin = new Vector2(AsideWidth, 28f); main.offsetMax = new Vector2(-32f, -28f);
 
-            var shape = Group(t, 6f);
-            SoftUi.FieldLabel(shape, "Форма суши");
-            SoftUi.Segments(shape, new[] { "Материк", "Архипелаг", "Острова" }, (int)selectedShape,
-                i => selectedShape = (LandShapePreset)i);
+            var sheet = SoftUi.Node("Sheet", main);
+            sheet.anchorMin = Vector2.zero; sheet.anchorMax = Vector2.one;
+            sheet.offsetMin = new Vector2(0f, 52f + 20f); sheet.offsetMax = Vector2.zero;
+            SoftUi.Plate(sheet.gameObject, ThemeRole.MapOcean, 18).raycastTarget = false;
+            InsetRing(sheet, 14f, 8, 1.5f, 0.55f);
+            InsetRing(sheet, 20f, 6, 1f, 0.35f);
+            var caption = SoftUi.Node("Caption", sheet);
+            caption.anchorMin = caption.anchorMax = new Vector2(0f, 1f); caption.pivot = new Vector2(0f, 1f);
+            caption.anchoredPosition = new Vector2(40f, -36f); caption.sizeDelta = new Vector2(700f, 60f);
+            var cv = caption.gameObject.AddComponent<VerticalLayoutGroup>();
+            cv.spacing = 2f; cv.childControlWidth = true; cv.childControlHeight = true;
+            cv.childForceExpandWidth = true; cv.childForceExpandHeight = false;
+            SoftUi.Label(caption, "Карта ещё не сгенерирована", 22, ThemeRole.Txt, bold: true);
+            draftLine = SoftUi.Label(caption, "", SoftMetrics.SmallSize, ThemeRole.Mut);
 
-            SoftUi.Button(t, "Сгенерировать карту", OnGenerateClicked, SoftButtonKind.Primary);
-            SoftUi.Label(t, "или", SoftMetrics.SmallSize - 1, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
-            SoftUi.Button(t, "Открыть проект…", () => projectMenuBar?.TriggerOpenFromExternal());
+            var actions = SoftUi.Node("Actions", main);
+            actions.anchorMin = new Vector2(0f, 0f); actions.anchorMax = new Vector2(1f, 0f); actions.pivot = new Vector2(0.5f, 0f);
+            actions.sizeDelta = new Vector2(0f, 52f); actions.anchoredPosition = Vector2.zero;
+            var ah = actions.gameObject.AddComponent<HorizontalLayoutGroup>();
+            ah.spacing = 16f; ah.childAlignment = TextAnchor.MiddleLeft;
+            ah.childControlWidth = true; ah.childControlHeight = true;
+            ah.childForceExpandWidth = false; ah.childForceExpandHeight = false;
+            var hint = SoftUi.Label(actions, "Высоты, биомы, климат и сезоны. Генерация займёт несколько секунд.",
+                SoftMetrics.SmallSize, ThemeRole.SpineMuted);
+            SoftUi.LayoutOf(hint.gameObject).flexibleWidth = 1f;
+            var open = SoftUi.Button(actions, "или Открыть проект…", () => projectMenuBar?.TriggerOpenFromExternal());
+            SoftUi.SetFill(open, ThemeRole.SpineRaised);
+            SoftUi.SetInk(open, ThemeRole.SpineText);
+            SoftUi.LayoutOf(open.gameObject).preferredHeight = 48f;
+            var go = SoftUi.Button(actions, "Сгенерировать карту", OnGenerateClicked, SoftButtonKind.Primary);
+            SoftUi.MakeLarge(go);
+            SoftUi.LayoutOf(go.gameObject).preferredHeight = 52f;
 
-            ApplyCardHeight();
+            seedField.onValueChanged.AddListener(_ => RefreshDraftLine());
+            RefreshChoices();
         }
 
-        void ApplyCardHeight()
+        const float AsideWidth = 400f;
+
+        void OnEnable()
         {
-            Canvas.ForceUpdateCanvases();
-            float contentHeight = LayoutUtility.GetPreferredHeight(contentRect);
-            const float screenMargin = 40f;
-            float maxHeight = Screen.height - screenMargin * 2f;
-            cardRect.sizeDelta = new Vector2(cardTargetWidth, Mathf.Min(contentHeight, maxHeight));
+            // «Вернуться к текущему миру» — только когда мир есть (форму открыли через «Создать новый мир»).
+            if (returnButton != null) returnButton.SetActive(controller != null && controller.HasWorld);
         }
+
+        void AskGoHome()
+        {
+            WorldGen.Notes.Rendering.ConfirmDialog.Show(SoftUi.Font, "Выйти на главный экран?",
+                "Несохранённые изменения проекта будут потеряны.", "Выйти",
+                ok => { if (ok) UnityEngine.SceneManagement.SceneManager.LoadScene("Home"); }, danger: false);
+        }
+
+        void TileRow(Transform parent, string[] names, string[] subs, Image[] tiles, Text[][] texts, Action<int> pick)
+        {
+            var row = SoftUi.Node("Tiles", parent);
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 8f;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = true; h.childForceExpandHeight = true;
+            SoftUi.LayoutOf(row.gameObject).preferredHeight = 64f;
+            for (int i = 0; i < names.Length; i++)
+            {
+                int idx = i;
+                var tile = SoftUi.Node("Tile_" + names[i], row);
+                var img = SoftUi.Plate(tile.gameObject, ThemeRole.SpineRaised, SoftMetrics.ChoiceRadius);
+                var btn = tile.gameObject.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.transition = Selectable.Transition.None;
+                btn.onClick.AddListener(() => pick(idx));
+                var v = tile.gameObject.AddComponent<VerticalLayoutGroup>();
+                v.padding = new RectOffset(10, 10, 10, 10);
+                v.spacing = 2f; v.childAlignment = TextAnchor.MiddleLeft;
+                v.childControlWidth = true; v.childControlHeight = true;
+                v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+                var title = SoftUi.Label(tile, names[i], 16, ThemeRole.SpineText, bold: true);
+                var sub = SoftUi.Label(tile, subs[i], 12, ThemeRole.SpineMuted);
+                tiles[i] = img;
+                texts[i] = new[] { title, sub };
+            }
+        }
+
+        void RefreshChoices()
+        {
+            Paint(sizeTiles, sizeTexts, (int)selectedSize);
+            Paint(shapeTiles, shapeTexts, (int)selectedShape);
+            RefreshDraftLine();
+        }
+
+        /// <summary>Выбранная плитка — tool-active (как выбранный инструмент на тёмном), прочие — spine-raised.</summary>
+        static void Paint(Image[] tiles, Text[][] texts, int chosen)
+        {
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                if (tiles[i] == null) continue;
+                bool on = i == chosen;
+                ThemeService.Tag(tiles[i], on ? ThemeRole.ToolActive : ThemeRole.SpineRaised);
+                ThemeService.Tag(texts[i][0], on ? ThemeRole.OnToolActive : ThemeRole.SpineText);
+                ThemeService.Tag(texts[i][1], on ? ThemeRole.OnToolActive : ThemeRole.SpineMuted, on ? 0.8f : 1f);
+            }
+        }
+
+        void RefreshDraftLine()
+        {
+            if (draftLine == null) return;
+            string seedText = seedField != null ? seedField.text : "";
+            draftLine.text = "Черновик · " + ShapeNames[(int)selectedShape].ToLowerInvariant() + " · "
+                           + SizeNames[(int)selectedSize].ToLowerInvariant() + " · сид " + seedText;
+        }
+
+        InputField BuildSeedField(Transform parent)
+        {
+            var rt = SoftUi.Node("SeedField", parent);
+            var bg = SoftUi.Plate(rt.gameObject, ThemeRole.SpineSunken, 12);
+            SoftUi.LayoutOf(rt.gameObject).flexibleWidth = 1f;
+            var field = rt.gameObject.AddComponent<InputField>();
+            field.targetGraphic = bg;
+            field.transition = Selectable.Transition.None;
+            var text = SoftUi.Label(rt, "", 20, ThemeRole.SpineText, bold: true);
+            text.supportRichText = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.raycastTarget = false;
+            Fill(text.rectTransform);
+            text.rectTransform.offsetMin = new Vector2(14f, 0f);
+            text.rectTransform.offsetMax = new Vector2(-14f, 0f);
+            field.textComponent = text;
+            field.text = RandomSeedString();
+            return field;
+        }
+
+        /// <summary>Тонкая рамка листа (двойная линия в макете), чернилами текста с прозрачностью.</summary>
+        static void InsetRing(RectTransform host, float inset, int radius, float width, float alpha)
+        {
+            var ring = SoftUi.Layer(host, "Frame", SoftSprites.Ring(radius, width), ThemeRole.Txt);
+            ring.rectTransform.offsetMin = new Vector2(inset, inset);
+            ring.rectTransform.offsetMax = new Vector2(-inset, -inset);
+            ThemeService.Tag(ring, ThemeRole.Txt, alpha);
+        }
+
+        static void Fill(RectTransform r)
+        {
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+            r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero;
+        }
+
 
         /// <summary>Поле: подпись над деталью с тесным зазором, а между полями — шаг карточки.</summary>
         static Transform Group(Transform parent, float spacing)
