@@ -109,6 +109,10 @@ namespace WorldGen.Notes.Rendering
             if (!quiet) SoftUi.SetInk(button, ThemeRole.Txt);
             var le = SoftUi.LayoutOf(button.gameObject);
             le.minHeight = le.preferredHeight = ButtonHeight;
+            // подпись не переносится по буквам («Картинк/а» в узкой панели — тур, 10.12.2026);
+            // узость решает ApplyCompact, а не сжатие кнопок
+            var text = button.GetComponentInChildren<Text>();
+            if (text != null) { text.horizontalOverflow = HorizontalWrapMode.Overflow; text.resizeTextForBestFit = false; }
             return button;
         }
 
@@ -136,6 +140,32 @@ namespace WorldGen.Notes.Rendering
         /// row has the caret — changes with a click on the page, a rebuild, an undo and a keystroke alike,
         /// and no one of those owns the question. Seven boolean comparisons a frame is less machinery than
         /// an event every one of those paths would have to remember to raise.</summary>
+        // Узкая панель: сначала «Отменить/Вернуть» становятся стрелками, потом прячутся превращения
+        // (они же доступны клавишами). Пороги — ширина самой полосы (без «+ Раздел»), сняты с тура.
+        const float FullWidth = 660f, IconsWidth = 540f;
+        int compactLevel = -1;
+
+        void LateUpdate()
+        {
+            float w = ((RectTransform)transform).rect.width;
+            int level = w >= FullWidth ? 0 : w >= IconsWidth ? 1 : 2;
+            if (level == compactLevel || w < 1f) return;
+            compactLevel = level;
+            SetLabel(undo, level == 0 ? "↶ Отменить" : "↶");
+            SetLabel(redo, level == 0 ? "↷ Вернуть" : "↷");
+            bool converts = level < 2;
+            foreach (var b in new[] { convertSection, convertItem, convertProse })
+                if (b != null) b.gameObject.SetActive(converts);
+            var sep = transform.Find("Separator");
+            if (sep != null) sep.gameObject.SetActive(converts);
+        }
+
+        static void SetLabel(Button b, string label)
+        {
+            var t = b != null ? b.GetComponentInChildren<Text>(true) : null;
+            if (t != null) t.text = label;
+        }
+
         void Update()
         {
             if (page == null) return;

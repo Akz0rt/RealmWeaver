@@ -584,7 +584,9 @@ namespace WorldGen.Rendering
         sealed class TypeGridSizer : MonoBehaviour
         {
             public GridLayoutGroup grid;
-            void OnRectTransformDimensionsChange()
+            // каждый кадр, а не по OnRectTransformDimensionsChange: событие приходило со старой,
+            // полноэкранной шириной, и вторая колонка типов уезжала за край (тур, 10.12.2026)
+            void LateUpdate()
             {
                 if (grid == null) return;
                 float w = ((RectTransform)transform).rect.width;

@@ -279,8 +279,13 @@ namespace WorldGen.Workspace.Rendering
             wh.childControlWidth = true; wh.childControlHeight = true;
             wh.childForceExpandWidth = true; wh.childForceExpandHeight = true;
 
+            // гибкость 0 у обёртки: её раскладка (forceExpand) иначе сообщает столбику «гибкость 1»,
+            // и поле поиска раздувалось на треть высоты (тур скриншотов, 10.12.2026)
+            SoftUi.LayoutOf(wrap.gameObject).flexibleHeight = 0f;
             var go = SoftUi.Node("Search", wrap).gameObject;
-            go.AddComponent<LayoutElement>().preferredHeight = SearchHeight;
+            var sle = go.AddComponent<LayoutElement>();
+            sle.minHeight = sle.preferredHeight = SearchHeight;
+            sle.flexibleHeight = 0f;
             var img = SoftUi.Plate(go, ThemeRole.SpineSunken, SoftMetrics.SegmentRadius);
             var input = go.AddComponent<InputField>();
             input.targetGraphic = img;
