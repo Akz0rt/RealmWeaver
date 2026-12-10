@@ -16,9 +16,22 @@ namespace WorldGen.PlayerPrep.Data
                 .Concat(r.Tools.Where(t => string.IsNullOrWhiteSpace(t.Text)).Select(t => "инструмент " + t.Id))
                 .Concat(r.Languages.Where(l => string.IsNullOrWhiteSpace(l.Text)).Select(l => "язык " + l.Id))
                 .Concat(r.Feats.Where(f => string.IsNullOrWhiteSpace(f.Text)).Select(f => "черта " + f.Id))
+                .Concat(r.Items.Where(i => string.IsNullOrWhiteSpace(i.Text)).Select(i => "предмет " + i.Id))
                 .ToList();
             bool ok = empty.Count == 0 && r.Skills.Count > 0 && r.Tools.Count > 0 && r.Languages.Count > 0;
             if (!ok) Debug.LogError("FAIL без описания: " + string.Join(", ", empty));
+            Done(ok);
+        }
+
+        [ContextMenu("Self-Test: имена — у каждого вида свой список")]
+        public void SelfTestShippedNameLists()
+        {
+            if (RulesTextSource.Provider == null) { Debug.LogError("FAIL имена: RulesTextSource.Provider не задан"); Done(false); return; }
+            var r = RulesLoader.FromJson(RulesTextSource.Provider());
+            var poor = r.Races.Where(x => (r.NameLists.FirstOrDefault(n => n.RaceId == x.Id)?.Names.Count ?? 0) < 10)
+                .Select(x => x.Id).ToList();
+            bool ok = poor.Count == 0 && r.Races.Count == 9;
+            if (!ok) Debug.LogError("FAIL виды без списка имён: " + string.Join(", ", poor));
             Done(ok);
         }
 

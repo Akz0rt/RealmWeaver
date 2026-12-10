@@ -37,6 +37,8 @@ namespace WorldGen.PlayerPrep.Data
             return (l.Text ?? "") + (l.Rare ? " Редкий язык." : "");
         }
 
+        public static string Item(RulesData r, string id) => r?.Items?.FirstOrDefault(x => x.Id == id)?.Text ?? "";
+
         public static string Feat(RulesData r, string id) => r?.Feats?.FirstOrDefault(x => x.Id == id)?.Text ?? "";
 
         /// <summary>Строка под названием на карточке: первая фраза, не длиннее 90 знаков.

@@ -187,6 +187,9 @@ namespace WorldGen.PlayerPrep.Data
             var toolIds = new HashSet<string>(ChoiceOps.Safe(r.Tools).Select(t => t.Id));
             var toolGroups = new HashSet<string>(ChoiceOps.Safe(r.Tools).Select(t => t.Group));
             var featCats = new HashSet<string>(ChoiceOps.Safe(r.Feats).Select(f => f.Category));
+            foreach (var n in ChoiceOps.Safe(r.NameLists))
+                if (ChoiceOps.Safe(r.Races).All(x => x.Id != n.RaceId))
+                    errors.Add($"Списки имён: вид {n.RaceId} отсутствует в Races");
 
             void Tools(string owner, List<string> ids)
             {

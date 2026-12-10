@@ -17,6 +17,7 @@ namespace WorldGen.PlayerPrep.Data
         public List<FeatDef> Feats = new List<FeatDef>();
         public List<SkillDef> Skills = new List<SkillDef>();
         public List<ItemDef> Items = new List<ItemDef>();
+        public List<NameListDef> NameLists = new List<NameListDef>();   // случайные имена по видам
         // Мастер «9 шагов». null законен (чужой справочник) — читать через ChoiceOps.Safe.
         public List<LanguageDef> Languages = new List<LanguageDef>();
         public List<ToolDef> Tools = new List<ToolDef>();
@@ -26,6 +27,9 @@ namespace WorldGen.PlayerPrep.Data
 
     /// <summary>Инструмент. Group: "artisan" | "gaming" | "music" | "other" — по ней выборы
     /// вида «один игровой набор» перечисляют варианты (ChoiceDef.FromToolGroups).</summary>
+    /// <summary>Имена для кнопки «Случайное» на шаге «Обзор». Свои, без деления по полу.</summary>
+    public class NameListDef { public string RaceId; public List<string> Names = new List<string>(); }
+
     public class ToolDef { public string Id, Name, Group, Text; }
 
     /// <summary>«Выбор особенности»: боевой стиль, божественный порядок, линия эльфа, навык
@@ -318,6 +322,7 @@ namespace WorldGen.PlayerPrep.Data
         public string Kind;          // "armor" | "shield" | "weapon" | "gear"
         public int ArmorBase;        // 0 у не-доспехов
         public int MaxDexBonus;      // -1 = не ограничен; 2 у среднего; 0 у тяжёлого
+        public string Text;          // подсказка мастера: что это и зачем
     }
 
     public class FeatureRef
