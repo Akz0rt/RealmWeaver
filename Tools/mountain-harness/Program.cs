@@ -33,6 +33,7 @@ namespace MountainHarness
             if (mode == "cost2") { Cost.ReportV2(); return 0; }
             if (mode == "svg2") { PlacementPreview.Write("placement-v2.svg"); return 0; }
             if (mode == "atlas") return AtlasBaker.Run(args.Length > 1 && args[1] == "--force");
+            if (mode == "quads") { QuadChecks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
             if (mode == "atlas-checks") { AtlasChecks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
             if (mode == "v2") { PlacementV2Checks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
             if (mode == "probe") { PenPreview.Probe(args); return 0; }
@@ -105,6 +106,7 @@ namespace MountainHarness
 
             PlacementV2Checks();
             AtlasChecks();
+            QuadChecks();
 
             Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)");
             return failures == 0 ? 0 : 1;

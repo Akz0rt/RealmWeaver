@@ -348,7 +348,8 @@ namespace MountainHarness
             return dir?.FullName ?? Directory.GetCurrentDirectory();
         }
 
-        public static string AtlasPath => Path.Combine(RepoRoot(), "Assets", "WorldGen", "Rendering", "Mountains", "Atlas", "mountain-atlas.png");
+        /// <summary>В Resources — чтобы слой грузил атлас сам (Resources.Load), без связи в сцене.</summary>
+        public static string AtlasPath => Path.Combine(RepoRoot(), "Assets", "Resources", "Mountains", "mountain-atlas.png");
 
         /// <summary>Режим atlas: выпечка, файл атласа (не поверх ручной работы без --force) и превью.</summary>
         public static int Run(bool force)

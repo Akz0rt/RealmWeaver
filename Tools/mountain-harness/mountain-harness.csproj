@@ -37,6 +37,7 @@
     <Compile Include="AtlasBaker.cs" />
     <Compile Include="AtlasLook.cs" />
     <Compile Include="AtlasChecks.cs" />
+    <Compile Include="QuadChecks.cs" />
     <None Include="golden-v2.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

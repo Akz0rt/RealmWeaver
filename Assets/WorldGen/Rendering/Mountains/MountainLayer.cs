@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Rendering;
 using WorldGen.Generation.Mountains;
 using WorldGen.Rendering.MapRaster;
 using Vec2 = System.Numerics.Vector2;
@@ -68,6 +69,21 @@ namespace WorldGen.Rendering.Mountains
         /// и «что нарисовано» не разъехались.</summary>
         public const float MountainElevation = 0.5f;
 
+        /// <summary>Временный переключатель шага 3: true — прежние горы (контуры, заливка, линия),
+        /// false — горы v2 (расстановка по полю расстояний + атлас). Ставит его пункт меню
+        /// редактора «RealmWeaver → Горы: старый путь»; в сборке всегда v2. Уходит на шаге 4.</summary>
+        public static bool LegacyPath;
+
+        const string AtlasShader = "WorldGen/MountainAtlas";
+        const string AtlasResource = "Mountains/mountain-atlas";
+
+        // Горы v2: меш на массив. Ключ — набор клеток массива; правка пересчитывает и заливает
+        // заново только свой массив, остальные меши не трогаются.
+        readonly Dictionary<ulong, MeshFilter> pieces = new Dictionary<ulong, MeshFilter>();
+        Material atlasMaterial;
+        Texture2D atlasTexture;
+        int v2Mountains;
+
         Transform container;
         Material material;
         MeshFilter body;
@@ -86,6 +102,11 @@ namespace WorldGen.Rendering.Mountains
         /// <summary>Итог одного пересчёта: и геометрия, и готовые массивы меша.</summary>
         sealed class Batch
         {
+            // Горы v2: только посчитанные заново массивы + полный список живых ключей.
+            public bool V2;
+            public Dictionary<ulong, MountainQuadData> Fresh;
+            public HashSet<ulong> Live;
+
             public List<MountainShape> Shapes;
             public MountainMeshData Data;
             public Dictionary<ulong, List<MountainShape>> Cache;
@@ -195,6 +216,7 @@ namespace WorldGen.Rendering.Mountains
 
         void StartCompute()
         {
+            if (!LegacyPath) { StartComputeV2(); return; }
             var snapshot = SnapshotMassifs();
             var settings = BuildSettings();
             var style = Style();
@@ -337,6 +359,8 @@ namespace WorldGen.Rendering.Mountains
         void Apply(Batch batch)
         {
             if (batch == null) return;
+            if (batch.V2) { ApplyV2(batch); return; }
+            if (!LegacyPath) return;   // опоздавший ответ прежнего пути после переключения
             lastShapes = batch.Shapes;
             if (batch.Cache != null)
             {
@@ -364,6 +388,7 @@ namespace WorldGen.Rendering.Mountains
         /// </summary>
         public void Repaint()
         {
+            if (!LegacyPath) { PaintAtlasMaterial(); return; }
             if (lastShapes == null || lastShapes.Count == 0) return;
             EnsureContainer();
             if (body == null) return;
@@ -400,6 +425,7 @@ namespace WorldGen.Rendering.Mountains
         /// он обошёлся, и заметить, что крошка упёрлась в потолок.</summary>
         public string LastCost()
         {
+            if (!LegacyPath) return $"горы v2: гор {v2Mountains}, массивов {pieces.Count}";
             var data = meshData;
             return $"гор {data.Mountains}, вершин {data.Verts.Count}, треугольников {data.Tris.Count / 3}, "
                  + $"крошки {data.GritMarks}{(data.GritCapped ? " (упёрлась в потолок)" : "")}";
@@ -449,13 +475,166 @@ namespace WorldGen.Rendering.Mountains
         public void LandSnapshotChanged() => landStamp++;
         int LandStamp() => landStamp;
 
+        // ── горы v2 (шаг 3): расстановка по полю расстояний + атлас ────────────────────────────
+
+        /// <summary>Переключатель «старые / новые горы» сменился: сносим слой целиком и считаем
+        /// заново. Зовёт пункт меню редактора.</summary>
+        public void PathChanged()
+        {
+            if (container != null) KillContainer(container);
+            container = null; body = null;
+            pieces.Clear();
+            cache.Clear(); cacheSignature = null; lastShapes = null;
+            v2Signature = null;
+            Rebuild();
+        }
+
+        string v2Signature;
+
+        void StartComputeV2()
+        {
+            var snapshot = SnapshotMassifs();
+            var isLand = onlyOnLand ? Renderer()?.BuildLandProbe() : null;
+            var renderer = Renderer();
+            float maxZ = renderer != null ? renderer.mapHeight : 500f;
+
+            // Глубина гор считается от границ карты, суша — от снимка: сменилось одно из двух —
+            // прежние меши не годятся, считаются все массивы.
+            string signature = $"{GeometrySignature()}|{maxZ}";
+            // Уже залитые массивы не считаем — но только живые: меш, снесённый вместе со слоем
+            // (пересборка кода в редакторе), иначе так и остался бы дырой.
+            var known = new HashSet<ulong>();
+            if (signature == v2Signature)
+                foreach (var pair in pieces) if (pair.Value != null) known.Add(pair.Key);
+            v2Signature = signature;
+
+            if (!Application.isPlaying)
+            {
+                pending = null;
+                Apply(ComputeV2(snapshot, isLand, maxZ, known));
+                return;
+            }
+            pending = Task.Run(() => ComputeV2(snapshot, isLand, maxZ, known));
+        }
+
+        /// <summary>Чистый счёт, можно из фона: маска v2 → расстановка → прямоугольники. Считаются
+        /// только массивы, которых ещё нет на карте.</summary>
+        static Batch ComputeV2(List<Massif> massifs, System.Func<Vec2, bool> isLand, float maxZ, HashSet<ulong> known)
+        {
+            var fresh = new Dictionary<ulong, MountainQuadData>();
+            var live = new HashSet<ulong>();
+            var land = MountainQuads.LandInPlacementSpace(isLand);
+            foreach (var massif in massifs)
+            {
+                if (!live.Add(massif.Key) || known.Contains(massif.Key)) continue;
+                var data = new MountainQuadData();
+                var mask = MountainPlacement.BuildMask(MountainQuads.ToPlacementSpace(massif.Polygons), land);
+                if (mask != null)
+                    MountainQuads.Build(MountainPlacement.Place(mask, PlacementParams.Default), 0f, maxZ, data);
+                fresh[massif.Key] = data;
+            }
+            return new Batch { V2 = true, Fresh = fresh, Live = live };
+        }
+
+        void ApplyV2(Batch batch)
+        {
+            if (LegacyPath) return;   // опоздавший ответ после переключения на прежний путь
+            EnsureContainer();
+            if (container == null || !EnsureAtlasMaterial()) return;
+
+            var dead = new List<ulong>();
+            foreach (var key in pieces.Keys) if (!batch.Live.Contains(key)) dead.Add(key);
+            foreach (var key in dead) { KillPiece(pieces[key]); pieces.Remove(key); }
+
+            foreach (var pair in batch.Fresh)
+            {
+                if (!pieces.TryGetValue(pair.Key, out var filter) || filter == null)
+                {
+                    filter = Part($"Массив {pair.Key:x16}", atlasMaterial);
+                    pieces[pair.Key] = filter;
+                }
+                UploadQuads(filter.sharedMesh, pair.Value);
+                filter.gameObject.SetActive(pair.Value.Count > 0);
+            }
+
+            v2Mountains = 0;
+            foreach (var filter in pieces.Values)
+                if (filter != null && filter.sharedMesh != null) v2Mountains += filter.sharedMesh.vertexCount / 4;
+            PaintAtlasMaterial();
+        }
+
+        static readonly VertexAttributeDescriptor[] QuadLayout =
+        {
+            new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 3, 1),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 4, 2),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord2, VertexAttributeFormat.Float32, 3, 3),
+        };
+
+        /// <summary>Буферы чистого слоя → меш. System.Numerics.Vector3/4 лежат в памяти так же, как
+        /// float3/float4 вершины, поэтому списки уходят в буферы как есть, без перекладывания.</summary>
+        static void UploadQuads(Mesh mesh, MountainQuadData d)
+        {
+            mesh.Clear();
+            int n = d.Positions.Count;
+            if (n == 0) return;
+            mesh.indexFormat = d.NeedsUInt32 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.SetVertexBufferParams(n, QuadLayout);
+            mesh.SetVertexBufferData(d.Positions, 0, 0, n, 0);
+            mesh.SetVertexBufferData(d.Uv0, 0, 0, n, 1);
+            mesh.SetVertexBufferData(d.Uv1, 0, 0, n, 2);
+            mesh.SetVertexBufferData(d.Uv2, 0, 0, n, 3);
+            mesh.SetIndices(d.Indices, MeshTopology.Triangles, 0, true);
+        }
+
+        bool EnsureAtlasMaterial()
+        {
+            if (atlasMaterial != null) return true;
+            var shader = Shader.Find(AtlasShader);
+            if (shader == null)
+            {
+                Debug.LogError($"[Горы] Шейдер '{AtlasShader}' не найден — проверь Project Settings → Graphics → Always Included Shaders.");
+                return false;
+            }
+            if (atlasTexture == null) atlasTexture = Resources.Load<Texture2D>(AtlasResource);
+            if (atlasTexture == null)
+            {
+                Debug.LogError($"[Горы] Атлас 'Resources/{AtlasResource}' не найден — его выпекает Tools/mountain-harness (режим atlas).");
+                return false;
+            }
+            atlasMaterial = new Material(shader) { hideFlags = HideFlags.DontSave, mainTexture = atlasTexture };
+            atlasMaterial.SetFloat("_MinInkPx", (float)PlacementParams.MinInkPx);
+            return true;
+        }
+
+        /// <summary>Палитра у гор v2 — в материале, не в вершинах: смена палитры не пересобирает ни
+        /// одного меша. Числа уходят как есть, в sRGB (SetVector не переводит), — смешивает шейдер.</summary>
+        void PaintAtlasMaterial()
+        {
+            if (atlasMaterial == null) return;
+            var theme = Theme();
+            atlasMaterial.SetVector("_Light", Srgb(MapPalette.GetSlotColor(theme, PaletteSlot.MtnL)));
+            atlasMaterial.SetVector("_Dark", Srgb(MapPalette.GetSlotColor(theme, PaletteSlot.MtnS)));
+            atlasMaterial.SetVector("_Ink", Srgb(MountainPaintStyle.DefaultInk));
+            paintedWith = theme;
+        }
+
+        static Vector4 Srgb(Color32 c) => new Vector4(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
+
+        static void KillPiece(MeshFilter filter)
+        {
+            if (filter == null) return;
+            if (filter.sharedMesh != null) Kill(filter.sharedMesh);
+            Kill(filter.gameObject);
+        }
+
         // ── хозяйство ───────────────────────────────────────────────────────────────────────────
 
         void EnsureContainer()
         {
-            if (container != null && body != null) return;
+            if (container != null && (body != null || !LegacyPath)) return;
 
-            if (material == null)
+            if (LegacyPath && material == null)
             {
                 var shader = Shader.Find("WorldGen/MountainPaint");
                 if (shader == null)
@@ -481,12 +660,15 @@ namespace WorldGen.Rendering.Mountains
                 go.transform.SetParent(parent, false);
                 go.SetActive(visible);
                 container = go.transform;
+                pieces.Clear();   // меши массивов жили в прежнем слое
             }
 
-            body = body != null ? body : Part("Горы");
+            if (LegacyPath) body = body != null ? body : Part("Горы");
         }
 
-        MeshFilter Part(string name)
+        MeshFilter Part(string name) => Part(name, material);
+
+        MeshFilter Part(string name, Material partMaterial)
         {
             var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
             go.transform.SetParent(container, false);
@@ -496,7 +678,7 @@ namespace WorldGen.Rendering.Mountains
             // буфер под частую перезапись, иначе он каждый раз заводит новый.
             mesh.MarkDynamic();
             filter.sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            go.AddComponent<MeshRenderer>().sharedMaterial = partMaterial;
             return filter;
         }
 
@@ -526,6 +708,7 @@ namespace WorldGen.Rendering.Mountains
         {
             if (container != null) KillContainer(container);
             if (material != null) Kill(material);
+            if (atlasMaterial != null) Kill(atlasMaterial);
         }
 
         /// <summary>Сносит слой вместе с мешами: уничтожение объекта их НЕ забирает, а слой
