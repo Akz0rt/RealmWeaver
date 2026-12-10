@@ -32,11 +32,12 @@ namespace WorldGen.Notes.Rendering
     {
         public const string ObjectName = "PageSearchBox";
 
-        const float BarHeight = 34f;
-        const float BarWidth = 400f;
+        const float BarHeight = 42f;
+        const float BarWidth = 470f;
         /// <summary>Clear of the «+ Раздел» strip the page reserves above the prose, plus a little air.</summary>
-        const float TopOffset = 50f;
-        const float ButtonSize = 26f;
+        const float TopOffset = 56f;
+        const float ButtonSize = 28f;
+        const float CaptionWidth = 120f;
 
         DocumentPageView page;
         Font font;
@@ -311,7 +312,22 @@ namespace WorldGen.Notes.Rendering
             boxRect.pivot = new Vector2(1f, 1f);
             boxRect.anchoredPosition = new Vector2(-18f, -TopOffset);
             boxRect.sizeDelta = new Vector2(BarWidth, BarHeight);
-            ThemeService.Tag(boxGO.AddComponent<Image>(), ThemeRole.Elev);
+            // Плавающая карточка поиска (n18): surface, скругление 12, тень. Своя заливка прозрачна —
+            // дети рисуются поверх родителя, поэтому тень и поверхность — первыми слоями.
+            ThemeService.Tag(boxGO.AddComponent<Image>(), ThemeRole.Panel, 0f);
+            const int blur = 14;
+            var shadow = SoftUi.Layer(boxRect, "Shadow", SoftSprites.Shadow(12, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 4f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 4f);
+            SoftUi.Layer(boxRect, "Fill", SoftSprites.Rounded(12), ThemeRole.Panel);
+
+            var caption = BuildLabel(boxRect, "Найти на странице", 13, ThemeRole.Mut, TextAnchor.MiddleLeft);
+            var captionRect = (RectTransform)caption.transform;
+            captionRect.anchorMin = new Vector2(0f, 0f);
+            captionRect.anchorMax = new Vector2(0f, 1f);
+            captionRect.pivot = new Vector2(0f, 0.5f);
+            captionRect.anchoredPosition = new Vector2(12f, 0f);
+            captionRect.sizeDelta = new Vector2(CaptionWidth, 0f);
 
             float x = -6f;
             var close = BuildButton(boxRect, "×", x, Close);
@@ -330,7 +346,7 @@ namespace WorldGen.Notes.Rendering
             counterRect.sizeDelta = new Vector2(74f, 0f);
             x -= 74f + 6f;
 
-            BuildField(boxRect, BarWidth + x - 8f);
+            BuildField(boxRect, BarWidth + x - (CaptionWidth + 20f));
 
             boxGO.SetActive(false);
         }
@@ -343,11 +359,10 @@ namespace WorldGen.Notes.Rendering
             rect.anchorMin = new Vector2(0f, 0.5f);
             rect.anchorMax = new Vector2(0f, 0.5f);
             rect.pivot = new Vector2(0f, 0.5f);
-            rect.anchoredPosition = new Vector2(8f, 0f);
-            rect.sizeDelta = new Vector2(Mathf.Max(80f, width), BarHeight - 10f);
+            rect.anchoredPosition = new Vector2(CaptionWidth + 16f, 0f);
+            rect.sizeDelta = new Vector2(Mathf.Max(80f, width), 30f);
 
-            var image = go.AddComponent<Image>();
-            ThemeService.Tag(image, ThemeRole.Panel2);
+            var image = SoftUi.Plate(go, ThemeRole.Panel2, SoftMetrics.ControlRadius);   // rw-field
 
             field = go.AddComponent<InputField>();
             field.targetGraphic = image;
@@ -397,15 +412,20 @@ namespace WorldGen.Notes.Rendering
             rect.anchoredPosition = new Vector2(rightOffset, 0f);
             rect.sizeDelta = new Vector2(ButtonSize, ButtonSize);
 
-            var image = go.AddComponent<Image>();
-            ThemeService.Tag(image, ThemeRole.Panel2);
+            // Тихая кнопка: прозрачная, наведение — surface-2.
+            var image = SoftUi.Plate(go, ThemeRole.Panel2, SoftMetrics.SegmentRadius);
+            ThemeService.Tag(image, ThemeRole.Panel2, 0f);
+            var hover = go.AddComponent<SoftHover>();
 
             var text = BuildLabel((RectTransform)go.transform, label, 14, ThemeRole.Txt, TextAnchor.MiddleCenter);
             StretchInside((RectTransform)text.transform);
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
+            button.transition = Selectable.Transition.None;
             button.onClick.AddListener(() => onClick?.Invoke());
+            hover.Init(button, image, ThemeRole.Panel2, null, null, null);
+            hover.SetNormalAlpha(0f);
             return button;
         }
 

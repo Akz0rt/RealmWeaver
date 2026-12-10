@@ -29,7 +29,7 @@ namespace WorldGen.Notes.Rendering
     public class PageToolbar : MonoBehaviour
     {
         public const string ObjectName = "PageToolbar";
-        const float ButtonHeight = 26f;
+        const float ButtonHeight = 30f;   // тихие кнопки rw-btn--ghost высотой 30 (макет n18)
         const float Spacing = 4f;
 
         DocumentPageView page;
@@ -60,11 +60,13 @@ namespace WorldGen.Notes.Rendering
             barGO.transform.SetParent(parent, false);
             var barRect = barGO.GetComponent<RectTransform>();
             // Anchored to the strip's RIGHT edge and sized to its content, so «+ Раздел» keeps the left.
-            barRect.anchorMin = new Vector2(1f, 0.5f);
+            // Полоса правки (n18): от «+ Раздел» до правого края; превращения и вставки — слева,
+            // «Отменить / Вернуть» — прижаты вправо.
+            barRect.anchorMin = new Vector2(0f, 0.5f);
             barRect.anchorMax = new Vector2(1f, 0.5f);
-            barRect.pivot = new Vector2(1f, 0.5f);
-            barRect.anchoredPosition = new Vector2(-10f, 0f);
-            barRect.sizeDelta = new Vector2(0f, ButtonHeight);
+            barRect.pivot = new Vector2(0.5f, 0.5f);
+            barRect.offsetMin = new Vector2(LeftInset, -ButtonHeight / 2f);
+            barRect.offsetMax = new Vector2(-16f, ButtonHeight / 2f);
 
             var layout = barGO.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = Spacing;
@@ -72,11 +74,7 @@ namespace WorldGen.Notes.Rendering
             layout.childControlHeight = true;
             layout.childForceExpandWidth = false;
             layout.childForceExpandHeight = false;
-            layout.childAlignment = TextAnchor.MiddleRight;
-
-            var fitter = barGO.AddComponent<ContentSizeFitter>();
-            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            layout.childAlignment = TextAnchor.MiddleLeft;
 
             var bar = barGO.AddComponent<PageToolbar>();
             bar.page = page;
@@ -85,49 +83,46 @@ namespace WorldGen.Notes.Rendering
             bar.convertSection = bar.BuildButton(barRect, "→ Раздел", () => page.ConvertFocused(BlockKind.Section));
             bar.convertItem = bar.BuildButton(barRect, "→ Пункт", () => page.ConvertFocused(BlockKind.Item));
             bar.convertProse = bar.BuildButton(barRect, "→ Проза", () => page.ConvertFocused(BlockKind.Prose));
+            Separator(barRect);
             bar.insertImage = bar.BuildButton(barRect, "Картинка", bar.PickAndInsertImage);
             bar.insertCanvas = bar.BuildButton(barRect, "Доска", () => page.InsertCanvasAfterFocused());
             bar.insertLink = bar.BuildButton(barRect, "Ссылка", page.RequestInsertLink);
-            bar.undo = bar.BuildButton(barRect, "Отменить", page.Undo);
-            bar.redo = bar.BuildButton(barRect, "Вернуть", page.Redo);
+            var spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
+            spacer.transform.SetParent(barRect, false);
+            spacer.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            bar.undo = bar.BuildButton(barRect, "↶ Отменить", page.Undo, quiet: true);
+            bar.redo = bar.BuildButton(barRect, "↷ Вернуть", page.Redo, quiet: true);
 
             bar.RefreshEnabled();
             return bar;
         }
 
-        Button BuildButton(RectTransform parent, string label, System.Action onClick)
+        /// <summary>Отступ полосы слева — место под «+ Раздел» (DocumentPageView.BuildAddSectionBar).</summary>
+        public const float LeftInset = 112f;
+
+        /// <summary>Тихая кнопка набора (rw-btn--ghost): без заливки, наведение — тень. Кнопки правки
+        /// подписаны цветом текста, «Отменить / Вернуть» — приглушённым (quiet).</summary>
+        Button BuildButton(RectTransform parent, string label, System.Action onClick, bool quiet = false)
         {
-            var go = new GameObject(label, typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-
-            var image = go.AddComponent<Image>();
-            ThemeService.Tag(image, ThemeRole.Elev);
-
-            var text = new GameObject("Label", typeof(RectTransform));
-            text.transform.SetParent(go.transform, false);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(8f, 0f);
-            textRect.offsetMax = new Vector2(-8f, 0f);
-            var labelText = text.AddComponent<Text>();
-            labelText.font = font;
-            labelText.fontSize = 12;
-            labelText.text = label;
-            labelText.alignment = TextAnchor.MiddleCenter;
-            labelText.raycastTarget = false;
-            ThemeService.Tag(labelText, ThemeRole.Txt);
-
-            // The label's own preferred width plus its padding, so a button is exactly as wide as its word —
-            // a row of seven fixed-width buttons would either waste a narrow pane's width or clip a long one.
-            var element = go.AddComponent<LayoutElement>();
-            element.preferredHeight = ButtonHeight;
-            element.preferredWidth = labelText.preferredWidth + 16f;
-
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = image;
-            button.onClick.AddListener(() => onClick?.Invoke());
+            var button = SoftUi.Button(parent, label, () => onClick?.Invoke(), SoftButtonKind.Ghost);
+            button.gameObject.name = label;
+            if (!quiet) SoftUi.SetInk(button, ThemeRole.Txt);
+            var le = SoftUi.LayoutOf(button.gameObject);
+            le.minHeight = le.preferredHeight = ButtonHeight;
             return button;
+        }
+
+        /// <summary>Вертикальная черта 1 × 20 между превращениями и вставками.</summary>
+        static void Separator(RectTransform parent)
+        {
+            var go = new GameObject("Separator", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Border);
+            var le = go.GetComponent<LayoutElement>();
+            le.minWidth = le.preferredWidth = 1f;
+            le.minHeight = le.preferredHeight = 20f;
         }
 
         void PickAndInsertImage()
@@ -164,7 +159,7 @@ namespace WorldGen.Notes.Rendering
 
         static void SetInteractable(Button button, bool value)
         {
-            if (button != null && button.interactable != value) button.interactable = value;
+            if (button != null && button.interactable != value) SoftUi.SetEnabled(button, value);
         }
     }
 }

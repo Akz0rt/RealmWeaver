@@ -1026,9 +1026,10 @@ namespace WorldGen.Notes.Rendering
             {
                 // The current hit is painted stronger than the rest — «эта, из двенадцати» has to be legible
                 // at a glance, or stepping through matches tells the DM nothing.
-                var accentColor = ThemeService.Get(ThemeRole.Accent);
-                string rest = ColorUtility.ToHtmlStringRGB(accentColor) + "44";
-                string here = ColorUtility.ToHtmlStringRGB(accentColor) + "99";
+                // Макет n18: текущее — заливка tool-active, прочие — accent-soft (оба плотные: <mark>
+                // ложится ПОД буквы, текст остаётся читаемым на обоих в каждой из трёх тем).
+                string rest = ColorUtility.ToHtmlStringRGB(ThemeService.Get(ThemeRole.AccentSoft)) + "FF";
+                string here = ColorUtility.ToHtmlStringRGB(ThemeService.Get(ThemeRole.ToolActive)) + "CC";
                 foreach (var hit in searchHits)
                 {
                     if (hit == null || hit.Length <= 0) continue;

@@ -107,10 +107,9 @@ namespace WorldGen.Notes.Rendering
         /// отвечает на тот же вопрос «где оно», а полей всего четыре и они короткие.
         ///
         /// Текущее совпадение красится сильнее прочих — ровно как в строке и по той же причине: «эта, из
-        /// двенадцати» должна читаться с одного взгляда. Прозрачность взята та же (0x44 и 0x99).</summary>
+        /// двенадцати» должна читаться с одного взгляда. Цвета те же: tool-active и accent-soft (макет n18).</summary>
         public void SetSearchHighlights(List<PageSearch.PageHit> hits, PageSearch.PageHit current)
         {
-            var accent = ThemeService.Get(ThemeRole.Accent);
             for (int i = 0; i < FieldCount; i++)
             {
                 if (valueMarks[i] == null) continue;
@@ -124,8 +123,10 @@ namespace WorldGen.Notes.Rendering
                         if (ReferenceEquals(hit, current)) { isCurrent = true; break; }
                     }
 
+                // те же цвета, что у строки (n18): текущее — tool-active, прочие — accent-soft
+                var fill = isCurrent ? ThemeService.Get(ThemeRole.ToolActive) : ThemeService.Get(ThemeRole.AccentSoft);
                 valueMarks[i].color = any
-                    ? new Color(accent.r, accent.g, accent.b, isCurrent ? 0x99 / 255f : 0x44 / 255f)
+                    ? new Color(fill.r, fill.g, fill.b, isCurrent ? 0.8f : 1f)
                     : new Color(0f, 0f, 0f, 0f);
             }
         }

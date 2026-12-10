@@ -107,6 +107,13 @@ namespace WorldGen.Notes.Rendering
             var font = page.BodyFont;
             float y = GapAboveFooter;
 
+            // Линия над «Итогами» (n18): блок отделён от текста страницы, а не продолжает его.
+            var ruleGO = new GameObject("Rule", typeof(RectTransform), typeof(Image));
+            ruleGO.transform.SetParent(self, false);
+            Stretch((RectTransform)ruleGO.transform, 1f, y - 12f, 0f);
+            ruleGO.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(ruleGO.GetComponent<Image>(), ThemeRole.Border);
+
             if (references.Count > 0)
             {
                 y = Heading(font, "Итоги", y);
@@ -138,7 +145,7 @@ namespace WorldGen.Notes.Rendering
 
         float Heading(Font font, string text, float y)
         {
-            var label = Label(self, font, text, 14, ThemeRole.Txt, HeadingHeight, y, 0f);
+            var label = Label(self, font, text, 15, ThemeRole.Txt, HeadingHeight, y, 0f);
             label.fontStyle = FontStyle.Bold;
             return y + HeadingHeight;
         }

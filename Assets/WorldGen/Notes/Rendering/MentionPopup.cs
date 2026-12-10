@@ -48,9 +48,9 @@ namespace WorldGen.Notes.Rendering
     /// </summary>
     public class MentionPopup : MonoBehaviour
     {
-        const float Width = 260f;
-        const float RowHeight = 34f;
-        const float FooterHeight = 20f;
+        const float Width = 300f;
+        const float RowHeight = 32f;
+        const float FooterHeight = 26f;
         /// <summary>Тот же порядок, что и у DM-рулинга «2-3 самых подходящих» и у брифа задачи 10а/10б:
         /// «пока ничего не набрано — три строки».</summary>
         const int Limit = 3;
@@ -231,6 +231,7 @@ namespace WorldGen.Notes.Rendering
             panelRect = null;
             listContent = null;
             rowBackgrounds.Clear();
+            rowTexts.Clear();
             candidates.Clear();
             highlighted = -1;
             creatingRow = false;
@@ -360,17 +361,24 @@ namespace WorldGen.Notes.Rendering
             // НЕТ backdrop'а — см. класс-док, «БЕЗ BACKDROP'А». Панель — единственный ребёнок канваса.
             var panelGO = new GameObject("Panel", typeof(RectTransform));
             panelGO.transform.SetParent(canvasGO.transform, false);
+            // Карточка (n18): surface, скругление 12, тень. Своя заливка прозрачна — тень и
+            // поверхность лежат первыми слоями (дети рисуются поверх родителя).
             var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel2);
+            ThemeService.Tag(panelImg, ThemeRole.Panel, 0f);
             panelRect = panelGO.GetComponent<RectTransform>();
+            const int blur = 16;
+            var shadow = SoftUi.Layer(panelRect, "Shadow", SoftSprites.Shadow(12, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            SoftUi.Layer(panelRect, "Fill", SoftSprites.Rounded(12), ThemeRole.Panel);
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
             panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.pivot = new Vector2(0f, 1f);   // левый верхний — список свисает ВНИЗ-вправо от точки.
             panelRect.sizeDelta = new Vector2(Width, 0f);
 
             var vlg = panelGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(0, 0, 2, 2);
-            vlg.spacing = 0f;
+            vlg.padding = new RectOffset(6, 6, 6, 4);
+            vlg.spacing = 2f;
             vlg.childControlWidth = true;
             vlg.childForceExpandWidth = true;
             vlg.childControlHeight = true;
@@ -384,7 +392,7 @@ namespace WorldGen.Notes.Rendering
             listVlg.childForceExpandWidth = true;
             listVlg.childControlHeight = true;   // применяет preferredHeight каждой строки к её rect —
             listVlg.childForceExpandHeight = false;   // см. QuickOpenPopup.BuildListContainer, та же пара.
-            listVlg.spacing = 0f;
+            listVlg.spacing = 2f;
             listGO.AddComponent<LayoutElement>();   // preferredHeight не задаём — растёт по строкам сам.
             listContent = listGO.transform;
 
@@ -400,14 +408,28 @@ namespace WorldGen.Notes.Rendering
             go.transform.SetParent(parent, false);
             go.AddComponent<LayoutElement>().preferredHeight = FooterHeight;
 
-            var text = go.AddComponent<Text>();
-            text.text = "↑↓ — выбор · Enter — вставить · Esc — закрыть";
+            // Линия над подсказкой клавиш (n18).
+            var line = new GameObject("Line", typeof(RectTransform), typeof(Image));
+            line.transform.SetParent(go.transform, false);
+            var lineRect = (RectTransform)line.transform;
+            lineRect.anchorMin = new Vector2(0f, 1f);
+            lineRect.anchorMax = new Vector2(1f, 1f);
+            lineRect.pivot = new Vector2(0.5f, 1f);
+            lineRect.sizeDelta = new Vector2(0f, 1f);
+            line.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(line.GetComponent<Image>(), ThemeRole.Border);
+
+            var textGO = new GameObject("Text", typeof(RectTransform));
+            textGO.transform.SetParent(go.transform, false);
+            var text = textGO.AddComponent<Text>();
+            text.text = "↑↓ выбор · Enter вставить · Esc закрыть";
             text.font = builtinFont;
-            text.fontSize = 10;
+            text.fontSize = 12;
             ThemeService.Tag(text, ThemeRole.Mut);
             text.alignment = TextAnchor.MiddleLeft;
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var rect = go.GetComponent<RectTransform>();
+            text.raycastTarget = false;
+            var rect = textGO.GetComponent<RectTransform>();
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
             rect.offsetMin = new Vector2(10f, 0f);
@@ -505,6 +527,7 @@ namespace WorldGen.Notes.Rendering
                 Destroy(child);
             }
             rowBackgrounds.Clear();
+            rowTexts.Clear();
 
             if (creatingRow)
             {
@@ -540,13 +563,19 @@ namespace WorldGen.Notes.Rendering
             text.alignment = TextAnchor.MiddleLeft;
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.raycastTarget = false;
-            var rect = go.GetComponent<RectTransform>();
+            var rect = go.GetComponent<RectTransform>();   // «Начните печатать имя…»
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
             rect.offsetMin = new Vector2(10f, 0f);
             rect.offsetMax = new Vector2(-10f, 0f);
         }
 
+        /// <summary>Строки по-прежнему, но параллельно фонам — подписи: выбранная строка (rw-row.is-selected)
+        /// меняет и фон, и цвет текста.</summary>
+        readonly List<(Text name, Text meta, bool create)> rowTexts = new List<(Text, Text, bool)>();
+
+        /// <summary>Строка rw-row (n18): имя слева, приглушённая метка («персонаж», «точка · встреча»)
+        /// справа, скругление 8. Выбранная — тёмная selected, жирная; «+ Создать…» — цвета акцента.</summary>
         Image BuildRow(int index, string name, string subtitle, bool isHighlighted, bool isCreate)
         {
             var rowGO = new GameObject($"Row_{index}", typeof(RectTransform));
@@ -554,69 +583,67 @@ namespace WorldGen.Notes.Rendering
             rowGO.AddComponent<LayoutElement>().preferredHeight = RowHeight;
             rowGO.AddComponent<RectMask2D>();
 
-            var bg = rowGO.AddComponent<Image>();
-            TagRowBackground(bg, isHighlighted);
+            var bg = SoftUi.Plate(rowGO, ThemeRole.Panel, SoftMetrics.SegmentRadius);
 
-            // POINTER-DOWN, НЕ Button.onClick — см. PointerDownRelay и класс-док «ИСПРАВЛЕНО ПО СВОЙСТВУ».
             var relay = rowGO.AddComponent<PointerDownRelay>();
             int capturedIndex = index;
             relay.OnDown = () => Choose(isCreate ? 0 : capturedIndex);
 
-            var nameGO = new GameObject("Name", typeof(RectTransform));
-            nameGO.transform.SetParent(rowGO.transform, false);
-            var nameText = nameGO.AddComponent<Text>();
-            nameText.text = name ?? "";
-            nameText.font = builtinFont;
-            nameText.fontSize = 13;
-            ThemeService.Tag(nameText, isCreate ? ThemeRole.Accent : ThemeRole.Txt);
-            nameText.alignment = TextAnchor.UpperLeft;
-            nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            nameText.verticalOverflow = VerticalWrapMode.Truncate;
-            nameText.raycastTarget = false;
-            var nameRect = nameGO.GetComponent<RectTransform>();
-            nameRect.anchorMin = new Vector2(0f, 1f);
-            nameRect.anchorMax = new Vector2(1f, 1f);
-            nameRect.pivot = new Vector2(0f, 1f);
-            nameRect.offsetMin = new Vector2(10f, -20f);
-            nameRect.offsetMax = new Vector2(-10f, -4f);
-
+            var nameText = RowLabel(rowGO.transform, isCreate ? "+ " + (name ?? "") : name ?? "", 14,
+                TextAnchor.MiddleLeft, 10f, string.IsNullOrEmpty(subtitle) ? 10f : 110f);
+            Text metaText = null;
             if (!string.IsNullOrEmpty(subtitle))
-            {
-                var subGO = new GameObject("Subtitle", typeof(RectTransform));
-                subGO.transform.SetParent(rowGO.transform, false);
-                var subText = subGO.AddComponent<Text>();
-                subText.text = subtitle;
-                subText.font = builtinFont;
-                subText.fontSize = 10;
-                ThemeService.Tag(subText, ThemeRole.Mut);
-                subText.alignment = TextAnchor.UpperLeft;
-                subText.horizontalOverflow = HorizontalWrapMode.Overflow;
-                subText.verticalOverflow = VerticalWrapMode.Truncate;
-                subText.raycastTarget = false;
-                var subRect = subGO.GetComponent<RectTransform>();
-                subRect.anchorMin = new Vector2(0f, 1f);
-                subRect.anchorMax = new Vector2(1f, 1f);
-                subRect.pivot = new Vector2(0f, 1f);
-                subRect.offsetMin = new Vector2(10f, -32f);
-                subRect.offsetMax = new Vector2(-10f, -20f);
-            }
-
+                metaText = RowLabel(rowGO.transform, subtitle, 13, TextAnchor.MiddleRight, 10f, 10f);
+            rowTexts.Add((nameText, metaText, isCreate));
+            TagRow(bg, nameText, metaText, isHighlighted, isCreate);
             return bg;
+        }
+
+        Text RowLabel(Transform parent, string value, int size, TextAnchor anchor, float left, float right)
+        {
+            var go = new GameObject(anchor == TextAnchor.MiddleRight ? "Meta" : "Name", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var text = go.AddComponent<Text>();
+            text.text = value;
+            text.font = builtinFont;
+            text.fontSize = size;
+            text.alignment = anchor;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.raycastTarget = false;
+            var rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(left, 0f);
+            rect.offsetMax = new Vector2(-right, 0f);
+            return text;
+        }
+
+        static void TagRow(Image bg, Text name, Text meta, bool isHighlighted, bool isCreate)
+        {
+            // «Создать…» — всегда единственная и выделенная строка: подсветка surface-2, текст акцента.
+            if (isCreate)
+            {
+                ThemeService.Tag(bg, ThemeRole.Panel2);
+                if (name != null) ThemeService.Tag(name, ThemeRole.Accent);
+                return;
+            }
+            ThemeService.Tag(bg, isHighlighted ? ThemeRole.Selected : ThemeRole.Panel, isHighlighted ? 1f : 0f);
+            if (name != null)
+            {
+                ThemeService.Tag(name, isHighlighted ? ThemeRole.OnSelected : ThemeRole.Txt);
+                name.fontStyle = isHighlighted ? FontStyle.Bold : FontStyle.Normal;
+            }
+            if (meta != null) ThemeService.Tag(meta, isHighlighted ? ThemeRole.OnSelected : ThemeRole.Mut, isHighlighted ? 0.8f : 1f);
         }
 
         void RefreshHighlight()
         {
             for (int i = 0; i < rowBackgrounds.Count; i++)
             {
-                if (rowBackgrounds[i] == null) continue;
-                TagRowBackground(rowBackgrounds[i], i == highlighted);
+                if (rowBackgrounds[i] == null || i >= rowTexts.Count) continue;
+                TagRow(rowBackgrounds[i], rowTexts[i].name, rowTexts[i].meta, i == highlighted, rowTexts[i].create);
             }
-        }
-
-        static void TagRowBackground(Image bg, bool isHighlighted)
-        {
-            if (isHighlighted) ThemeService.Tag(bg, ThemeRole.AccentSoft, 0.9f);
-            else ThemeService.Tag(bg, ThemeRole.Panel, 0f);
         }
 
         /// <summary>Реагирует на POINTER-DOWN, а не на Button.onClick. Button.onClick стреляет на pointer-UP

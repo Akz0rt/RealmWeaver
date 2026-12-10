@@ -1102,7 +1102,17 @@ namespace WorldGen.Notes.Rendering
             barRect.pivot = new Vector2(0.5f, 1f);
             barRect.anchoredPosition = Vector2.zero;
             barRect.sizeDelta = new Vector2(0f, AddSectionBarHeight);
-            ThemeService.Tag(barGO.AddComponent<Image>(), ThemeRole.Panel2);
+            // Полоса правки (n18): цвет страницы, снизу линия.
+            ThemeService.Tag(barGO.AddComponent<Image>(), ThemeRole.Panel);
+            var lineGO = new GameObject("Line", typeof(RectTransform), typeof(Image));
+            lineGO.transform.SetParent(barGO.transform, false);
+            var lineRect = (RectTransform)lineGO.transform;
+            lineRect.anchorMin = Vector2.zero;
+            lineRect.anchorMax = new Vector2(1f, 0f);
+            lineRect.pivot = new Vector2(0.5f, 0f);
+            lineRect.sizeDelta = new Vector2(0f, 1f);
+            lineGO.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(lineGO.GetComponent<Image>(), ThemeRole.Border);
 
             var btnGO = new GameObject("Button", typeof(RectTransform));
             btnGO.transform.SetParent(barGO.transform, false);
@@ -1110,11 +1120,12 @@ namespace WorldGen.Notes.Rendering
             btnRect.anchorMin = new Vector2(0f, 0.5f);
             btnRect.anchorMax = new Vector2(0f, 0.5f);
             btnRect.pivot = new Vector2(0f, 0.5f);
-            btnRect.anchoredPosition = new Vector2(8f, 0f);
-            btnRect.sizeDelta = new Vector2(112f, 30f);
+            btnRect.anchoredPosition = new Vector2(16f, 0f);
+            btnRect.sizeDelta = new Vector2(PageToolbar.LeftInset - 24f, 30f);
 
+            // «+ Раздел» — тихая кнопка цвета акцента (n18): прозрачная заливка ловит нажатие.
             var btnImg = btnGO.AddComponent<Image>();
-            ThemeService.Tag(btnImg, ThemeRole.AccentSoft);
+            ThemeService.Tag(btnImg, ThemeRole.Panel, 0f);
             var addSectionButton = btnGO.AddComponent<Button>();
             addSectionButton.targetGraphic = btnImg;
             addSectionButton.onClick.AddListener(AddSection);
@@ -1129,10 +1140,11 @@ namespace WorldGen.Notes.Rendering
             var label = labelGO.AddComponent<Text>();
             label.text = "+ Раздел";
             label.font = font;
-            label.fontSize = 13;
-            label.alignment = TextAnchor.MiddleCenter;
+            label.fontSize = 14;
+            label.fontStyle = FontStyle.Bold;
+            label.alignment = TextAnchor.MiddleLeft;
             label.raycastTarget = false;
-            ThemeService.Tag(label, ThemeRole.AccentInk);
+            ThemeService.Tag(label, ThemeRole.Accent);
 
             return barGO;
         }
