@@ -70,8 +70,8 @@ namespace WorldGen.Workspace.Data
             { Debug.LogError($"FAIL open: NewDefault NavigatorCollapsed = {l.NavigatorCollapsed}, want false"); ok = false; }
             if (System.Math.Abs(l.SplitRatio - 0.5f) > 0.0001f)
             { Debug.LogError($"FAIL open: NewDefault SplitRatio = {l.SplitRatio}, want 0.5"); ok = false; }
-            if (System.Math.Abs(l.NavigatorWidth - 236f) > 0.0001f)
-            { Debug.LogError($"FAIL open: NewDefault NavigatorWidth = {l.NavigatorWidth}, want 236"); ok = false; }
+            if (System.Math.Abs(l.NavigatorWidth - 252f) > 0.0001f)
+            { Debug.LogError($"FAIL open: NewDefault NavigatorWidth = {l.NavigatorWidth}, want 252"); ok = false; }
 
             WorkspaceOps.Open(l, Page("a"), "Сессия 1", false);
             WorkspaceOps.Open(l, Page("b"), "Ольга", false);

@@ -21,7 +21,11 @@ namespace WorldGen.Workspace.Data
         public const string DefaultWorldMapTitle = "Карта мира";
 
         const float DefaultSplitRatio = 0.5f;
-        const float DefaultNavigatorWidth = 236f;
+        const float DefaultNavigatorWidth = 252f;   // spine-width макета d09
+
+        /// <summary>Прежняя ширина по умолчанию (до 10.12.2026). Сохранённая ровно она — значит, ширину
+        /// никто не тянул, и она переходит в новую по умолчанию; любая другая — выбор ДМ, остаётся.</summary>
+        const float LegacyDefaultNavigatorWidth = 236f;
 
         // ── Lookup ─────────────────────────────────────────────────────────────
 
@@ -498,7 +502,9 @@ namespace WorldGen.Workspace.Data
                 FocusedPane = (focusedPane == 1 && secondary != null) ? 1 : 0,
                 SplitRatio = ClampSplitRatio(splitRatio),
                 NavigatorCollapsed = navigatorCollapsed,
-                NavigatorWidth = ClampNavigatorWidth(navigatorWidth),
+                NavigatorWidth = System.Math.Abs(navigatorWidth - LegacyDefaultNavigatorWidth) < 0.01f
+                    ? DefaultNavigatorWidth
+                    : ClampNavigatorWidth(navigatorWidth),
             };
             return true;
         }

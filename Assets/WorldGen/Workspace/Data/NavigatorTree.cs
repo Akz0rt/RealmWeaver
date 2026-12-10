@@ -29,6 +29,10 @@ namespace WorldGen.Workspace.Data
         /// найти «кузнеца».</summary>
         public string Subtitle = "";
 
+        /// <summary>Приглушённая метка справа в строке столбца (макет d09): тип места — «город»,
+        /// «подземелье». Пустая у карты мира и у страниц.</summary>
+        public string Meta = "";
+
         /// <summary>What this row opens. An Authored row always names a PAGE by its id (N4). A «Мир» row
         /// never does: the world map targets the world-map surface, and a world object targets its EDITOR
         /// (WorldSurface.PoiEditor) — «двойное нажатие и выбор в навигаторе должен выдавать то же самое
@@ -145,7 +149,7 @@ namespace WorldGen.Workspace.Data
                     // settlements/buildings become world objects in their own right, that factory grows a kind
                     // switch — this loop does not, and neither does QuickOpenPopup's copy of the same decision.
                     if (w != null && Matches(w.Name, needle))
-                        worldGroup.Nodes.Add(new NavNode { Title = w.Name, Target = WorldSurface.PoiEditor(w.Id) });
+                        worldGroup.Nodes.Add(new NavNode { Title = w.Name, Meta = w.KindLabel ?? "", Target = WorldSurface.PoiEditor(w.Id) });
                 }
             if (worldGroup.Nodes.Count > 0) groups.Add(worldGroup);
 

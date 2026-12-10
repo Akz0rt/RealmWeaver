@@ -79,6 +79,6 @@ namespace WorldGen.Workspace.Data
         /// <summary>Pixel width of the navigator when expanded. Default 236, meant to stay clamped to
         /// 160..420 by whatever drives its resize handle, for the same reason SplitRatio is not clamped on
         /// write here — and, like SplitRatio, clamped on READ by WorkspaceOps.TryDeserialize.</summary>
-        public float NavigatorWidth = 236f;
+        public float NavigatorWidth = 252f;
     }
 }
