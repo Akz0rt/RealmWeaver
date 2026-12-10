@@ -100,8 +100,10 @@ namespace WorldGen.Rendering
             // Слагаемое «40 меню» УБРАНО: оболочка workspace ограничивает этот канвас областью ContentArea
             // вкладки (PaneChromeFrame через MapSurfaceHost), а тот прямоугольник уже и ниже меню-бара, и
             // ниже полосы вкладок. Полное обоснование: MapLayersPanel.cs:74.
-            float topY = -(MapToolbarUI.BarHeightPixels + 20f);
-            panelRect.anchoredPosition = new Vector2(-(rightMargin + MapChromeMetrics.DockerWidth), topY);
+            // С 10.12.2026 (макет m17) — плавающая карточка у правого края с отступом FloatInset, поверх
+            // карточки «Слои»: пока правится точка, слои не нужны.
+            float topY = -MapChromeMetrics.FloatInset;
+            panelRect.anchoredPosition = new Vector2(-MapChromeMetrics.FloatInset, topY);
 
             // Высота берётся у РОДИТЕЛЯ, а не у Screen.height: родитель — это PaneChromeFrame (или сам канвас,
             // когда рамки ещё нет), т.е. ровно тот прямоугольник, в котором панель живёт. Со Screen.height
@@ -110,7 +112,7 @@ namespace WorldGen.Rendering
             var host = panelRect.parent as RectTransform;
             float hostHeight = host != null ? host.rect.height : Screen.height;
             // Снизу вычитаем и строку состояния: без неё карточка ложилась бы поверх зума.
-            float availableHeight = hostHeight + topY - bottomScreenMargin - MapChromeMetrics.StatusBarHeight;
+            float availableHeight = hostHeight + topY - MapChromeMetrics.RibbonReserve;
             float contentHeight = LayoutUtility.GetPreferredHeight(contentRect);
             float desiredHeight = Mathf.Min(contentHeight, Mathf.Max(availableHeight, 0f));
 

@@ -31,9 +31,11 @@ namespace WorldGen.Rendering
     public static class MapOptionBarWidgets
     {
         // Кегли из макета. 11 — рабочий размер полосы, 12 — только название инструмента слева.
-        public const int TextSize = 11;
-        public const int TitleSize = 12;
-        public const int CaptionSize = 10;
+        // Лента тёмная (rw-ribbon на spine, этап 3 передачи дизайна): все детали ниже — в ролях
+        // столбца: текст spine-text, приглушённый spine-muted, кнопка spine-raised, выбранное tool-active.
+        public const int TextSize = 13;
+        public const int TitleSize = 17;
+        public const int CaptionSize = 12;
 
         // ── Линии ────────────────────────────────────────────────────────────────
 
@@ -49,7 +51,7 @@ namespace WorldGen.Rendering
             go.transform.SetParent(host.transform, false);
             var img = go.AddComponent<Image>();
             img.raycastTarget = false;
-            ThemeService.Tag(img, ThemeRole.Border);
+            ThemeService.Tag(img, ThemeRole.SpineRaised);
 
             var r = go.GetComponent<RectTransform>();
             switch (side)
@@ -83,7 +85,7 @@ namespace WorldGen.Rendering
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
             img.raycastTarget = false;
-            ThemeService.Tag(img, ThemeRole.Border);
+            ThemeService.Tag(img, ThemeRole.SpineRaised);
             var le = go.AddComponent<LayoutElement>();
             le.preferredWidth = MapChromeMetrics.BorderPx;
             le.preferredHeight = height;
@@ -157,13 +159,13 @@ namespace WorldGen.Rendering
                 {
                     if (disabled.Contains(i))
                     {
-                        ThemeService.Tag(backs[i], ThemeRole.Panel2);
-                        ThemeService.Tag(texts[i], ThemeRole.Disabled);
+                        ThemeService.Tag(backs[i], ThemeRole.ToolActive, 0f);
+                        ThemeService.Tag(texts[i], ThemeRole.SpineMuted, 0.45f);
                         continue;
                     }
                     bool on = i == selected;
-                    ThemeService.Tag(backs[i], on ? ThemeRole.Accent : ThemeRole.Elev);
-                    ThemeService.Tag(texts[i], on ? ThemeRole.AccentInk : ThemeRole.Txt);
+                    ThemeService.Tag(backs[i], ThemeRole.ToolActive, on ? (float?)null : 0f);
+                    ThemeService.Tag(texts[i], on ? ThemeRole.OnToolActive : ThemeRole.SpineMuted);
                 }
             }
         }
@@ -178,8 +180,7 @@ namespace WorldGen.Rendering
         {
             var host = new GameObject("Segmented");
             host.transform.SetParent(parent, false);
-            var hostImg = host.AddComponent<Image>();
-            ThemeService.Tag(hostImg, ThemeRole.Bg);
+            SoftUi.Plate(host, ThemeRole.SpineSunken, SoftMetrics.ControlRadius);   // rw-seg--dark
 
             var layout = host.AddComponent<HorizontalLayoutGroup>();
             layout.padding = new RectOffset(2, 2, 2, 2);
@@ -201,9 +202,9 @@ namespace WorldGen.Rendering
                 int index = i;
                 var go = new GameObject($"Seg_{labels[i]}");
                 go.transform.SetParent(host.transform, false);
-                var img = go.AddComponent<Image>();
+                var img = SoftUi.Plate(go, ThemeRole.ToolActive, SoftMetrics.SegmentRadius);
 
-                var text = Label(go.transform, font, labels[i], TextSize, ThemeRole.Txt,
+                var text = Label(go.transform, font, labels[i], TextSize, ThemeRole.SpineMuted,
                                  TextAnchor.MiddleCenter, false, false);
                 text.raycastTarget = false;
                 var tr = text.GetComponent<RectTransform>();
@@ -214,7 +215,7 @@ namespace WorldGen.Rendering
 
                 var le = go.AddComponent<LayoutElement>();
                 // Отступы 4 / 8 из макета: ширина клавиши = текст + 16.
-                le.preferredWidth = text.preferredWidth + 16f;
+                le.preferredWidth = text.preferredWidth + 20f;
                 le.preferredHeight = MapChromeMetrics.ControlHeight - 4f;
 
                 bool isOff = off.Contains(i);
@@ -222,6 +223,7 @@ namespace WorldGen.Rendering
                 {
                     var btn = go.AddComponent<Button>();
                     btn.targetGraphic = img;
+                    btn.transition = Selectable.Transition.None;
                     btn.onClick.AddListener(() =>
                     {
                         bar.SetSelected(index);
@@ -254,9 +256,9 @@ namespace WorldGen.Rendering
 
             public void SetOpen(bool open)
             {
-                ThemeService.Tag(back, open ? ThemeRole.Accent : ThemeRole.Elev);
-                ThemeService.Tag(value, open ? ThemeRole.AccentInk : ThemeRole.Txt);
-                ThemeService.Tag(caret, open ? ThemeRole.AccentInk : ThemeRole.Mut);
+                ThemeService.Tag(back, open ? ThemeRole.ToolActive : ThemeRole.SpineRaised);
+                ThemeService.Tag(value, open ? ThemeRole.OnToolActive : ThemeRole.SpineText);
+                ThemeService.Tag(caret, open ? ThemeRole.OnToolActive : ThemeRole.SpineMuted);
             }
         }
 
@@ -264,14 +266,14 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject("Dropdown");
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
+            var img = SoftUi.Plate(go, ThemeRole.SpineRaised, SoftMetrics.SegmentRadius);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onClick?.Invoke());
 
             var layout = go.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(9, 9, 0, 0);
+            layout.padding = new RectOffset(10, 10, 0, 0);
             layout.spacing = 5f;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = false;
@@ -281,9 +283,9 @@ namespace WorldGen.Rendering
             go.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             go.AddComponent<LayoutElement>().preferredHeight = MapChromeMetrics.ControlHeight;
 
-            var valueText = Label(go.transform, font, value, TextSize, ThemeRole.Txt);
+            var valueText = Label(go.transform, font, value, TextSize, ThemeRole.SpineText);
             valueText.raycastTarget = false;
-            var caret = Label(go.transform, font, "▾", 9, ThemeRole.Mut);
+            var caret = Label(go.transform, font, "▾", 10, ThemeRole.SpineMuted);
             caret.raycastTarget = false;
             caret.GetComponent<LayoutElement>().preferredWidth = 9f;
 
@@ -350,7 +352,7 @@ namespace WorldGen.Rendering
             host.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             host.AddComponent<LayoutElement>().preferredHeight = MapChromeMetrics.ControlHeight;
 
-            var caption = Label(host.transform, font, label, TextSize, ThemeRole.Mut);
+            var caption = Label(host.transform, font, label, TextSize, ThemeRole.SpineMuted);
 
             // Дорожка. Unity-шный Slider берёт на себя и клик по дорожке (ставит значение по доле
             // от ширины), и таскание ручки — своими руками это не переписываем.
@@ -368,8 +370,7 @@ namespace WorldGen.Rendering
 
             var bg = new GameObject("Background");
             bg.transform.SetParent(trackGO.transform, false);
-            var bgImg = bg.AddComponent<Image>();
-            ThemeService.Tag(bgImg, ThemeRole.Elev);
+            var bgImg = SoftUi.Plate(bg, ThemeRole.SpineRaised, 2);
             StretchCentered(bg.GetComponent<RectTransform>(), 4f);
 
             var fillArea = new GameObject("FillArea");
@@ -377,8 +378,7 @@ namespace WorldGen.Rendering
             StretchCentered(fillArea.AddComponent<RectTransform>(), 4f);
             var fill = new GameObject("Fill");
             fill.transform.SetParent(fillArea.transform, false);
-            var fillImg = fill.AddComponent<Image>();
-            ThemeService.Tag(fillImg, ThemeRole.Accent);
+            var fillImg = SoftUi.Plate(fill, ThemeRole.ToolActive, 2);
             var fillRect = fill.GetComponent<RectTransform>();
             fillRect.anchorMin = Vector2.zero;
             fillRect.anchorMax = Vector2.one;
@@ -392,17 +392,16 @@ namespace WorldGen.Rendering
             handleAreaRect.sizeDelta = Vector2.zero;
             var handle = new GameObject("Handle");
             handle.transform.SetParent(handleArea.transform, false);
-            var handleImg = handle.AddComponent<Image>();
-            ThemeService.Tag(handleImg, ThemeRole.Txt);
+            var handleImg = SoftUi.Plate(handle, ThemeRole.SpineText, 7);   // круглая ручка 14
             var handleRect = handle.GetComponent<RectTransform>();
-            handleRect.sizeDelta = new Vector2(8f, 12f);
+            handleRect.sizeDelta = new Vector2(14f, 14f);
 
             slider.fillRect = fillRect;
             slider.handleRect = handleRect;
             slider.targetGraphic = handleImg;
 
-            var valueText = Label(host.transform, font, "0", TextSize, ThemeRole.Accent, TextAnchor.MiddleRight);
-            valueText.GetComponent<LayoutElement>().preferredWidth = 20f;
+            var valueText = Label(host.transform, font, "0", TextSize, ThemeRole.SpineText, TextAnchor.MiddleRight, true);
+            valueText.GetComponent<LayoutElement>().preferredWidth = 26f;
 
             var handleObj = new BarSlider
             {
@@ -439,19 +438,26 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject($"Action_{label}");
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
+            var img = SoftUi.Plate(go, ThemeRole.SpineRaised, SoftMetrics.SegmentRadius);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onClick?.Invoke());
 
             ThemeRole back, ink;
             switch (kind)
             {
+                // Макет m15-Select: главное — accent, обычное — spine-raised, «Отменить всё» —
+                // тихая кнопка (без заливки, текст spine-muted; наведение — spine-raised).
                 case BarActionKind.Primary: back = ThemeRole.Accent; ink = ThemeRole.AccentInk; break;
-                case BarActionKind.Danger: back = ThemeRole.Danger; ink = ThemeRole.DangerInk; break; // DangerInk = on-danger
-                default: back = ThemeRole.Elev; ink = ThemeRole.Txt; break;
+                case BarActionKind.Danger: back = ThemeRole.SpineRaised; ink = ThemeRole.SpineMuted; break;
+                default: back = ThemeRole.SpineRaised; ink = ThemeRole.SpineText; break;
             }
-            ThemeService.Tag(img, back);
+            var shade = SoftUi.Shade(go.GetComponent<RectTransform>(), SoftMetrics.SegmentRadius);
+            var hover = go.AddComponent<SoftHover>();
+            hover.Init(btn, img, back, kind == BarActionKind.Primary ? ThemeRole.AccentHover : back,
+                       kind == BarActionKind.Danger ? null : shade);
+            if (kind == BarActionKind.Danger) hover.SetNormalAlpha(0f);
 
             var text = Label(go.transform, font, label, TextSize, ink, TextAnchor.MiddleCenter, false, false);
             text.raycastTarget = false;
@@ -462,7 +468,7 @@ namespace WorldGen.Rendering
             tr.anchoredPosition = Vector2.zero;
 
             var le = go.AddComponent<LayoutElement>();
-            le.preferredWidth = text.preferredWidth + 18f;   // отступы 0 / 9
+            le.preferredWidth = text.preferredWidth + 24f;   // отступы 0 / 9
             le.preferredHeight = MapChromeMetrics.ControlHeight;
             return go;
         }
@@ -515,19 +521,21 @@ namespace WorldGen.Rendering
 
             GameObject BuildPanel(RectTransform anchor, float width, bool alignRight)
             {
-                var go = new GameObject("Popover");
+                // Всплывашка ленты (макет m15): тёмная карточка spine со скруглением 14 и тенью, открывается
+                // ВВЕРХ — лента внизу рамки.
+                var go = new GameObject("Popover", typeof(RectTransform));
                 go.transform.SetParent(canvasTransform, false);
-                go.transform.SetAsLastSibling();   // поверх всего в своей канве
-                var img = go.AddComponent<Image>();
-                ThemeService.Tag(img, ThemeRole.Panel);
-                Edge(go, RectTransform.Edge.Top);
-                Edge(go, RectTransform.Edge.Bottom);
-                Edge(go, RectTransform.Edge.Left);
-                Edge(go, RectTransform.Edge.Right);
+                go.transform.SetAsLastSibling();
+                const int blur = 18;
+                var shadowImg = SoftUi.Layer(go.GetComponent<RectTransform>(), "Shadow",
+                    SoftSprites.Shadow(14, blur), ThemeRole.ShadowFloat);
+                shadowImg.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+                shadowImg.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+                SoftUi.Plate(go, ThemeRole.Spine, 14).raycastTarget = true;
 
                 var layout = go.AddComponent<VerticalLayoutGroup>();
-                layout.padding = new RectOffset(10, 10, 10, 10);
-                layout.spacing = 6f;
+                layout.padding = new RectOffset(14, 14, 14, 14);
+                layout.spacing = 8f;
                 layout.childControlWidth = true;
                 layout.childForceExpandWidth = true;
                 layout.childControlHeight = true;
@@ -537,15 +545,15 @@ namespace WorldGen.Rendering
                 var rect = go.GetComponent<RectTransform>();
                 rect.anchorMin = new Vector2(0f, 1f);
                 rect.anchorMax = new Vector2(0f, 1f);
-                // Прижимаем к краю кнопки: левым краем — обычно, правым — у последней кнопки полосы,
-                // иначе всплывашка уезжает за границу окна.
-                rect.pivot = new Vector2(alignRight ? 1f : 0f, 1f);
+                rect.pivot = new Vector2(alignRight ? 1f : 0f, 0f);   // низ всплывашки — над кнопкой
                 rect.sizeDelta = new Vector2(width, 0f);
 
                 var corners = new Vector3[4];
                 anchor.GetWorldCorners(corners);   // 0 нижний-левый, 1 верхний-левый, 2 верхний-правый
                 float x = alignRight ? corners[2].x : corners[0].x;
-                rect.position = new Vector3(x, corners[0].y - MapChromeMetrics.PopoverGap, corners[0].z);
+                // Над лентой, а не над самой кнопкой: всплывашка не перекрывает ленту.
+                float ribbonTop = corners[1].y + 8f;
+                rect.position = new Vector3(x, ribbonTop + MapChromeMetrics.PopoverGap, corners[0].z);
                 return go;
             }
         }

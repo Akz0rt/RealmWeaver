@@ -85,20 +85,17 @@ namespace WorldGen.Rendering
             this.font = font;
             this.onPick = onPick;
 
-            Root = new GameObject("MapToolStrip");
+            Root = new GameObject("MapToolStrip", typeof(RectTransform));
             Root.transform.SetParent(parent, false);
-            var bg = Root.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel);
-            MapOptionBarWidgets.Edge(Root, RectTransform.Edge.Right);
+            // Плашка rw-tools (макеты m14–m17): spine, скругление 12, тень, слева сверху с отступом.
+            var bg = SoftUi.Plate(Root, ThemeRole.Spine, MapChromeMetrics.ToolStripRadius);
+            bg.raycastTarget = true;
 
             var rect = Root.GetComponent<RectTransform>();
-            // Прижат к левому краю, под полосой опций. anchorMax.y = 1 и растяжка по высоте НЕ
-            // используются: столбику нужна высота ПО СОДЕРЖИМОМУ, иначе полоса фона тянется до
-            // самого низа карты и закрывает её без всякой пользы.
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
+            rect.anchoredPosition = new Vector2(MapChromeMetrics.FloatInset, -MapChromeMetrics.FloatInset);
             rect.sizeDelta = new Vector2(WidthPixels, 0f);
 
             // Столбик — окно прокрутки, а не просто колонка. Когда вкладку делят пополам, семь
@@ -154,20 +151,21 @@ namespace WorldGen.Rendering
             foreach (var kvp in buttonBg)
             {
                 bool on = kvp.Key == tool;
-                ThemeService.Tag(kvp.Value, on ? ThemeRole.Accent : ThemeRole.Elev);
-                // Значок (пока буква) в покое приглушённый, на золотой заливке — тёмный.
-                ThemeService.Tag(buttonTxt[kvp.Key], on ? ThemeRole.AccentInk : ThemeRole.Mut);
+                // rw-tool: без заливки, выбранный — tool-active.
+                ThemeService.Tag(kvp.Value, ThemeRole.ToolActive, on ? (float?)null : 0f);
+                ThemeService.Tag(buttonTxt[kvp.Key], on ? ThemeRole.OnToolActive : ThemeRole.SpineText);
             }
         }
 
         void AddButton(MapTool tool, string letter, string tip)
         {
-            var go = new GameObject($"Tool_{tool}");
+            var go = new GameObject($"Tool_{tool}", typeof(RectTransform));
             go.transform.SetParent(content, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
+            var img = SoftUi.Plate(go, ThemeRole.ToolActive, SoftMetrics.SegmentRadius);
+            ThemeService.Tag(img, ThemeRole.ToolActive, 0f);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onPick?.Invoke(tool));
             var le = go.AddComponent<LayoutElement>();
             le.preferredHeight = MapChromeMetrics.ToolButton;
@@ -190,13 +188,13 @@ namespace WorldGen.Rendering
             var text = textGO.AddComponent<Text>();
             text.text = letter;
             text.font = font;
-            text.fontSize = 13;
+            text.fontSize = 15;
             text.fontStyle = FontStyle.Bold;
             text.alignment = TextAnchor.MiddleCenter;
             text.raycastTarget = false;
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.verticalOverflow = VerticalWrapMode.Overflow;
-            ThemeService.Tag(text, ThemeRole.Mut);
+            ThemeService.Tag(text, ThemeRole.SpineText);
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
@@ -223,12 +221,12 @@ namespace WorldGen.Rendering
             lineGO.transform.SetParent(go.transform, false);
             var img = lineGO.AddComponent<Image>();
             img.raycastTarget = false;
-            ThemeService.Tag(img, ThemeRole.Border);
+            ThemeService.Tag(img, ThemeRole.SpineRaised);
             var tr = lineGO.GetComponent<RectTransform>();
             tr.anchorMin = new Vector2(0f, 0.5f);
             tr.anchorMax = new Vector2(1f, 0.5f);
             tr.pivot = new Vector2(0.5f, 0.5f);
-            tr.sizeDelta = new Vector2(0f, MapChromeMetrics.BorderPx);
+            tr.sizeDelta = new Vector2(-8f, MapChromeMetrics.BorderPx);
             tr.anchoredPosition = Vector2.zero;
         }
 
@@ -238,16 +236,11 @@ namespace WorldGen.Rendering
         /// не больше одной. Живёт ПОСЛЕДНИМ ребёнком канваса, иначе её накрывает полоса опций.</summary>
         void BuildTooltip(Transform canvasTransform)
         {
-            tooltipGO = new GameObject("ToolTooltip");
+            tooltipGO = new GameObject("ToolTooltip", typeof(RectTransform));
             tooltipGO.transform.SetParent(canvasTransform, false);
             tooltipGO.transform.SetAsLastSibling();
-            var img = tooltipGO.AddComponent<Image>();
+            var img = SoftUi.Plate(tooltipGO, ThemeRole.Spine, SoftMetrics.SegmentRadius);
             img.raycastTarget = false;
-            ThemeService.Tag(img, ThemeRole.Elev);
-            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Top);
-            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Bottom);
-            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Left);
-            MapOptionBarWidgets.Edge(tooltipGO, RectTransform.Edge.Right);
 
             tooltipRect = tooltipGO.GetComponent<RectTransform>();
             tooltipRect.anchorMin = new Vector2(0f, 1f);
@@ -263,12 +256,12 @@ namespace WorldGen.Rendering
             tooltipText.raycastTarget = false;
             tooltipText.horizontalOverflow = HorizontalWrapMode.Overflow;
             tooltipText.verticalOverflow = VerticalWrapMode.Overflow;
-            ThemeService.Tag(tooltipText, ThemeRole.Txt);
+            ThemeService.Tag(tooltipText, ThemeRole.SpineText);
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(8f, 4f);
-            tr.offsetMax = new Vector2(-8f, -4f);
+            tr.offsetMin = new Vector2(10f, 6f);
+            tr.offsetMax = new Vector2(-10f, -6f);
 
             tooltipGO.SetActive(false);
         }
@@ -279,8 +272,8 @@ namespace WorldGen.Rendering
             tooltipText.text = tip;
             tooltipGO.SetActive(true);
             // Ширина по тексту: отступы 4 / 8 из макета.
-            tooltipRect.sizeDelta = new Vector2(tooltipText.preferredWidth + 16f,
-                                                tooltipText.preferredHeight + 8f);
+            tooltipRect.sizeDelta = new Vector2(tooltipText.preferredWidth + 20f,
+                                                tooltipText.preferredHeight + 12f);
 
             // Справа от кнопки, напротив её центра. Считаем по мировым углам, а не по числам
             // раскладки: канвас может быть вписан в рамку вкладки, и тогда локальные координаты
@@ -315,9 +308,10 @@ namespace WorldGen.Rendering
             var host = self.parent as RectTransform;
             if (host == null) return;
 
+            // Плашка кончается над лентой: сверху отступ, снизу лента со своими отступами.
             float available = host.rect.height
-                              - MapChromeMetrics.OptionBarHeight
-                              - MapChromeMetrics.StatusBarHeight;
+                              - MapChromeMetrics.FloatInset
+                              - MapChromeMetrics.RibbonReserve;
             if (available <= 0f) return;
 
             float wanted = LayoutUtility.GetPreferredHeight(content);

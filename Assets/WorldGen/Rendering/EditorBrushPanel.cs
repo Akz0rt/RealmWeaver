@@ -429,7 +429,7 @@ namespace WorldGen.Rendering
         void BuildSelectionRow(Transform t)
         {
             selectionCountLabel = MapOptionBarWidgets.Label(t, builtinFont, "выбрано 0",
-                MapOptionBarWidgets.TextSize, ThemeRole.Mut);
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineMuted);
 
             selectionReliefDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont, "Не менять",
                 () => ToggleSelectionReliefPopover());
@@ -536,7 +536,7 @@ namespace WorldGen.Rendering
 
             var hint = MapOptionBarWidgets.Label(parent, builtinFont,
                 "Щёлкните название на карте, чтобы переименовать",
-                MapOptionBarWidgets.TextSize, ThemeRole.Mut);
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineMuted);
             hint.horizontalOverflow = HorizontalWrapMode.Wrap;
             var hintLE = hint.GetComponent<LayoutElement>();
             hintLE.preferredWidth = 220f;
@@ -549,7 +549,7 @@ namespace WorldGen.Rendering
                 var go = new GameObject($"Label_{id}");
                 go.transform.SetParent(parent, false);
                 var img = go.AddComponent<Image>();
-                ThemeService.Tag(img, ThemeRole.Panel2);
+                ThemeService.Tag(img, ThemeRole.SpineRaised);
                 go.AddComponent<LayoutElement>().preferredHeight = 22f;
                 var btn = go.AddComponent<Button>();
                 btn.targetGraphic = img;
@@ -570,12 +570,12 @@ namespace WorldGen.Rendering
 
                 var name = MapOptionBarWidgets.Label(go.transform, builtinFont,
                     string.IsNullOrEmpty(label.Text) ? "(без имени)" : label.Text,
-                    MapOptionBarWidgets.TextSize, ThemeRole.Txt);
+                    MapOptionBarWidgets.TextSize, ThemeRole.SpineText);
                 name.raycastTarget = false;
                 name.GetComponent<LayoutElement>().flexibleWidth = 1f;
 
                 var kind = MapOptionBarWidgets.Label(go.transform, builtinFont, KindName(label.Kind),
-                    MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleRight);
+                    MapOptionBarWidgets.TextSize, ThemeRole.SpineMuted, TextAnchor.MiddleRight);
                 kind.raycastTarget = false;
             }
         }
@@ -632,7 +632,7 @@ namespace WorldGen.Rendering
             col.AddComponent<LayoutElement>().preferredWidth = 170f;
 
             MapOptionBarWidgets.Label(col.transform, builtinFont, "ГОТОВЫЕ",
-                MapOptionBarWidgets.CaptionSize, ThemeRole.Mut);
+                MapOptionBarWidgets.CaptionSize, ThemeRole.SpineMuted);
 
             var grid = new GameObject("Grid");
             grid.transform.SetParent(col.transform, false);
@@ -654,7 +654,7 @@ namespace WorldGen.Rendering
                 var go = new GameObject($"Preset_{biome}");
                 go.transform.SetParent(grid.transform, false);
                 var img = go.AddComponent<Image>();
-                ThemeService.Tag(img, on ? ThemeRole.Accent : ThemeRole.Elev);
+                ThemeService.Tag(img, on ? ThemeRole.ToolActive : ThemeRole.SpineRaised);
                 var btn = go.AddComponent<Button>();
                 btn.targetGraphic = img;
                 btn.onClick.AddListener(() =>
@@ -664,7 +664,7 @@ namespace WorldGen.Rendering
                 });
 
                 var text = MapOptionBarWidgets.Label(go.transform, builtinFont, BiomeDisplayName(biome),
-                    MapOptionBarWidgets.TextSize, on ? ThemeRole.AccentInk : ThemeRole.Txt,
+                    MapOptionBarWidgets.TextSize, on ? ThemeRole.OnToolActive : ThemeRole.SpineText,
                     TextAnchor.MiddleCenter, false, false);
                 text.raycastTarget = false;
                 var tr = text.GetComponent<RectTransform>();
@@ -688,7 +688,7 @@ namespace WorldGen.Rendering
             v.childForceExpandHeight = false;
 
             MapOptionBarWidgets.Label(col.transform, builtinFont, "ТЕПЛО →",
-                MapOptionBarWidgets.CaptionSize, ThemeRole.Mut);
+                MapOptionBarWidgets.CaptionSize, ThemeRole.SpineMuted);
 
             var grid = new GameObject("Grid");
             grid.transform.SetParent(col.transform, false);
@@ -712,8 +712,8 @@ namespace WorldGen.Rendering
                     var img = go.AddComponent<Image>();
                     bool on = biomeCell == (tt, mm);
                     // Шахматка по чётности: без неё сетка серых квадратов сливается в поле.
-                    ThemeService.Tag(img, on ? ThemeRole.Accent
-                        : ((tt + mm) % 2 == 0 ? ThemeRole.Elev : ThemeRole.Panel2));
+                    ThemeService.Tag(img, on ? ThemeRole.ToolActive
+                        : ((tt + mm) % 2 == 0 ? ThemeRole.SpineRaised : ThemeRole.SpineRaised));
                     var btn = go.AddComponent<Button>();
                     btn.targetGraphic = img;
                     btn.onClick.AddListener(() =>
@@ -727,9 +727,9 @@ namespace WorldGen.Rendering
                 }
 
             MapOptionBarWidgets.Label(col.transform, builtinFont, "↓ ВЛАГА",
-                MapOptionBarWidgets.CaptionSize, ThemeRole.Mut);
+                MapOptionBarWidgets.CaptionSize, ThemeRole.SpineMuted);
             matrixNameLabel = MapOptionBarWidgets.Label(col.transform, builtinFont, CurrentBiomeName,
-                MapOptionBarWidgets.TextSize, ThemeRole.Accent);
+                MapOptionBarWidgets.TextSize, ThemeRole.ToolActive);
         }
 
         Text matrixNameLabel;
@@ -787,7 +787,7 @@ namespace WorldGen.Rendering
             var go = new GameObject($"Row_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Panel2);
+            ThemeService.Tag(img, ThemeRole.SpineRaised);
             go.AddComponent<LayoutElement>().preferredHeight = 22f;
 
             if (!disabled)
@@ -802,7 +802,7 @@ namespace WorldGen.Rendering
             }
 
             var text = MapOptionBarWidgets.Label(go.transform, builtinFont, label,
-                MapOptionBarWidgets.TextSize, disabled ? ThemeRole.Disabled : ThemeRole.Txt,
+                MapOptionBarWidgets.TextSize, disabled ? ThemeRole.SpineMuted : ThemeRole.SpineText,
                 TextAnchor.MiddleLeft, false, false);
             text.raycastTarget = false;
             var tr = text.GetComponent<RectTransform>();

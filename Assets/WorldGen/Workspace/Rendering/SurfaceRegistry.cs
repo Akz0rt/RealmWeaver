@@ -1209,32 +1209,13 @@ namespace WorldGen.Workspace.Rendering
             // scene's only camera, which would otherwise leave a Show() with a correct rect and no render.
             mapCamera.enabled = true;
 
-            // Карте отрезано СВОЁ место: чром больше не лежит поверх неё (решение ДМ от 13.10.2026).
-            // Вырез делается ЗДЕСЬ и только здесь, потому что это единственный владелец mapCamera.rect
-            // и он уже пересчитывается на каждый сдвиг вкладки (см. ApplyViewportForRender).
-            //
-            // Ширину докера спрашиваем у того же правила, что и панели (MapChromeLayout), по ШИРИНЕ
-            // ВКЛАДКИ, которая уже лежит в corners: своего оповещения от полосы опций не заводим —
-            // порядок Awake двух объектов сцены не определён, и в этой арке он кусал уже дважды.
-            // Раскрытый ПОВЕРХ карты докер на узкой вкладке не вырезается намеренно (чекпоинт C):
-            // он плавающий, иначе карта дёргалась бы на каждое нажатие корешка.
+            // Карта — на ВСЮ рамку вкладки: хром плавает поверх неё плашками (решение ДМ от 10.12.2026,
+            // этап 3 передачи дизайна; оно заменило вырез под чром от 13.10.2026). Вычитать здесь больше
+            // нечего — MapChromeLayout.CarveViewport остался правилом без вызова, под тестами стенда.
             var paneRect = new PixelRect(corners[0].x, corners[0].y,
                 corners[2].x - corners[0].x, corners[2].y - corners[0].y);
-            if (toolbar != null && toolbar.ChromeVisible)
-            {
-                float dockerWidth = MapChromeLayout.For(paneRect.Width).DockerCollapsed
-                    ? MapChromeMetrics.DockerSpineWidth
-                    : MapChromeMetrics.DockerWidth;
-                paneRect = MapChromeLayout.CarveViewport(paneRect,
-                    left: MapChromeMetrics.ToolStripWidth,
-                    top: MapChromeMetrics.OptionBarHeight,
-                    right: dockerWidth,
-                    bottom: MapChromeMetrics.StatusBarHeight);
-            }
 
-            // Вырез считается в ПИКСЕЛЯХ (отступы чрома — пиксели), а в доли экрана переводится
-            // один раз, уже готовым прямоугольником: смешивать доли с пикселями в одном выражении —
-            // верный способ получить вырез в тысячу раз меньше нужного.
+            // Пиксели в доли экрана — один раз, готовым прямоугольником.
             mapCamera.rect = new Rect(paneRect.X / screenW, paneRect.Y / screenH,
                 paneRect.Width / screenW, paneRect.Height / screenH);
 

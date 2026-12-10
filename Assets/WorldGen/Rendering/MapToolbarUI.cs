@@ -28,7 +28,6 @@ namespace WorldGen.Rendering
     {
         /// <summary>Высота полосы опций. Живёт в MapChromeMetrics вместе с остальной раскладкой;
         /// имя оставлено прежним, потому что по нему считают отступ несколько панелей.</summary>
-        public const float BarHeightPixels = MapChromeMetrics.OptionBarHeight;
 
         [Header("Источники")]
         public MapCameraController cameraController;
@@ -196,143 +195,90 @@ namespace WorldGen.Rendering
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
 
-            BuildToolRail(canvasTransform); // первым: столбик рисуется поверх него
-            BuildOptionBar(canvasTransform);
-            BuildStatusBar(canvasTransform);
+            BuildRibbon(canvasTransform);
 
             // Столбик — сосед полосы внутри ТОГО ЖЕ канваса, а не отдельный объект сцены: так его
             // задаром обрезает рамка вкладки (подробнее — в doc самого MapToolStrip).
             toolStrip = new MapToolStrip(canvasTransform, builtinFont, SelectTool);
         }
-
-        /// <summary>Фон левой колонки во всю высоту между полосой опций и строкой состояния.
-        ///
-        /// Столбик инструментов сам по высоте СОДЕРЖИМОГО (ToolStripSizer), а карте отрезана вся
-        /// колонка шириной в столбик. Под кнопками остаётся полоса, которую камера не чистит, —
-        /// без рельса там был бы неочищенный кадровый буфер. Ловит клики (raycastTarget), чтобы
-        /// щелчок в пустой колонке не долетел до карты.</summary>
-        void BuildToolRail(Transform canvasTransform)
+        /// <summary>Нижняя лента (rw-ribbon, макеты m14–m17): тёмная плашка со скруглением 12 и тенью,
+        /// с отступом FloatInset от краёв рамки. Слева — имя инструмента (spine-heading) и слот его
+        /// опций (их строят панели инструментов на своих канвах и держат над слотом —
+        /// OptionRowFollower), справа — сетка, масштаб «− 100% +» и «По размеру». Прежние полоса
+        /// опций сверху и строка состояния снизу слиты в неё.</summary>
+        void BuildRibbon(Transform canvasTransform)
         {
-            var railGO = new GameObject("ToolRail");
-            railGO.transform.SetParent(canvasTransform, false);
-            var img = railGO.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Panel);
-            MapOptionBarWidgets.Edge(railGO, RectTransform.Edge.Right);
+            var rt = SoftUi.Node("Ribbon", canvasTransform);
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            float inset = MapChromeMetrics.FloatInset;
+            rt.offsetMin = new Vector2(inset, inset);
+            rt.offsetMax = new Vector2(-inset, inset + MapChromeMetrics.RibbonHeight);
+            const int blur = 18;
+            var shadow = SoftUi.Layer(rt, "Shadow", SoftSprites.Shadow(MapChromeMetrics.RibbonRadius, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            // Заливка ловит луч: клик по пустому месту ленты не должен рисовать на карте под ней.
+            SoftUi.Layer(rt, "Fill", SoftSprites.Rounded(MapChromeMetrics.RibbonRadius), ThemeRole.Spine).raycastTarget = true;
+            optionBarRect = rt;
 
-            var r = railGO.GetComponent<RectTransform>();
-            r.anchorMin = new Vector2(0f, 0f);
-            r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
-            r.sizeDelta = new Vector2(MapChromeMetrics.ToolStripWidth,
-                -(MapChromeMetrics.OptionBarHeight + MapChromeMetrics.StatusBarHeight));
-        }
-
-        /// <summary>Полоса опций сверху: название выбранного инструмента, черта, дальше — прорезь,
-        /// куда его панель кладёт свои настройки. Кнопки «Слои» здесь больше нет (слои переехали
-        /// в докер справа), зума — тоже (он уехал в строку состояния).</summary>
-        void BuildOptionBar(Transform canvasTransform)
-        {
-            var barGO = new GameObject("OptionBar");
-            barGO.transform.SetParent(canvasTransform, false);
-            var barImg = barGO.AddComponent<Image>();
-            ThemeService.Tag(barImg, ThemeRole.Panel2);
-            var barRect = barGO.GetComponent<RectTransform>();
-            barRect.anchorMin = new Vector2(0f, 1f);
-            barRect.anchorMax = new Vector2(1f, 1f);
-            barRect.pivot = new Vector2(0.5f, 1f);
-            // Flush with the TOP of whatever this canvas is confined to. That used to be the window, and the
-            // -40f this line carried dodged the 40px menu bar drawn above it. The workspace shell now hosts
-            // this canvas inside a pane (PaneChromeFrame, driven from MapSurfaceHost), and the rect it is
-            // driven to — the pane's ContentArea — is already below the menu bar AND below the tab strip, so
-            // keeping the dodge double-counted 40 pixels and showed as a gap under the tab strip. Full
-            // reasoning, shared by all six sites that dropped this term: MapLayersPanel.cs:74.
-            barRect.anchoredPosition = Vector2.zero;
-            barRect.sizeDelta = new Vector2(0f, MapChromeMetrics.OptionBarHeight);
-            optionBarRect = barRect;
-            MapOptionBarWidgets.Edge(barGO, RectTransform.Edge.Bottom);
-
-            var layout = barGO.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(8, 8, 0, 0);
-            layout.spacing = 8f;
+            var layout = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(14, 10, 8, 8);
+            layout.spacing = 12f;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = false;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
             layout.childAlignment = TextAnchor.MiddleLeft;
 
-            toolTitleLabel = MapOptionBarWidgets.Label(barGO.transform, builtinFont, "",
-                MapOptionBarWidgets.TitleSize, ThemeRole.Txt, TextAnchor.MiddleLeft, true);
-            MapOptionBarWidgets.Divider(barGO.transform, 20f);
+            toolTitleLabel = MapOptionBarWidgets.Label(rt, builtinFont, "",
+                MapOptionBarWidgets.TitleSize, ThemeRole.SpineHeading, TextAnchor.MiddleLeft, true);
 
-            // Прорезь под опции инструмента. Своих детей у неё нет: панель инструмента копирует
-            // её прямоугольник, оставаясь в своей канве (см. doc свойства OptionSlot).
             var slotGO = new GameObject("OptionSlot");
-            slotGO.transform.SetParent(barGO.transform, false);
+            slotGO.transform.SetParent(rt, false);
             OptionSlot = slotGO.AddComponent<RectTransform>();
             var slotLE = slotGO.AddComponent<LayoutElement>();
             slotLE.flexibleWidth = 1f;
-            slotLE.preferredHeight = MapChromeMetrics.OptionBarHeight;
-        }
+            slotLE.minWidth = 0f;
+            slotLE.preferredHeight = MapChromeMetrics.RibbonHeight - 16f;
 
-        /// <summary>Строка состояния снизу: зум слева, сведения о карте справа.</summary>
-        void BuildStatusBar(Transform canvasTransform)
-        {
-            var barGO = new GameObject("StatusBar");
-            barGO.transform.SetParent(canvasTransform, false);
-            var barImg = barGO.AddComponent<Image>();
-            ThemeService.Tag(barImg, ThemeRole.Panel);
-            var barRect = barGO.GetComponent<RectTransform>();
-            barRect.anchorMin = new Vector2(0f, 0f);
-            barRect.anchorMax = new Vector2(1f, 0f);
-            barRect.pivot = new Vector2(0.5f, 0f);
-            barRect.anchoredPosition = Vector2.zero;
-            barRect.sizeDelta = new Vector2(0f, MapChromeMetrics.StatusBarHeight);
-            MapOptionBarWidgets.Edge(barGO, RectTransform.Edge.Top);
-
-            var layout = barGO.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(8, 8, 0, 0);
-            layout.spacing = 6f;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = false;
-            layout.childControlHeight = true;
-            layout.childForceExpandHeight = false;
-            layout.childAlignment = TextAnchor.MiddleLeft;
-
-            // "-" zooms out (sees more, orthographicSize grows -> multiplier > 1), "+" zooms in
-            // (sees less/magnified, orthographicSize shrinks -> multiplier < 1). See
-            // MapCameraController.ZoomBy's doc comment.
-            AddStatusButton(barGO.transform, "−", 20f, 18f, 12,
+            mapInfoLabel = MapOptionBarWidgets.Label(rt, builtinFont, "Вороного",
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineMuted, TextAnchor.MiddleRight);
+            AddStatusButton(rt, "−", 26f, 26f, 16, false,
                 () => cameraController?.ZoomBy(cameraController.buttonZoomStep));
-            zoomPercentLabel = MapOptionBarWidgets.Label(barGO.transform, builtinFont, "100%",
-                MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleCenter);
-            zoomPercentLabel.GetComponent<LayoutElement>().preferredWidth = 34f;
-            AddStatusButton(barGO.transform, "+", 20f, 18f, 12,
+            zoomPercentLabel = MapOptionBarWidgets.Label(rt, builtinFont, "100%",
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineText, TextAnchor.MiddleCenter, true);
+            zoomPercentLabel.GetComponent<LayoutElement>().preferredWidth = 40f;
+            AddStatusButton(rt, "+", 26f, 26f, 16, false,
                 () => cameraController?.ZoomBy(1f / cameraController.buttonZoomStep));
-            AddStatusButton(barGO.transform, "По размеру", 74f, 18f, MapOptionBarWidgets.TextSize,
+            AddStatusButton(rt, "По размеру", 92f, 26f, MapOptionBarWidgets.TextSize, true,
                 () => cameraController?.ResetZoom());
-
-            MapOptionBarWidgets.Spacer(barGO.transform);
-            mapInfoLabel = MapOptionBarWidgets.Label(barGO.transform, builtinFont, "Вороного",
-                MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleRight);
         }
 
+        /// <summary>Кнопка ленты: «−»/«+» без заливки (наведение — spine-raised), «По размеру» — на
+        /// spine-raised.</summary>
         void AddStatusButton(Transform parent, string label, float width, float height, int fontSize,
-                             System.Action onClick)
+                             bool filled, System.Action onClick)
         {
-            var go = new GameObject($"Status_{label}");
+            var go = new GameObject($"Status_{label}", typeof(RectTransform));
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
+            var img = SoftUi.Plate(go, ThemeRole.SpineRaised, SoftMetrics.SegmentRadius);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onClick?.Invoke());
+            var shade = SoftUi.Shade((RectTransform)go.transform, SoftMetrics.SegmentRadius);
+            var hover = go.AddComponent<SoftHover>();
+            hover.Init(btn, img, ThemeRole.SpineRaised, ThemeRole.SpineRaised, filled ? shade : null);
+            if (!filled) hover.SetNormalAlpha(0f);
             var le = go.AddComponent<LayoutElement>();
             le.preferredWidth = width;
+            le.minWidth = width;
             le.preferredHeight = height;
 
             var text = MapOptionBarWidgets.Label(go.transform, builtinFont, label, fontSize,
-                ThemeRole.Txt, TextAnchor.MiddleCenter, false, false);
+                ThemeRole.SpineText, TextAnchor.MiddleCenter, false, false);
             text.raycastTarget = false;
             var tr = text.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;

@@ -29,14 +29,13 @@ namespace WorldGen.Rendering
         Font builtinFont;
         GameObject panelGO;
         GameObject spineGO;
-        Image spineButtonBg;
-        Text spineButtonTxt;
         RectTransform panelRect;
+        /// <summary>Свёрнута правилом ширины (MapChromeLayout, узкая вкладка).</summary>
         bool collapsed;
+        /// <summary>Свёрнута самим ДМ кнопкой «›» (макет m15).</summary>
+        bool userCollapsed;
+        /// <summary>На узкой вкладке раскрыта нажатием язычка — поверх карты, до следующего «›».</summary>
         bool openFromSpine;
-        /// <summary>Галки слоёв и то, какими они были по умолчанию. Значение помним, потому что
-        /// «Сбросить» возвращает ИМЕННО его: «Береговая линия» по умолчанию выключена, и сброс,
-        /// включающий всё подряд, зажигал бы слой, которого в свежем мире не бывает.</summary>
         readonly List<(Toggle toggle, bool defaultOn)> toggles = new List<(Toggle, bool)>();
 
         void Awake()
@@ -45,218 +44,146 @@ namespace WorldGen.Rendering
             BuildUI();
         }
 
+        /// <summary>Карточка «Слои» (макеты m14/m15): плавает справа сверху с отступом FloatInset,
+        /// surface со скруглением 14 и тенью, высота — по содержимому. Свёрнутая — язычок «С» 28 × 120.</summary>
         void BuildUI()
         {
             var canvasGO = new GameObject("MapLayersCanvas");
             canvasGO.transform.SetParent(transform, false);
             var canvas = canvasGO.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            // НИЖЕ панелей опций (SortOptions): всплывашка из полосы опций обязана лечь поверх
-            // докера — они пересекаются в правом верхнем углу. Пока слои были выпадашкой, порядок
-            // был обратный: выпадашка должна была накрывать настройки инструмента.
             canvas.sortingOrder = MapChromeMetrics.SortDocker;
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
             var canvasTransform = canvasGO.transform;
 
-            panelGO = new GameObject("LayersPanel");
-            panelGO.transform.SetParent(canvasTransform, false);
-            var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel);
-            MapOptionBarWidgets.Edge(panelGO, RectTransform.Edge.Left);
-            panelRect = panelGO.GetComponent<RectTransform>();
-            // Докер прижат к ПРАВОМУ краю и растянут по высоте между полосой опций и строкой
-            // состояния. Прежняя привязка была к левому верхнему углу и высота по содержимому:
-            // выпадашке она годилась, панели — нет, у неё есть низ.
-            //
-            // Отступов от меню-бара здесь нет и не должно быть: оболочка вписывает эту канву в
-            // ContentArea вкладки (PaneChromeFrame из MapSurfaceHost), а он уже ниже меню-бара
-            // дважды — WorkspaceBuilder отступает на MenuBarInset до всяких вкладок, и сам
-            // ContentArea лежит под полосой вкладок. Прежний терм считал эти 40 px второй раз.
-            panelRect.anchorMin = new Vector2(1f, 0f);
-            panelRect.anchorMax = new Vector2(1f, 1f);
+            panelRect = SoftUi.Node("LayersPanel", canvasTransform);
+            panelGO = panelRect.gameObject;
+            panelRect.anchorMin = panelRect.anchorMax = new Vector2(1f, 1f);
             panelRect.pivot = new Vector2(1f, 1f);
-            panelRect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
-            panelRect.sizeDelta = new Vector2(MapChromeMetrics.DockerWidth,
-                -(MapChromeMetrics.OptionBarHeight + MapChromeMetrics.StatusBarHeight));
+            panelRect.anchoredPosition = new Vector2(-MapChromeMetrics.FloatInset, -MapChromeMetrics.FloatInset);
+            panelRect.sizeDelta = new Vector2(MapChromeMetrics.DockerWidth, 0f);
+            Float(panelRect, ThemeRole.Panel);
 
             var layout = panelGO.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(0, 0, 0, 0);
-            layout.spacing = 0f;
+            layout.padding = new RectOffset(14, 14, 12, 12);
+            layout.spacing = 8f;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
-            // ContentSizeFitter'а по высоте здесь НЕТ: докер держит свою высоту сам, а подгонка
-            // под содержимое схлопнула бы его до высоты списка.
-            // Тени нет — см. MapToolStrip: ДМ убрал размытую кайму у всех панелей карты.
+            panelGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var t = panelGO.transform;
             BuildHeaderRow(t);
 
-            // Слои — только настоящие слои движка. «Воды», «Рек» и «Сетки клеток» из макета в
-            // движке нет, и выдумывать под них пустые галки нельзя: галка, которая ничего не
-            // переключает, врёт громче, чем её отсутствие.
             AddLayerToggleRow(t, "Рельеф",          true, on => mapRenderer?.SetShowReliefLayer(on));
             AddLayerToggleRow(t, "Биомы",           true, on => mapRenderer?.SetShowBiomeLayer(on));
             AddLayerToggleRow(t, "Береговая линия", false, on => mapRenderer?.SetShowCoastlineLayer(on));
-            // Прячет только РИСУНОК гор: рельеф под ним остаётся горным (в режиме «Рельеф» полоса
-            // видна). Значение по умолчанию берём у самого слоя, а не константой — иначе строка
-            // соврала бы про снятую в инспекторе галку.
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
                                          || mapRenderer.MountainLayer.visible,
                 on => mapRenderer?.SetShowMountains(on));
 
             BuildSpine(canvasTransform);
-            // ИМЕННО collapsed, а не false: правило сужения могло прийти РАНЬШЕ, чем панель
-            // построилась (полоса рассылает его из своего Update, а наш Awake ждёт, пока объект
-            // включат). Поставь мы здесь false — на узкой вкладке докер развернулся бы обратно
-            // и остался бы таким до первого движения края.
-            SetCollapsed(collapsed);
+            Apply();
         }
 
-        /// <summary>Корешок свёрнутого докера: полоска 28 px у правого края с одной кнопкой.
-        /// Появляется, когда вкладку сузили до 800 px и уже, — панель в 240 px там съедала бы
-        /// треть карты. Раскрытая по корешку панель ложится ПОВЕРХ карты, а не раздвигает её.</summary>
+        /// <summary>Тень и заливка плавающей плашки; заливка ловит луч — клик по карточке не рисует
+        /// на карте под ней.</summary>
+        static void Float(RectTransform rt, ThemeRole fill)
+        {
+            const int blur = 18;
+            var shadow = SoftUi.Layer(rt, "Shadow", SoftSprites.Shadow(MapChromeMetrics.DockerRadius, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            SoftUi.Layer(rt, "Fill", SoftSprites.Rounded(MapChromeMetrics.DockerRadius), fill).raycastTarget = true;
+        }
+
         void BuildSpine(Transform canvasTransform)
         {
-            spineGO = new GameObject("LayersSpine");
-            spineGO.transform.SetParent(canvasTransform, false);
-            var bg = spineGO.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel);
-            MapOptionBarWidgets.Edge(spineGO, RectTransform.Edge.Left);
-
-            var rect = spineGO.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 1f);
+            var rect = SoftUi.Node("LayersSpine", canvasTransform);
+            spineGO = rect.gameObject;
+            rect.anchorMin = rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(1f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -MapChromeMetrics.OptionBarHeight);
-            rect.sizeDelta = new Vector2(MapChromeMetrics.DockerSpineWidth,
-                -(MapChromeMetrics.OptionBarHeight + MapChromeMetrics.StatusBarHeight));
-
-            var buttonGO = new GameObject("SpineButton");
-            buttonGO.transform.SetParent(spineGO.transform, false);
-            spineButtonBg = buttonGO.AddComponent<Image>();
-            var btn = buttonGO.AddComponent<Button>();
-            btn.targetGraphic = spineButtonBg;
-            btn.onClick.AddListener(() => SetOpenFromSpine(!openFromSpine));
-            var brect = buttonGO.GetComponent<RectTransform>();
-            brect.anchorMin = new Vector2(0f, 1f);
-            brect.anchorMax = new Vector2(1f, 1f);
-            brect.pivot = new Vector2(0.5f, 1f);
-            brect.anchoredPosition = new Vector2(0f, -3f);
-            brect.offsetMin = new Vector2(4f, brect.offsetMin.y);
-            brect.offsetMax = new Vector2(-4f, brect.offsetMax.y);
-            brect.sizeDelta = new Vector2(brect.sizeDelta.x, 22f);
-
-            // Буква вместо значка «три ромба» — по той же причине, что и в столбике инструментов:
-            // рисованных значков в проекте нет, а слот под них уже нужного размера.
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(buttonGO.transform, false);
-            spineButtonTxt = textGO.AddComponent<Text>();
-            spineButtonTxt.text = "С";
-            spineButtonTxt.font = builtinFont;
-            spineButtonTxt.fontSize = 11;
-            spineButtonTxt.alignment = TextAnchor.MiddleCenter;
-            spineButtonTxt.raycastTarget = false;
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
+            rect.anchoredPosition = new Vector2(-MapChromeMetrics.FloatInset, -MapChromeMetrics.FloatInset);
+            rect.sizeDelta = new Vector2(MapChromeMetrics.DockerSpineWidth, MapChromeMetrics.DockerSpineHeight);
+            const int blur = 18;
+            var shadow = SoftUi.Layer(rect, "Shadow", SoftSprites.Shadow(SoftMetrics.ControlRadius, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            var bg = SoftUi.Plate(spineGO, ThemeRole.Panel, SoftMetrics.ControlRadius);
+            var btn = spineGO.AddComponent<Button>();
+            btn.targetGraphic = bg;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(Expand);
+            var label = SoftUi.Label(rect, "С", 16, ThemeRole.Txt, bold: true, anchor: TextAnchor.MiddleCenter);
+            label.raycastTarget = false;
+            SoftUi.Stretch(label.rectTransform);
+            SoftUi.Hint(rect, "Слои", "Показать карточку слоёв карты");
         }
 
-        /// <summary>Применить правило сужения. Свернувшись, докер НЕ теряет своего содержимого —
-        /// он лишь прячется за корешок; раскрытый им же и остаётся, пока вкладку не расширят.
-        ///
-        /// Может прийти до того, как панель построена: тогда запомнится одно поле, а разложится
-        /// оно в конце BuildUI.</summary>
-        public void ApplyChrome(ChromeLayout layout) => SetCollapsed(layout.DockerCollapsed);
-
-        void SetCollapsed(bool value)
+        public void ApplyChrome(ChromeLayout layout)
         {
-            collapsed = value;
-            if (spineGO != null) spineGO.SetActive(collapsed);
-
-            // Расширили вкладку — панель снова обычная, и «раскрыт ли корешок» забывается:
-            // иначе, сузив вкладку снова, ДМ получил бы панель, раскрытую сама собой.
-            if (!collapsed) openFromSpine = false;
-
-            if (panelGO != null) panelGO.SetActive(!collapsed || openFromSpine);
-            if (panelRect != null)
-            {
-                // Свёрнутый докер отодвигает раскрытую панель влево на ширину корешка: иначе
-                // панель накрыла бы кнопку, которой её закрывают.
-                float x = collapsed ? -MapChromeMetrics.DockerSpineWidth : 0f;
-                panelRect.anchoredPosition = new Vector2(x, -MapChromeMetrics.OptionBarHeight);
-            }
-            PaintSpine();
+            if (collapsed == layout.DockerCollapsed) return;
+            collapsed = layout.DockerCollapsed;
+            if (!collapsed) openFromSpine = false;   // расширение вкладки забывает «раскрыта ли поверх»
+            Apply();
         }
 
-        void SetOpenFromSpine(bool open)
+        bool CardShown => collapsed ? openFromSpine : !userCollapsed;
+
+        void Apply()
         {
-            openFromSpine = open;
-            if (panelGO != null) panelGO.SetActive(!collapsed || openFromSpine);
-            PaintSpine();
+            if (panelGO != null) panelGO.SetActive(CardShown);
+            if (spineGO != null) spineGO.SetActive(!CardShown);
         }
 
-        void PaintSpine()
+        void Expand()
         {
-            if (spineButtonBg == null) return;
-            bool shown = collapsed && openFromSpine;
-            ThemeService.Tag(spineButtonBg, shown ? ThemeRole.Accent : ThemeRole.Elev);
-            ThemeService.Tag(spineButtonTxt, shown ? ThemeRole.AccentInk : ThemeRole.Mut);
+            if (collapsed) openFromSpine = true;
+            else userCollapsed = false;
+            Apply();
         }
 
-        /// <summary>Заголовок докера: полоса 26 px фоном Panel2 с линией снизу, «СЛОИ» цветом
-        /// Accent капсом. Разрядки, что стоит в макете, движок не умеет — набираем без неё.
-        /// Ссылка «Сбросить» оставлена справа: макет её не рисует, но она рабочая, а убирать
-        /// живую функцию без просьбы ДМ незачем.</summary>
+        void Collapse()
+        {
+            if (collapsed) openFromSpine = false;
+            else userCollapsed = true;
+            Apply();
+        }
+
         void BuildHeaderRow(Transform parent)
         {
-            var rowGO = new GameObject("Header");
-            rowGO.transform.SetParent(parent, false);
-            var bg = rowGO.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel2);
-            MapOptionBarWidgets.Edge(rowGO, RectTransform.Edge.Bottom);
-            var le = rowGO.AddComponent<LayoutElement>();
-            le.preferredHeight = MapChromeMetrics.DockerHeaderHeight;
-            le.minHeight = MapChromeMetrics.DockerHeaderHeight;
-            // Ноль ЯВНО, а не «не задано»: внутренний HorizontalLayoutGroup с childForceExpandHeight
-            // сам объявляет flexibleHeight = 1, и докер отдавал заголовку ВЕСЬ остаток высоты —
-            // «СЛОИ · Сбросить» растягивались почти на всю вкладку. Остаток должен уйти в пустоту под галками.
-            le.flexibleHeight = 0f;
-
-            var hl = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hl.padding = new RectOffset(10, 10, 0, 0);
+            var row = SoftUi.Node("Header", parent);
+            var le = row.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = 24f;
+            var hl = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hl.spacing = 10f;
             hl.childControlWidth = true;
             hl.childForceExpandWidth = false;
             hl.childControlHeight = true;
             hl.childForceExpandHeight = true;
             hl.childAlignment = TextAnchor.MiddleLeft;
 
-            var titleGO = new GameObject("Title");
-            titleGO.transform.SetParent(rowGO.transform, false);
-            var title = titleGO.AddComponent<Text>();
-            title.text = "СЛОИ";
-            title.font = builtinFont;
-            title.fontSize = 11;
-            title.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(title, ThemeRole.Accent);
-            titleGO.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var title = SoftUi.Label(row, "Слои", 16, ThemeRole.Txt, bold: true);
+            SoftUi.LayoutOf(title.gameObject).flexibleWidth = 1f;
 
-            var resetGO = new GameObject("Reset");
-            resetGO.transform.SetParent(rowGO.transform, false);
-            var reset = resetGO.AddComponent<Text>();
-            reset.text = "Сбросить";
-            reset.font = builtinFont;
-            reset.fontSize = 11;
-            reset.alignment = TextAnchor.MiddleRight;
-            ThemeService.Tag(reset, ThemeRole.Mut);
-            resetGO.AddComponent<LayoutElement>().preferredWidth = 64f;
-            var resetBtn = resetGO.AddComponent<Button>();
+            var reset = SoftUi.Label(row, "Сбросить", SoftMetrics.SmallSize, ThemeRole.Accent, anchor: TextAnchor.MiddleRight);
+            reset.raycastTarget = true;
+            var resetBtn = reset.gameObject.AddComponent<Button>();
             resetBtn.targetGraphic = reset;
             resetBtn.transition = Selectable.Transition.None;
             resetBtn.onClick.AddListener(ResetLayers);
+            SoftUi.Hint(reset.rectTransform, "Сбросить", "Вернуть видимость слоёв как при открытии карты");
+
+            var fold = SoftUi.Label(row, "›", 18, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+            fold.raycastTarget = true;
+            SoftUi.LayoutOf(fold.gameObject).preferredWidth = 16f;
+            var foldBtn = fold.gameObject.AddComponent<Button>();
+            foldBtn.targetGraphic = fold;
+            foldBtn.transition = Selectable.Transition.None;
+            foldBtn.onClick.AddListener(Collapse);
+            SoftUi.Hint(fold.rectTransform, "Свернуть", "Убрать карточку в язычок «С» у края карты");
         }
 
         void ResetLayers()
@@ -272,85 +199,10 @@ namespace WorldGen.Rendering
         Toggle AddLayerToggleRow(Transform parent, string label, bool defaultOn, System.Action<bool> onChanged,
                                  bool countAsLayer = true)
         {
-            var rowGO = new GameObject($"{label}LayerRow");
-            rowGO.transform.SetParent(parent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 24f;
-            var hLayout = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hLayout.padding = new RectOffset(10, 10, 0, 0);
-            hLayout.spacing = 10f;
-            hLayout.childControlWidth = true;
-            hLayout.childForceExpandWidth = false;
-            hLayout.childControlHeight = true;
-            hLayout.childForceExpandHeight = false;
-            hLayout.childAlignment = TextAnchor.MiddleLeft;
-
-            var toggle = AddCheckbox(rowGO.transform, defaultOn);
+            var toggle = SoftUi.Check(parent, label, defaultOn, on => onChanged?.Invoke(on));
             if (countAsLayer) toggles.Add((toggle, defaultOn));
-            var text = AddLabel(rowGO.transform, label);
-
-            void ApplyRow(bool on)
-            {
-                onChanged?.Invoke(on);
-                // Выключенный слой — приглушённый текст строки. Прежней подкраски строки целиком
-                // (AccentSoft на включённой) больше нет: в макете включённость показывает только
-                // галка, а полоса заливки в списке из шести строк читалась как выделение.
-                ThemeService.Tag(text, on ? ThemeRole.Txt : ThemeRole.Mut);
-            }
-            toggle.onValueChanged.AddListener(v => ApplyRow(v));
-            ApplyRow(defaultOn);
+            onChanged?.Invoke(defaultOn);   // слой на старте — как галка
             return toggle;
         }
-
-        // ── Widget helpers ──
-
-        Text AddLabel(Transform parent, string text)
-        {
-            var go = new GameObject("Label");
-            go.transform.SetParent(parent, false);
-            var label = go.AddComponent<Text>();
-            label.text = text;
-            label.font = builtinFont;
-            label.fontSize = 12;
-            ThemeService.Tag(label, ThemeRole.Txt);
-            label.alignment = TextAnchor.MiddleLeft;
-            var le = go.AddComponent<LayoutElement>();
-            le.flexibleWidth = 1f;      // fill the remaining row width
-            le.preferredHeight = 20f;
-            return label;
-        }
-
-        Toggle AddCheckbox(Transform parent, bool defaultOn)
-        {
-            var go = new GameObject("Checkbox");
-            go.transform.SetParent(parent, false);
-            var toggle = go.AddComponent<Toggle>();
-            var bg = go.AddComponent<Image>();
-            // Выключенная галка в макете ПРОЗРАЧНАЯ, с одной обводкой: заливка Elev делала её
-            // похожей на маленькую кнопку.
-            ThemeService.Tag(bg, ThemeRole.Panel);
-            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
-            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
-            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
-            MapOptionBarWidgets.Edge(go, RectTransform.Edge.Right);
-            toggle.targetGraphic = bg;
-            toggle.isOn = defaultOn;
-            var le = go.AddComponent<LayoutElement>();
-            // 10 × 10 из макета. Квадрат маленький, поэтому «включено» — заливка ЦЕЛИКОМ, а не
-            // точка внутри: на десяти пикселях внутренняя метка сливается с обводкой.
-            le.preferredWidth = 10f;
-            le.preferredHeight = 10f;
-
-            var checkGO = new GameObject("Check");
-            checkGO.transform.SetParent(go.transform, false);
-            var checkImg = checkGO.AddComponent<Image>();
-            ThemeService.Tag(checkImg, ThemeRole.Accent);
-            var checkRect = checkGO.GetComponent<RectTransform>();
-            checkRect.anchorMin = Vector2.zero;
-            checkRect.anchorMax = Vector2.one;
-            checkRect.sizeDelta = Vector2.zero;
-            toggle.graphic = checkImg;
-            return toggle;
-        }
-
     }
 }

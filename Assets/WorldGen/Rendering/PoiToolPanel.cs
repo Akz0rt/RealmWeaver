@@ -92,8 +92,8 @@ namespace WorldGen.Rendering
         void HandleArmedChanged(bool armed)
         {
             if (addBtnLabel != null) addBtnLabel.text = armed ? "Отмена (Esc)" : "+ Добавить";
-            if (addBtnBg != null) ThemeService.Tag(addBtnBg, armed ? ThemeRole.Accent : ThemeRole.AccentSoft);
-            if (addBtnLabel != null) ThemeService.Tag(addBtnLabel, armed ? ThemeRole.AccentInk : ThemeRole.Txt);
+            if (addBtnBg != null) ThemeService.Tag(addBtnBg, armed ? ThemeRole.SpineRaised : ThemeRole.Accent);
+            if (addBtnLabel != null) ThemeService.Tag(addBtnLabel, armed ? ThemeRole.SpineText : ThemeRole.AccentInk);
         }
 
         /// <summary>Ужаться под узкую вкладку. Ползунков в этом ряду нет — ужимать нечего;
@@ -155,7 +155,7 @@ namespace WorldGen.Rendering
         void ApplyRowHighlight(string selectedId)
         {
             foreach (var kvp in rowVisuals)
-                ThemeService.Tag(kvp.Value, kvp.Key == selectedId ? ThemeRole.AccentSoft : ThemeRole.Panel2);
+                ThemeService.Tag(kvp.Value, kvp.Key == selectedId ? ThemeRole.SpineSelected : ThemeRole.SpineRaised);
         }
 
         /// <summary>Строка списка: слева название, справа тип приглушённым. Значка и стороны света
@@ -166,7 +166,7 @@ namespace WorldGen.Rendering
             var rowGO = new GameObject($"Row_{poi.Id}");
             rowGO.transform.SetParent(listContent, false);
             var bg = rowGO.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel2);
+            ThemeService.Tag(bg, ThemeRole.SpineRaised);
             var btn = rowGO.AddComponent<Button>();
             btn.targetGraphic = bg;
             string id = poi.Id;
@@ -188,12 +188,12 @@ namespace WorldGen.Rendering
 
             var name = MapOptionBarWidgets.Label(rowGO.transform, builtinFont,
                 string.IsNullOrEmpty(poi.Name) ? "(без имени)" : poi.Name,
-                MapOptionBarWidgets.TextSize, ThemeRole.Txt);
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineText);
             name.raycastTarget = false;
             name.GetComponent<LayoutElement>().flexibleWidth = 1f;
 
             var type = MapOptionBarWidgets.Label(rowGO.transform, builtinFont, TypeName(poi.Type),
-                MapOptionBarWidgets.TextSize, ThemeRole.Mut, TextAnchor.MiddleRight);
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineMuted, TextAnchor.MiddleRight);
             type.raycastTarget = false;
 
             rowVisuals[poi.Id] = bg;
@@ -244,7 +244,7 @@ namespace WorldGen.Rendering
             var go = new GameObject("CountField");
             go.transform.SetParent(t, false);
             var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Bg);
+            ThemeService.Tag(bg, ThemeRole.SpineSunken);
             MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
             MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
             MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
@@ -260,7 +260,7 @@ namespace WorldGen.Rendering
             text.fontSize = MapOptionBarWidgets.TextSize;
             text.alignment = TextAnchor.MiddleCenter;
             text.supportRichText = false;
-            ThemeService.Tag(text, ThemeRole.Txt);
+            ThemeService.Tag(text, ThemeRole.SpineText);
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
@@ -283,14 +283,14 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject("AddButton");
             go.transform.SetParent(t, false);
-            addBtnBg = go.AddComponent<Image>();
-            ThemeService.Tag(addBtnBg, ThemeRole.AccentSoft);
+            addBtnBg = SoftUi.Plate(go, ThemeRole.Accent, SoftMetrics.SegmentRadius);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = addBtnBg;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => poiManager?.TogglePlacement());
 
             addBtnLabel = MapOptionBarWidgets.Label(go.transform, builtinFont, "+ Добавить",
-                MapOptionBarWidgets.TextSize, ThemeRole.Txt, TextAnchor.MiddleCenter, false, false);
+                MapOptionBarWidgets.TextSize, ThemeRole.AccentInk, TextAnchor.MiddleCenter, false, false);
             addBtnLabel.raycastTarget = false;
             var tr = addBtnLabel.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
@@ -344,7 +344,7 @@ namespace WorldGen.Rendering
             var go = new GameObject("Search");
             go.transform.SetParent(parent, false);
             var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Bg);
+            ThemeService.Tag(bg, ThemeRole.SpineSunken);
             MapOptionBarWidgets.Edge(go, RectTransform.Edge.Top);
             MapOptionBarWidgets.Edge(go, RectTransform.Edge.Bottom);
             MapOptionBarWidgets.Edge(go, RectTransform.Edge.Left);
@@ -358,7 +358,7 @@ namespace WorldGen.Rendering
             text.fontSize = MapOptionBarWidgets.TextSize;
             text.alignment = TextAnchor.MiddleLeft;
             text.supportRichText = false;
-            ThemeService.Tag(text, ThemeRole.Txt);
+            ThemeService.Tag(text, ThemeRole.SpineText);
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
@@ -372,7 +372,7 @@ namespace WorldGen.Rendering
             placeholder.font = builtinFont;
             placeholder.fontSize = MapOptionBarWidgets.TextSize;
             placeholder.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(placeholder, ThemeRole.Disabled);
+            ThemeService.Tag(placeholder, ThemeRole.SpineMuted);
             var pr = placeholderGO.GetComponent<RectTransform>();
             pr.anchorMin = Vector2.zero;
             pr.anchorMax = Vector2.one;
@@ -394,7 +394,7 @@ namespace WorldGen.Rendering
             var go = new GameObject($"Row_{label}");
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Panel2);
+            ThemeService.Tag(img, ThemeRole.SpineRaised);
             go.AddComponent<LayoutElement>().preferredHeight = 22f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
@@ -405,7 +405,7 @@ namespace WorldGen.Rendering
             });
 
             var text = MapOptionBarWidgets.Label(go.transform, builtinFont, label,
-                MapOptionBarWidgets.TextSize, ThemeRole.Txt, TextAnchor.MiddleLeft, false, false);
+                MapOptionBarWidgets.TextSize, ThemeRole.SpineText, TextAnchor.MiddleLeft, false, false);
             text.raycastTarget = false;
             var tr = text.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
