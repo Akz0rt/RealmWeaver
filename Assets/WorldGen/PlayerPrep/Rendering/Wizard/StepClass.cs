@@ -15,6 +15,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         public void Build(Transform body, WizardContext ctx)
         {
             var r = ctx.Rules;
+            BuildQuickStart(body, ctx);
+            if (r.Presets.Count > 0) SoftUi.Title(body, "Или собери сам", SoftMetrics.BodySize + 2);
             foreach (var (role, title) in Groups)
             {
                 var items = r.Classes.Where(c => role == null
@@ -27,6 +29,37 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                         () => Pick(ctx, c.Id), badge: c.HitDie), c.Blurb),
                     (detail, c) => Detail(detail, ctx, c));
             }
+        }
+
+        /// <summary>«Быстрый старт»: готовые герои. Пустой персонаж заменяется молча, собранный — после
+        /// вопроса. После выбора — сразу «Обзор»: там остаётся дать имя.</summary>
+        static void BuildQuickStart(Transform body, WizardContext ctx)
+        {
+            var r = ctx.Rules;
+            if (r.Presets.Count == 0) return;
+            SoftUi.Title(body, "Быстрый старт", SoftMetrics.BodySize + 2);
+            SoftUi.Paragraph(body, "Готовый герой: все шаги заполнены, останется дать имя. Потом любой шаг можно поменять.");
+            string Name(string id, System.Collections.Generic.IEnumerable<(string Id, string Name)> all)
+                => all.FirstOrDefault(x => x.Id == id).Name ?? id;
+            CardGrid.Build(body, r.Presets, 4, _ => false, (row, p) =>
+            {
+                string sub = $"{Name(p.ClassId, r.Classes.Select(c => (c.Id, c.Name)))} · "
+                           + $"{Name(p.RaceId, r.Races.Select(x => (x.Id, x.Name)))} · "
+                           + $"{Name(p.BackgroundId, r.Backgrounds.Select(x => (x.Id, x.Name)))}";
+                var card = SoftUi.ChoiceCard(row, p.Name, sub, false, () => TakePreset(ctx, p));
+                SoftUi.Hint(card, p.Text);
+            }, null);
+        }
+
+        static void TakePreset(WizardContext ctx, PresetDef p)
+        {
+            void Apply()
+            {
+                if (PresetOps.Apply(ctx.File, ctx.Rules, p.Id)) ctx.GoTo(WizardFlow.StepCount - 1);
+            }
+            if (PresetOps.IsBlank(ctx.File)) { Apply(); return; }
+            ctx.Confirm($"Взять героя «{p.Name}»?",
+                "Класс, вид, предыстория, характеристики, навыки, языки и снаряжение заменятся. Имя и биография останутся.", Apply);
         }
 
         static string Subline(ClassDef c)
