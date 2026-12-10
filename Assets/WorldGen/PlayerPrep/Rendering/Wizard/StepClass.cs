@@ -26,7 +26,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 SoftUi.FieldLabel(body, title);
                 CardGrid.Build(body, items, 4, c => c.Id == ctx.File.ClassId,
                     (row, c) => SoftUi.Hint(SoftUi.ChoiceCard(row, c.Name, Subline(c), c.Id == ctx.File.ClassId,
-                        () => Pick(ctx, c.Id), badge: c.HitDie), c.Blurb),
+                        () => Pick(ctx, c.Id), badge: c.HitDie,
+                        band: PlayerPrepScreenController.BandOf(c.Role)), c.Blurb),   // полоса группы (p05)
                     (detail, c) => Detail(detail, ctx, c));
             }
         }

@@ -58,7 +58,8 @@ namespace WorldGen.PlayerPrep.Rendering
         /// «Открыть лист», а правки листа — когда он нажимает «Изменить».</summary>
         string savedSnapshot;
 
-        const float HeaderHeight = 48f;
+        /// <summary>Тёмная шапка экрана листов (макет p04). У мастера и листа шапки свои.</summary>
+        const float HeaderHeight = 140f;
         // Строка авторства — 480 знаков, кеглем 13 на ширине 1920 это две-три строки. Высота полосы
         // взята с запасом и КОНСТАНТОЙ, а не из Text.preferredHeight: в Awake раскладки ещё не было,
         // и preferredHeight там врёт (та же ловушка, что описана в задаче 11 про ContentSizeFitter).
@@ -187,92 +188,69 @@ namespace WorldGen.PlayerPrep.Rendering
             bgRt.offsetMin = Vector2.zero; bgRt.offsetMax = Vector2.zero;
             ThemeService.Tag(bg.GetComponent<Image>(), ThemeRole.Bg);
 
-            BuildHeader(canvasGO.transform);
-
+            // Шапку и строку авторства строит сам вид: у списка, мастера и листа шапки разные
+            // (макеты p04, p05–p06, p07), общей полосы над ними больше нет.
             contentRt = NewRect(canvasGO.transform, "Content");
             contentRt.anchorMin = Vector2.zero;
             contentRt.anchorMax = Vector2.one;
-            contentRt.offsetMin = new Vector2(0f, FooterHeight);
-            contentRt.offsetMax = new Vector2(0f, -HeaderHeight);
-
-            BuildFooter(canvasGO.transform);
+            contentRt.offsetMin = Vector2.zero;
+            contentRt.offsetMax = Vector2.zero;
         }
 
-        void BuildHeader(Transform parent)
+        /// <summary>Шапка экрана листов (p04): spine высотой 140, слева «← Главный экран», надзаголовок
+        /// «Справочник: …» и «Подготовка игрока», справа «Открыть лист…» и главная «Создать персонажа».</summary>
+        void BuildListHeader(Transform parent)
         {
-            var header = NewRect(parent, "Header", typeof(Image));
+            var header = NewRect(parent, "Header");
             header.anchorMin = new Vector2(0f, 1f);
             header.anchorMax = new Vector2(1f, 1f);
             header.pivot = new Vector2(0.5f, 1f);
             header.offsetMin = new Vector2(0f, -HeaderHeight);
             header.offsetMax = Vector2.zero;
-            // Рамок нет («Мягкий» вид): шапку от середины отделяет оттенок Panel.
-            ThemeService.Tag(header.GetComponent<Image>(), ThemeRole.Panel);
+            ThemeService.Tag(header.gameObject.AddComponent<Image>(), ThemeRole.Spine);
+            var h = header.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(48, 48, 0, 26);
+            h.spacing = 16f;
+            h.childAlignment = TextAnchor.LowerLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
 
-            // Выгрузка сцены уничтожает несохранённую работу молча, поэтому уход отсюда идёт через
-            // общий вопрос. Раньше он был безусловным («изменений никто не считает — спрашиваем
-            // всегда»); теперь считает savedSnapshot, и на нетронутом листе вопроса нет вовсе.
             var back = SoftUi.Button(header, "← Главный экран",
-                () => AskBeforeLeaving("Выйти на главный экран?", () => SceneManager.LoadScene("Home")));
-            // Прямоугольник кнопке задаётся ЯВНО. Кнопка набора рождает RectTransform нулевого размера;
-            // на главном экране его растягивает VerticalLayoutGroup, а здесь раскладки нет — без этих
-            // четырёх строк кнопка есть, но не видна и не нажимается.
-            var backRt = (RectTransform)back.transform;
-            backRt.anchorMin = new Vector2(0f, 0.5f);
-            backRt.anchorMax = new Vector2(0f, 0.5f);
-            backRt.pivot = new Vector2(0f, 0.5f);
-            backRt.anchoredPosition = new Vector2(20f, 0f);
-            backRt.sizeDelta = new Vector2(190f, SoftMetrics.ControlHeight);
+                () => AskBeforeLeaving("Выйти на главный экран?", () => SceneManager.LoadScene("Home")),
+                SoftButtonKind.Ghost);
+            SoftUi.SetInk(back, ThemeRole.SpineMuted);
 
-            var title = SoftUi.Title(header, "Подготовка игрока", 18);
-            title.alignment = TextAnchor.MiddleRight;
-            var titleRt = title.rectTransform;
-            titleRt.anchorMin = new Vector2(1f, 0.5f);
-            titleRt.anchorMax = new Vector2(1f, 0.5f);
-            titleRt.pivot = new Vector2(1f, 0.5f);
-            titleRt.anchoredPosition = new Vector2(-20f, 0f);
-            titleRt.sizeDelta = new Vector2(520f, 40f);
+            var titles = NewRect(header, "Titles", typeof(VerticalLayoutGroup));
+            var v = titles.GetComponent<VerticalLayoutGroup>();
+            v.spacing = 2f;
+            v.padding = new RectOffset(16, 0, 0, 0);
+            v.childControlWidth = true; v.childControlHeight = true;
+            v.childForceExpandWidth = false; v.childForceExpandHeight = false;
+            string kicker = rules != null ? $"Справочник: {rules.Title}" : "Справочник правил не загрузился";
+            SoftUi.Label(titles, kicker, 15, ThemeRole.SpineHeading);
+            SoftUi.Label(titles, "Подготовка игрока", 38, ThemeRole.SpineText, bold: true);
+
+            var spacer = NewRect(header, "Spacer");
+            SoftUi.LayoutOf(spacer.gameObject).flexibleWidth = 1f;
+
+            var open = SoftUi.Button(header, "Открыть лист…", OpenFromDisk);
+            SoftUi.SetFill(open, ThemeRole.SpineRaised);
+            SoftUi.SetInk(open, ThemeRole.SpineText);
+            var create = SoftUi.MakeLarge(SoftUi.Button(header, "Создать персонажа", CreateNew, SoftButtonKind.Primary));
+            if (rules == null) { SoftUi.SetEnabled(open, false); SoftUi.SetEnabled(create, false); }
         }
 
-        /// <summary>Нижняя полоса. Строка Attribution показывается ЦЕЛИКОМ — это требование лицензии
-        /// CC-BY 4.0, а не украшение: сокращать её, прятать за кнопкой или выносить в отдельное окно
-        /// нельзя.</summary>
-        void BuildFooter(Transform parent)
+        /// <summary>Строка авторства справочника внизу экрана листов. Показывается ЦЕЛИКОМ — это требование
+        /// лицензии CC-BY 4.0, а не украшение: сокращать её или прятать за кнопкой нельзя. С этапа 4
+        /// передачи дизайна она живёт только на экране листов (у мастера и листа свои шапки без полосы
+        /// внизу); справочник назван и в шапке («Справочник: …»).</summary>
+        void BuildAttribution(Transform column)
         {
-            var footer = NewRect(parent, "Footer", typeof(Image));
-            footer.anchorMin = new Vector2(0f, 0f);
-            footer.anchorMax = new Vector2(1f, 0f);
-            footer.pivot = new Vector2(0.5f, 0f);
-            footer.offsetMin = Vector2.zero;
-            footer.offsetMax = new Vector2(0f, FooterHeight);
-            ThemeService.Tag(footer.GetComponent<Image>(), ThemeRole.Panel);
-
-            // Колонка — отдельный объект: полоса держит свой фон, колонка — поток текста.
-            var column = NewRect(footer, "FooterColumn", typeof(VerticalLayoutGroup));
-            column.anchorMin = Vector2.zero;
-            column.anchorMax = Vector2.one;
-            column.offsetMin = new Vector2(20f, 8f);
-            column.offsetMax = new Vector2(-20f, -8f);
-            var layout = column.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 2f;
-            layout.childAlignment = TextAnchor.UpperLeft;
-            layout.childControlWidth = true;
-            layout.childForceExpandWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandHeight = false;
-
-            string titleLine = rules != null
-                ? $"Справочник: {rules.Title}"
-                : "Справочник правил не загрузился.";
-            var head = SoftUi.Label(column, titleLine, SoftMetrics.SmallSize, ThemeRole.Txt, bold: true);
-            head.gameObject.AddComponent<LayoutElement>().preferredHeight = 16f;
-
-            string attribution = rules != null ? rules.Attribution : rulesError;
-            var body = SoftUi.Label(column, string.IsNullOrEmpty(attribution) ? "" : attribution,
-                AttributionFontSize, ThemeRole.Mut, anchor: TextAnchor.UpperLeft);
-            var bodyLe = body.gameObject.AddComponent<LayoutElement>();
-            bodyLe.preferredHeight = 36f;
-            bodyLe.flexibleHeight = 1f;
+            string attribution = rules != null ? rules.Attribution : null;
+            if (string.IsNullOrEmpty(attribution)) return;
+            var body = SoftUi.Label(column, attribution, AttributionFontSize, ThemeRole.Mut, anchor: TextAnchor.LowerLeft);
+            body.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SoftUi.LayoutOf(body.gameObject).preferredHeight = 36f;
         }
 
         // ── Состояния ────────────────────────────────────────────────────────────
@@ -354,46 +332,47 @@ namespace WorldGen.PlayerPrep.Rendering
             Sheet = SheetView.Build(contentRt, file);
         }
 
-        /// <summary>Что сторож нашёл в справочнике — НАД кнопками, чтобы попалось на глаза раньше, чем
-        /// игрок откроет лист, посчитанный по кривым данным. Рисуется на КАЖДОМ показе списка (список
-        /// строится заново после каждого возврата), а не один раз при запуске: увиденное однажды
-        /// предупреждение не перестаёт быть верным.
-        ///
-        /// Показываются первые несколько бед, остальные — числом: список ошибок бывает длинным (пустой
-        /// раздел «Classes» даёт их десятками), а этот экран не прокручивается, и длинный текст просто
-        /// накрыл бы собою кнопки — подписи здесь не режутся (verticalOverflow = Overflow). Целиком
-        /// они всегда в журнале Unity.</summary>
+        /// <summary>Плашка «В справочнике неполадки» (p04): accent-soft, заголовок слева, список справа.</summary>
         void ShowRulesProblems(Transform column)
         {
             if (rulesProblems == null || rulesProblems.Count == 0) return;
-            const int shown = 6;
-            var text = new StringBuilder("Справочник правил разобрался, но в нём ")
-                .Append(rulesProblems.Count)
-                .Append(rulesProblems.Count == 1 ? " беда" : " бед(ы)")
-                .Append(". Листы считаются по нему как есть — числа могут быть неверными:");
+            const int shown = 3;
+            var text = new StringBuilder();
             for (int i = 0; i < rulesProblems.Count && i < shown; i++)
-                text.Append("\n • ").Append(rulesProblems[i]);
+                text.Append(i == 0 ? "" : " · ").Append(rulesProblems[i]);
             if (rulesProblems.Count > shown)
-                text.Append("\n • …и ещё ").Append(rulesProblems.Count - shown)
-                    .Append(" — весь список в журнале.");
+                text.Append(" · …и ещё ").Append(rulesProblems.Count - shown).Append(" — весь список в журнале");
+            text.Append(". Листы считаются по справочнику как есть — числа могут быть неверными.");
 
-            // Предупреждение — плашка AccentSoft с текстом Accent: «работаем, но смотри сюда».
-            var plate = SoftUi.Card(column, ThemeRole.AccentSoft);
-            var label = SoftUi.Label(plate, text.ToString(), SoftMetrics.BodySize, ThemeRole.Accent,
+            var plate = NewRect(column, "RulesProblems", typeof(HorizontalLayoutGroup));
+            SoftUi.Plate(plate.gameObject, ThemeRole.AccentSoft, SoftMetrics.CardRadius);
+            var h = plate.GetComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(16, 16, 12, 12);
+            h.spacing = 12f;
+            h.childAlignment = TextAnchor.UpperLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            SoftUi.Label(plate, "В справочнике неполадки", 16, ThemeRole.AccentSoftText, bold: true);
+            var body = SoftUi.Label(plate, text.ToString(), SoftMetrics.SmallSize, ThemeRole.AccentSoftText,
                 anchor: TextAnchor.UpperLeft);
-            int lines = System.Math.Min(rulesProblems.Count, shown + 1) + 2;
-            label.gameObject.AddComponent<LayoutElement>().preferredHeight = lines * 18f;
+            body.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SoftUi.LayoutOf(body.gameObject).flexibleWidth = 1f;
         }
 
+        /// <summary>Экран листов (макет p04): шапка, затем колонка — неполадки справочника, «Последние
+        /// листы» сеткой карточек по три, внизу строка авторства. Пустой список и незагруженный
+        /// справочник — карточки на месте сетки (правая колонка макета показывает их как состояния).</summary>
         void ShowList()
         {
+            BuildListHeader(contentRt);
+
             var column = NewRect(contentRt, "SheetList", typeof(VerticalLayoutGroup));
             column.anchorMin = Vector2.zero;
             column.anchorMax = Vector2.one;
-            column.offsetMin = new Vector2(32f, 20f);
-            column.offsetMax = new Vector2(-32f, -20f);
+            column.offsetMin = new Vector2(48f, 16f);
+            column.offsetMax = new Vector2(-48f, -(HeaderHeight + 32f));
             var layout = column.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = SoftMetrics.FieldGap;
+            layout.spacing = 14f;
             layout.childAlignment = TextAnchor.UpperLeft;
             layout.childControlWidth = true;
             layout.childForceExpandWidth = true;
@@ -402,46 +381,179 @@ namespace WorldGen.PlayerPrep.Rendering
 
             if (rules == null)
             {
-                var err = SoftUi.Label(column,
-                    "Без справочника правил ни создать, ни открыть лист нельзя:\n" + rulesError,
-                    SoftMetrics.BodySize + 2, ThemeRole.Danger);
-                err.gameObject.AddComponent<LayoutElement>().preferredHeight = 80f;
-                return;
+                var card = StateCard(column, "Справочник правил не загрузился",
+                    "Создать и открыть листы пока нельзя. Проверьте папку правил и перезапустите приложение.\n"
+                    + rulesError, danger: true);
+                if (!string.IsNullOrEmpty(Application.consoleLogPath))
+                {
+                    // кнопка — по подписи, а не во всю карточку: ряд с выравниванием влево
+                    var row = NewRect(card, "Actions", typeof(HorizontalLayoutGroup));
+                    var rh = row.GetComponent<HorizontalLayoutGroup>();
+                    rh.childControlWidth = true; rh.childControlHeight = true;
+                    rh.childForceExpandWidth = false; rh.childForceExpandHeight = false;
+                    rh.childAlignment = TextAnchor.MiddleLeft;
+                    SoftUi.Button(row, "Открыть журнал", () => Application.OpenURL("file:///" + Application.consoleLogPath));
+                }
             }
-
-            ShowRulesProblems(column);
-
-            var buttons = NewRect(column, "Actions", typeof(HorizontalLayoutGroup));
-            buttons.gameObject.AddComponent<LayoutElement>().preferredHeight = SoftMetrics.ControlHeight;
-            var row = buttons.GetComponent<HorizontalLayoutGroup>();
-            row.spacing = 10f;
-            row.childAlignment = TextAnchor.MiddleLeft;
-            row.childControlWidth = true;
-            row.childForceExpandWidth = false;
-            row.childControlHeight = true;
-            row.childForceExpandHeight = true;
-            AddButton(buttons, "Создать персонажа", 200f, CreateNew, SoftButtonKind.Primary);
-            AddButton(buttons, "Открыть лист…", 170f, OpenFromDisk, SoftButtonKind.Normal);
-
-            Spacer(column, 8f);
-            SoftUi.FieldLabel(column, "Последние листы");
-
-            var recents = RecentSheetsList.Get();
-            if (recents.Count == 0)
+            else
             {
-                var empty = SoftUi.Label(column, "(пусто)", SoftMetrics.BodySize, ThemeRole.Mut);
-                empty.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
-                return;
+                ShowRulesProblems(column);
+                SectionHeading(column, "Последние листы");
+                var recents = RecentSheetsList.Get();
+                if (recents.Count == 0)
+                    StateCard(column, "Последних листов нет",
+                        "Создайте персонажа или откройте лист с диска — он появится здесь.", danger: false);
+                else
+                    BuildRecentGrid(column, recents);
             }
 
-            foreach (string path in recents) AddRecentRow(column, path);
+            var filler = NewRect(column, "Filler");
+            SoftUi.LayoutOf(filler.gameObject).flexibleHeight = 1f;
+            BuildAttribution(column);
         }
 
-        /// <summary>Строка недавнего листа: имя и класс крупно, путь к файлу приглушённо под ним —
-        /// одна строка списка набора вместо прежней пары «кнопка + подпись справа».</summary>
-        void AddRecentRow(Transform parent, string path)
+        /// <summary>Заголовок раздела с линией до правого края (p04 «Последние листы»).</summary>
+        static void SectionHeading(Transform column, string title)
         {
-            SoftUi.ListRow(parent, DescribeSheet(path), ShortPath(path), () => OpenRecent(path));
+            var row = NewRect(column, "Heading_" + title, typeof(HorizontalLayoutGroup));
+            var h = row.GetComponent<HorizontalLayoutGroup>();
+            h.spacing = 12f;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            SoftUi.Label(row, title, 20, ThemeRole.Txt, bold: true);
+            var rule = NewRect(row, "Rule", typeof(Image));
+            ThemeService.Tag(rule.GetComponent<Image>(), ThemeRole.Border);
+            var le = SoftUi.LayoutOf(rule.gameObject);
+            le.flexibleWidth = 1f;
+            le.preferredHeight = le.minHeight = 1f;
+        }
+
+        /// <summary>Карточка состояния (p04, правая колонка): заголовок 17, пояснение 13.</summary>
+        static RectTransform StateCard(Transform column, string title, string text, bool danger)
+        {
+            var card = SoftUi.Card(column);
+            var v = card.GetComponent<VerticalLayoutGroup>();
+            if (v != null) { v.padding = new RectOffset(16, 16, 16, 16); v.spacing = 6f; }
+            SoftUi.Label(card, title, 17, danger ? ThemeRole.Danger : ThemeRole.Txt, bold: true);
+            var body = SoftUi.Label(card, text, SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.UpperLeft);
+            body.horizontalOverflow = HorizontalWrapMode.Wrap;
+            return card;
+        }
+
+        void BuildRecentGrid(Transform column, System.Collections.Generic.List<string> recents)
+        {
+            var grid = NewRect(column, "RecentGrid", typeof(GridLayoutGroup));
+            var g = grid.GetComponent<GridLayoutGroup>();
+            g.spacing = new Vector2(14f, 14f);
+            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            g.constraintCount = 3;
+            g.cellSize = new Vector2(400f, 86f);
+            grid.gameObject.AddComponent<RecentGridSizer>().Init(g, 3);
+            foreach (string path in recents) AddRecentCard(grid, path);
+        }
+
+        /// <summary>Карточка последнего листа (rw-choice): полоса цвета группы класса, буква-аватар 52,
+        /// имя, «Плут 3 · полурослик · преступник» и когда меняли. Битый или пропавший файл — карточка
+        /// всё равно есть (молча пропадать из списка она не должна), что случилось — скажет нажатие.</summary>
+        void AddRecentCard(Transform grid, string path)
+        {
+            string name = path, sub = ShortPath(path), when = "";
+            ThemeRole band = ThemeRole.GroupOther;
+            try
+            {
+                name = Path.GetFileNameWithoutExtension(path);
+                if (File.Exists(path))
+                {
+                    when = SheetCardText.When(File.GetLastWriteTime(path), System.DateTime.Now);
+                    var file = CharacterSerializer.FromJson(File.ReadAllText(path, Encoding.UTF8));
+                    if (!string.IsNullOrWhiteSpace(file.Name)) name = file.Name;
+                    var cls = FindClass(file.ClassId);
+                    band = BandOf(cls?.Role);
+                    sub = SheetCardText.Subline(cls?.Name, file.Level, RaceName(file), BackgroundName(file));
+                }
+                else sub = "файла больше нет";
+            }
+            catch (System.Exception) { /* битый или из версии новее — карточку всё равно показываем */ }
+
+            var card = NewRect(grid, "Recent_" + name);
+            const int r = SoftMetrics.ChoiceRadius;
+            var fill = SoftUi.Plate(card.gameObject, ThemeRole.Panel, r);
+            SoftUi.Edge(card, r);
+            var bandImg = SoftUi.Layer(card, "Band", SoftSprites.BandTop(r, SoftMetrics.BandHeight), band);
+            var brt = bandImg.rectTransform;
+            brt.anchorMin = new Vector2(0f, 1f); brt.anchorMax = Vector2.one;
+            brt.pivot = new Vector2(0.5f, 1f);
+            brt.offsetMin = new Vector2(0f, -SoftMetrics.BandHeight); brt.offsetMax = Vector2.zero;
+            var ring = SoftUi.Layer(card, "HoverRing", SoftSprites.Ring(r + 2, 2f), ThemeRole.Border);
+            ring.rectTransform.offsetMin = new Vector2(-2f, -2f);
+            ring.rectTransform.offsetMax = new Vector2(2f, 2f);
+            ring.enabled = false;
+            var btn = card.gameObject.AddComponent<Button>();
+            btn.targetGraphic = fill;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(() => OpenRecent(path));
+            card.gameObject.AddComponent<SoftHover>().Init(btn, fill, ThemeRole.Panel, null, null, ring);
+
+            var h = card.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(14, 14, 14 + SoftMetrics.BandHeight, 14);
+            h.spacing = 12f;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+
+            var avatar = NewRect(card, "Avatar");
+            SoftUi.Plate(avatar.gameObject, ThemeRole.Panel2, 12);
+            var ale = SoftUi.LayoutOf(avatar.gameObject);
+            ale.minWidth = ale.preferredWidth = 52f;
+            ale.minHeight = ale.preferredHeight = 52f;
+            var letter = SoftUi.Label(avatar, SheetCardText.Initial(name), 22, ThemeRole.Txt, bold: true,
+                anchor: TextAnchor.MiddleCenter);
+            SoftUi.Stretch(letter.rectTransform);
+
+            var texts = NewRect(card, "Texts", typeof(VerticalLayoutGroup));
+            var v = texts.GetComponent<VerticalLayoutGroup>();
+            v.spacing = 2f;
+            v.childControlWidth = true; v.childControlHeight = true;
+            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            SoftUi.LayoutOf(texts.gameObject).flexibleWidth = 1f;
+            SoftUi.Label(texts, name, SoftMetrics.TitleS, ThemeRole.Txt, bold: true);
+            SoftUi.Label(texts, sub, SoftMetrics.SmallSize, ThemeRole.Mut);
+            if (!string.IsNullOrEmpty(when)) SoftUi.Label(texts, when, SoftMetrics.CaptionSize, ThemeRole.Mut);
+            SoftUi.Hint(card, path);
+        }
+
+        /// <summary>Цвет полосы карточки — по группе класса, как в шаге «Класс» мастера.</summary>
+        internal static ThemeRole BandOf(string role)
+        {
+            switch (role)
+            {
+                case "martial": return ThemeRole.GroupFighter;
+                case "skirmisher": return ThemeRole.GroupRogue;
+                case "caster": return ThemeRole.GroupCaster;
+                default: return ThemeRole.GroupOther;
+            }
+        }
+
+        ClassDef FindClass(string id)
+        {
+            if (rules == null || string.IsNullOrEmpty(id)) return null;
+            foreach (var c in rules.Classes) if (c.Id == id) return c;
+            return null;
+        }
+
+        string RaceName(CharacterFile f)
+        {
+            if (f.RaceId == CharacterRules.CustomId) return f.CustomRace?.Name;
+            if (rules != null) foreach (var x in rules.Races) if (x.Id == f.RaceId) return x.Name;
+            return null;
+        }
+
+        string BackgroundName(CharacterFile f)
+        {
+            if (f.BackgroundId == CharacterRules.CustomId) return f.CustomBackground?.Name;
+            if (rules != null) foreach (var x in rules.Backgrounds) if (x.Id == f.BackgroundId) return x.Name;
+            return null;
         }
 
         /// <summary>Убирает содержимое предыдущего состояния. SetParent(null) ПЕРЕД Destroy — потому
@@ -496,8 +608,15 @@ namespace WorldGen.PlayerPrep.Rendering
         {
             if (!File.Exists(path))
             {
-                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось открыть лист",
-                    $"файла больше нет: {path}");
+                // p04: «Файла … больше нет. Его удалили или переместили.» + «Убрать из списка».
+                ConfirmDialog.Show(SoftUi.Font, "Не удалось открыть лист",
+                    $"Файла «{Path.GetFileName(path)}» больше нет. Его удалили или переместили.",
+                    "Убрать из списка", ok =>
+                    {
+                        if (!ok || this == null) return;
+                        RecentSheetsList.Remove(path);
+                        if (Current == null) { ClearContent(); ShowList(); }
+                    }, danger: false);
                 return;
             }
             try
@@ -606,34 +725,6 @@ namespace WorldGen.PlayerPrep.Rendering
 
         // ── Мелочи ───────────────────────────────────────────────────────────────
 
-        /// <summary>Подпись строки списка. Файл читается НАПРЯМУЮ, а не через SheetFileService.LoadFrom:
-        /// LoadFrom зовёт RecentSheetsList.Push, и показ пяти строк переставил бы сам список задом наперёд.
-        /// Показ не имеет права ничего менять.</summary>
-        string DescribeSheet(string path)
-        {
-            // fallback объявлен СНАРУЖИ try (его читает catch), а заполняется ВНУТРИ: сам
-            // Path.GetFileNameWithoutExtension на Mono бросает ArgumentException на недопустимых знаках
-            // пути, а сюда приходит строка из PlayerPrefs, которую мог испортить кто угодно. Стой этот
-            // вызов над try — исключение улетело бы через AddRecentRow и ShowList прямо в Awake и оставило
-            // бы экран недостроенным и немым. Начальное значение — сам путь: он длинный, но строку списка
-            // опознать по нему можно, а бросить он не может.
-            string fallback = path;
-            try
-            {
-                fallback = Path.GetFileNameWithoutExtension(path);
-                var file = CharacterSerializer.FromJson(File.ReadAllText(path, Encoding.UTF8));
-                string name = string.IsNullOrWhiteSpace(file.Name) ? fallback : file.Name;
-                string className = ClassName(file.ClassId);
-                return className == null ? name : $"{name} — {className} {file.Level}";
-            }
-            catch (System.Exception)
-            {
-                // Файла нет, он битый или собран версией новее — строку всё равно показываем: пропасть
-                // из списка молча она не должна, а что именно случилось, скажет попытка открыть.
-                return fallback;
-            }
-        }
-
         /// <summary>null, если класс не выбран или пришёл из чужого справочника — подставлять вместо
         /// незнакомого идентификатора чужое имя нельзя.</summary>
         string ClassName(string classId)
@@ -661,18 +752,5 @@ namespace WorldGen.PlayerPrep.Rendering
             return (RectTransform)go.transform;
         }
 
-        static void AddButton(Transform parent, string label, float width, System.Action onClick,
-                              SoftButtonKind kind)
-        {
-            var btn = SoftUi.Button(parent, label, onClick, kind);
-            SoftUi.LayoutOf(btn.gameObject).preferredWidth = width;
-        }
-
-        static void Spacer(Transform parent, float height)
-        {
-            var go = new GameObject("Spacer", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            go.AddComponent<LayoutElement>().preferredHeight = height;
-        }
     }
 }

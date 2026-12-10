@@ -19,6 +19,14 @@ namespace WorldGen.PlayerPrep.Rendering
                 .Where(s => !string.IsNullOrEmpty(s))
                 .ToList();
 
+        /// <summary>Убрать путь из списка (файл пропал — p04 «Убрать из списка»).</summary>
+        public static void Remove(string path)
+        {
+            var list = Get();
+            if (list.RemoveAll(p => p == path) == 0) return;
+            PlayerPrefs.SetString(PrefsKey, string.Join(Delimiter.ToString(), list));
+        }
+
         public static void Push(string path)
         {
             var list = Get();

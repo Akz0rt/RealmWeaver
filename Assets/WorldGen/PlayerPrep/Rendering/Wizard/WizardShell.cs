@@ -13,9 +13,18 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
     /// строка «Осталось выбрать…». Что выбрано и куда можно — решает WizardFlow (чистый слой).</summary>
     public class WizardShell : MonoBehaviour
     {
-        const float HeaderHeight = 92f;
-        const float BottomHeight = 64f;
-        const float MissingHeight = 24f;
+        // Шапка и низ мастера — по общим частям макета (_parts/WizHead 140, _parts/WizFoot 72).
+        const float HeaderHeight = 140f;
+        const float StepsHeight = 36f;
+        const float BottomHeight = 72f;
+        const float PadX = 32f;
+
+        /// <summary>Подсказка справа в шапке (WizHead hint) — только там, где она что-то сообщает.</summary>
+        static readonly string[] HeaderHints =
+        {
+            "Смена класса сбросит часть выборов — спросим перед сменой", "", "", "", "", "", "",
+            "Все поля необязательны", "Нажмите блок, чтобы вернуться к шагу",
+        };
         const float SideMargin = 24f;
         const float MaxBodyWidth = 960f;
 
@@ -118,8 +127,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 return;
             }
 
-            SoftUi.Label(contentRt, $"ШАГ {step + 1} ИЗ {WizardFlow.StepCount}", SoftMetrics.CaptionSize, ThemeRole.Mut, bold: true);
-            SoftUi.Title(contentRt, WizardFlow.Titles[step], 22);
+            // Номер шага и заголовок — в шапке (WizHead); здесь остаётся одна поясняющая фраза.
             SoftUi.Paragraph(contentRt, WizardFlow.Phrases[step]);
             steps[step].Build(contentRt, ctx);
 
@@ -128,47 +136,115 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
 
         // ── Шапка: заголовок, «Начать заново», полоса шагов ──────────────────────────────────
 
+        /// <summary>Шапка мастера (WizHead): spine 140. Ряд — «← К списку», «Шаг N из 9» над заголовком шага
+        /// 34, справа подсказка шага и «↺ Начать заново»; под ним полоса шагов rw-steps: пройденные —
+        /// SpineText, текущий — вкладка цвета фона со скруглёнными верхними углами, закрытые — бледнее.</summary>
         void BuildHeader()
         {
             var bar = Node(transform, "Header");
             bar.anchorMin = new Vector2(0f, 1f); bar.anchorMax = new Vector2(1f, 1f);
             bar.pivot = new Vector2(0.5f, 1f);
-            bar.sizeDelta = new Vector2(-2 * SideMargin, HeaderHeight);
-            bar.anchoredPosition = new Vector2(0f, -8f);
+            bar.sizeDelta = new Vector2(0f, HeaderHeight);
+            bar.anchoredPosition = Vector2.zero;
+            ThemeService.Tag(bar.gameObject.AddComponent<Image>(), ThemeRole.Spine);
             var v = bar.gameObject.AddComponent<VerticalLayoutGroup>();
-            v.spacing = 8f;
+            v.childAlignment = TextAnchor.LowerLeft;
             v.childControlWidth = true; v.childControlHeight = true;
             v.childForceExpandWidth = true; v.childForceExpandHeight = false;
 
             var top = Node(bar, "Top");
             var h = top.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset((int)PadX, (int)PadX, 0, 14);
+            h.spacing = 16f;
             h.childControlWidth = true; h.childControlHeight = true;
             h.childForceExpandWidth = false; h.childForceExpandHeight = false;
-            h.childAlignment = TextAnchor.MiddleLeft;
-            var title = SoftUi.Title(top, "Создание персонажа", 20);
-            SoftUi.LayoutOf(title.gameObject).flexibleWidth = 1f;
+            h.childAlignment = TextAnchor.LowerLeft;
+            SoftUi.LayoutOf(top.gameObject).flexibleHeight = 1f;
+
+            var back = SoftUi.Button(top, "← К списку", AskBackToList, SoftButtonKind.Ghost);
+            SoftUi.SetInk(back, ThemeRole.SpineMuted);
+
+            var titles = Node(top, "Titles");
+            var tv = titles.gameObject.AddComponent<VerticalLayoutGroup>();
+            tv.spacing = 2f;
+            tv.padding = new RectOffset(12, 0, 0, 0);
+            tv.childControlWidth = true; tv.childControlHeight = true;
+            tv.childForceExpandWidth = false; tv.childForceExpandHeight = false;
             if (ctx.Rules != null)
-                SoftUi.Button(top, "↺ Начать заново", AskRestart);
+                SoftUi.Label(titles, $"Шаг {step + 1} из {WizardFlow.StepCount}", 15, ThemeRole.SpineHeading);
+            SoftUi.Label(titles, ctx.Rules != null ? WizardFlow.Titles[step] : "Создание персонажа",
+                SoftMetrics.TitleXL, ThemeRole.SpineText, bold: true);
+
+            var spacer = Node(top, "Spacer");
+            SoftUi.LayoutOf(spacer.gameObject).flexibleWidth = 1f;
+            if (ctx.Rules != null && !string.IsNullOrEmpty(HeaderHints[step]))
+                SoftUi.Label(top, HeaderHints[step], SoftMetrics.SmallSize, ThemeRole.SpineMuted);
+            if (ctx.Rules != null)
+            {
+                var restart = SoftUi.Button(top, "↺ Начать заново", AskRestart, SoftButtonKind.Ghost);
+                SoftUi.SetInk(restart, ThemeRole.SpineMuted);
+            }
 
             if (ctx.Rules == null) return;
             var strip = Node(bar, "Steps");
             var sh = strip.gameObject.AddComponent<HorizontalLayoutGroup>();
-            sh.spacing = 6f;
+            sh.padding = new RectOffset((int)PadX, (int)PadX, 0, 0);
+            sh.spacing = 2f;
+            sh.childAlignment = TextAnchor.LowerLeft;
             sh.childControlWidth = true; sh.childControlHeight = true;
-            sh.childForceExpandWidth = true; sh.childForceExpandHeight = true;
-            SoftUi.LayoutOf(strip.gameObject).preferredHeight = SoftMetrics.ControlHeight;
+            sh.childForceExpandWidth = false; sh.childForceExpandHeight = true;
+            SoftUi.LayoutOf(strip.gameObject).preferredHeight = StepsHeight;
 
             for (int i = 0; i < WizardFlow.StepCount; i++)
             {
                 int target = i;
+                bool current = i == step;
                 bool canOpen = WizardFlow.CanOpen(ctx.File, ctx.Rules, i);
-                bool done = i != step && canOpen && WizardFlow.Missing(ctx.File, ctx.Rules, i).Count == 0;
-                string label = i == step ? $"{i + 1} · {WizardFlow.Names[i]}" : done ? $"{i + 1} √" : $"{i + 1}";
-                var b = SoftUi.Button(strip, label, () => GoTo(target), canOpen || i == step);
-                SoftUi.LayoutOf(b.gameObject).flexibleWidth = i == step ? 4f : 1f;
-                if (i == step) { SoftUi.SetFill(b, ThemeRole.Selected); SoftUi.SetInk(b, ThemeRole.OnSelected); }
-                else if (done) SoftUi.SetInk(b, ThemeRole.Txt);
+                bool done = !current && canOpen && WizardFlow.Missing(ctx.File, ctx.Rules, i).Count == 0;
+                BuildStepTab(strip, $"{i + 1} · {WizardFlow.Names[i]}", current, done, canOpen,
+                    () => GoTo(target));
             }
+        }
+
+        /// <summary>Вкладка шага (rw-step). Текущая — заливка цвета фона экрана, верхние углы 10.</summary>
+        static void BuildStepTab(Transform strip, string label, bool current, bool done, bool canOpen, Action onClick)
+        {
+            var rt = Node(strip, "Step_" + label);
+            var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            int px = current ? 14 : 12;
+            h.padding = new RectOffset(px, px, 8, 8);
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = true;
+            h.childAlignment = TextAnchor.MiddleCenter;
+            Image fill;
+            if (current)
+            {
+                // скругление 10 со всех сторон, нижние углы закрыты прямоугольником — вкладка
+                // сливается с фоном тела мастера
+                fill = SoftUi.Plate(rt.gameObject, ThemeRole.Bg, 10);
+                var square = SoftUi.Layer(rt, "Square", null, ThemeRole.Bg);
+                square.rectTransform.anchorMax = new Vector2(1f, 0.5f);
+            }
+            else
+            {
+                fill = rt.gameObject.AddComponent<Image>();
+                ThemeService.Tag(fill, ThemeRole.Spine, 0f);   // прозрачная, но ловит нажатие
+            }
+            var ink = current ? ThemeRole.Txt : done ? ThemeRole.SpineText : ThemeRole.SpineMuted;
+            var text = SoftUi.Label(rt, label, SoftMetrics.BodySize, ink, bold: current);
+            if (!current && !canOpen) ThemeService.Tag(text, ink, 0.55f);
+            if (current || !canOpen) return;
+            var btn = rt.gameObject.AddComponent<Button>();
+            btn.targetGraphic = fill;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(() => onClick());
+        }
+
+        void AskBackToList()
+        {
+            var root = PlayerPrepScreenController.Instance;
+            if (root == null) return;
+            root.AskBeforeLeaving("Вернуться к списку листов?", root.BackToList);
         }
 
         void AskRestart()
@@ -192,8 +268,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         {
             var scrollRt = Node(transform, "Body");
             scrollRt.anchorMin = Vector2.zero; scrollRt.anchorMax = Vector2.one;
-            scrollRt.offsetMin = new Vector2(SideMargin, BottomHeight + MissingHeight);
-            scrollRt.offsetMax = new Vector2(-SideMargin, -(HeaderHeight + 16f));
+            scrollRt.offsetMin = new Vector2(SideMargin, BottomHeight);
+            scrollRt.offsetMax = new Vector2(-SideMargin, -HeaderHeight);
             var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false; scroll.vertical = true;
             scroll.scrollSensitivity = 30f;
@@ -236,7 +312,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         void RefreshFrame()
         {
             if (ctx.Rules == null) return;
-            foreach (var name in new[] { "Header", "Bottom", "Missing" })
+            foreach (var name in new[] { "Header", "Bottom" })
             {
                 var old = transform.Find(name);
                 if (old == null) continue;
@@ -247,43 +323,48 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             BuildBottom(WizardFlow.Missing(ctx.File, ctx.Rules, step));
         }
 
+        /// <summary>Низ мастера (WizFoot): полоса 72 цвета фона с линией сверху. Слева тихая «← Назад»,
+        /// справа — чего не хватает (приглушённо) и крупная «Далее · …»: главная, когда шаг полон, иначе
+        /// обычная и выключенная.</summary>
         void BuildBottom(List<string> missing)
         {
-            if (missing.Count > 0)
-            {
-                var line = SoftUi.Label(transform, "Осталось выбрать: " + string.Join(", ", missing),
-                    SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
-                line.gameObject.name = "Missing";
-                var lrt = line.rectTransform;
-                lrt.anchorMin = new Vector2(0f, 0f); lrt.anchorMax = new Vector2(1f, 0f);
-                lrt.pivot = new Vector2(0.5f, 0f);
-                lrt.sizeDelta = new Vector2(-2 * SideMargin, MissingHeight);
-                lrt.anchoredPosition = new Vector2(0f, BottomHeight);
-            }
-
             var bar = Node(transform, "Bottom");
-            bar.anchorMin = new Vector2(0.5f, 0f); bar.anchorMax = new Vector2(0.5f, 0f);
+            bar.anchorMin = new Vector2(0f, 0f); bar.anchorMax = new Vector2(1f, 0f);
             bar.pivot = new Vector2(0.5f, 0f);
-            bar.anchoredPosition = new Vector2(0f, 14f);
+            bar.sizeDelta = new Vector2(0f, BottomHeight);
+            bar.anchoredPosition = Vector2.zero;
+            ThemeService.Tag(bar.gameObject.AddComponent<Image>(), ThemeRole.Bg);
+            var line = Node(bar, "Line");
+            line.anchorMin = new Vector2(0f, 1f); line.anchorMax = new Vector2(1f, 1f);
+            line.pivot = new Vector2(0.5f, 1f);
+            line.sizeDelta = new Vector2(0f, 1f);
+            ThemeService.Tag(line.gameObject.AddComponent<Image>(), ThemeRole.Border);
+            line.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+
             var h = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            h.spacing = 8f;
-            h.padding = new RectOffset(6, 6, 6, 6);
+            h.spacing = 16f;
+            h.padding = new RectOffset((int)PadX, (int)PadX, 0, 0);
+            h.childAlignment = TextAnchor.MiddleLeft;
             h.childControlWidth = true; h.childControlHeight = true;
             h.childForceExpandWidth = false; h.childForceExpandHeight = false;
-            SoftUi.Plate(bar.gameObject, ThemeRole.Elev, SoftMetrics.CardRadius);
-            var fit = bar.gameObject.AddComponent<ContentSizeFitter>();
-            fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            SoftUi.Button(bar, "← Назад", () => GoTo(step - 1), step > 0);
+            SoftUi.Button(bar, "← Назад", () => GoTo(step - 1), SoftButtonKind.Ghost);
+            if (step == 0) SoftUi.SetEnabled(bar.GetChild(bar.childCount - 1).GetComponent<Button>(), false);
+
+            string left = missing.Count > 0 ? "Осталось выбрать: " + string.Join(", ", missing) : "";
+            var leftText = SoftUi.Label(bar, left, SoftMetrics.BodySize, ThemeRole.Mut, anchor: TextAnchor.MiddleRight);
+            leftText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SoftUi.LayoutOf(leftText.gameObject).flexibleWidth = 1f;
+
             bool last = step == WizardFlow.StepCount - 1;
+            bool ready = ctx.Rules != null && missing.Count == 0;
             string label = last ? "Создать персонажа" : $"Далее · {WizardFlow.Names[step + 1]} →";
-            var next = SoftUi.Button(bar, label, () =>
+            var next = SoftUi.MakeLarge(SoftUi.Button(bar, label, () =>
             {
                 if (last) onFinished?.Invoke();
                 else GoTo(step + 1);
-            }, SoftButtonKind.Primary);
-            SoftUi.SetEnabled(next, ctx.Rules != null && missing.Count == 0);
+            }, ready ? SoftButtonKind.Primary : SoftButtonKind.Normal));
+            SoftUi.SetEnabled(next, ready);
         }
 
         static RectTransform Node(Transform parent, string name)
