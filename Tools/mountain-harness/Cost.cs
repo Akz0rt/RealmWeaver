@@ -80,6 +80,72 @@ namespace MountainHarness
                             + (capped ? "   (крошка упёрлась в потолок)" : ""));
         }
 
+        /// <summary>
+        /// «Было / стало» для расстановки v2 (техзадание, «Проверки стенда»): старая геометрия
+        /// (маска → сглаживание → оси → звенья → горы) против новой расстановки на ТЕХ ЖЕ клетках и
+        /// при ТОМ ЖЕ R = 7. Медиана пяти прогонов после разогрева: первый прогон платит за JIT.
+        /// Тушь и меш не входят ни туда, ни сюда — сравнивается только то, что заменяется.
+        /// </summary>
+        public static void ReportV2()
+        {
+            Console.WriteLine("Было / стало. Маска из клеток по 15 единиц, гора R = 7, медиана 5 прогонов, мс.");
+            Console.WriteLine();
+            Console.WriteLine("  массив              было: гор    мс  | стало: гор   маска  поле D+T  кандидаты  отбор  всего");
+            MeasureV2("гряда 120×30", Band(120f, 30f));
+            MeasureV2("хребет 300×60", Band(300f, 60f));
+            MeasureV2("массив 240×240", Disc(120f));
+            MeasureV2("страна 480×480", Disc(240f));
+        }
+
+        static void MeasureV2(string name, List<IReadOnlyList<Vector2>> polys)
+        {
+            var settings = new MountainSettings { Radius = 7f };
+            var p = PlacementParams.Default;
+            int oldCount = 0, newCount = 0;
+            var oldMs = new List<double>();
+            var parts = new List<double[]>();
+            bool oldFailed = false;
+            for (int run = 0; run < 6; run++)
+            {
+                // Старый путь — трижды (разогрев + 2): при R = 7 его растр мелкий, и шесть прогонов
+                // подряд на «стране» не помещаются в память.
+                if (run < 3 && !oldFailed)
+                {
+                    GC.Collect();
+                    try
+                    {
+                        var ow = Stopwatch.StartNew();
+                        var mask = MountainMask.FromPolygons(polys, MountainMask.ChooseCell(7f, 7f));
+                        mask.Smooth((int)Math.Round(MountainSettings.MaskSmoothing / mask.Cell));
+                        oldCount = MountainGeometry.BuildFromMask(mask, settings, out _).Count;
+                        ow.Stop();
+                        if (run > 0) oldMs.Add(ow.Elapsed.TotalMilliseconds);
+                    }
+                    catch (OutOfMemoryException) { oldFailed = true; }
+                    GC.Collect();
+                }
+                Stopwatch w;
+
+                var t = new double[5];
+                w = Stopwatch.StartNew();
+                var m2 = MountainPlacement.BuildMask(polys, null);
+                t[0] = w.Elapsed.TotalMilliseconds;
+                var field = MountainPlacement.BuildField(m2);
+                t[1] = w.Elapsed.TotalMilliseconds;
+                var cands = MountainPlacement.Candidates(field, p);
+                t[2] = w.Elapsed.TotalMilliseconds;
+                newCount = MountainPlacement.Select(cands, p).Count;
+                t[3] = w.Elapsed.TotalMilliseconds;
+                t[4] = t[3];
+                t[3] -= t[2]; t[2] -= t[1]; t[1] -= t[0];
+                if (run > 0) parts.Add(t);
+            }
+            double Med(IEnumerable<double> xs) { var l = new List<double>(xs); l.Sort(); return l[l.Count / 2]; }
+            double P(int k) => Med(parts.ConvertAll(a => a[k]));
+            string oldCol = oldFailed ? "    нет памяти" : $"{oldCount,9} {Med(oldMs),6:F0}";
+            Console.WriteLine($"  {name,-18} {oldCol}  | {newCount,10} {P(0),7:F1} {P(1),9:F1} {P(2),10:F1} {P(3),6:F1} {P(4),6:F1}");
+        }
+
         /// <summary>Полоса клеток — гряда.</summary>
         static List<IReadOnlyList<Vector2>> Band(float length, float width)
         {

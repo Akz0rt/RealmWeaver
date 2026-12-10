@@ -10,7 +10,7 @@ namespace MountainHarness
     /// ответ, а не тот же самый: фикстура выбрана под конкретного мутанта, и мутант назван в
     /// комментарии. Проверка, которую нельзя провалить порчей кода, здесь не нужна.
     /// </summary>
-    static class Program
+    static partial class Program
     {
         static int failures;
 
@@ -30,6 +30,9 @@ namespace MountainHarness
             if (mode == "massif") { Preview.WriteMassif("massif.svg"); return 0; }
             if (mode == "time") { TimeThinning(); return 0; }
             if (mode == "cost") { Cost.Report(); return 0; }
+            if (mode == "cost2") { Cost.ReportV2(); return 0; }
+            if (mode == "svg2") { PlacementPreview.Write("placement-v2.svg"); return 0; }
+            if (mode == "v2") { PlacementV2Checks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
             if (mode == "probe") { PenPreview.Probe(args); return 0; }
             if (mode == "pen") { PenPreview.Write("pen.svg", args.Length > 1 ? float.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 1f); return 0; }
 
@@ -97,6 +100,8 @@ namespace MountainHarness
             SlopesAreEquallyThickOnATiltedRidge();
             GritStaysInFullShadow();
             InkAsksAboutTheFootNotTheDrawnPlace();
+
+            PlacementV2Checks();
 
             Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)");
             return failures == 0 ? 0 : 1;
