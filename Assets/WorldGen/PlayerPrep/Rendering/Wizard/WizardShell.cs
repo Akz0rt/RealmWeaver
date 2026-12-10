@@ -66,15 +66,15 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             return shell;
         }
 
-        void Confirm(string title, string text, Action onYes)
+        void Confirm(string title, string text, string yes, Action onYes)
         {
-            // Кнопка подтверждения ConfirmDialog подписана «Удалить» (общий код части ДМ), поэтому
-            // суть — прямо в тексте. Ответ приходит через кадр: проверяем, что рамка жива.
-            ConfirmDialog.Show(SoftUi.Font, title, text, ok =>
+            // Окно SoftUi: кнопка подписана по делу и красная — всё, о чём мастер спрашивает, стирает
+            // выборы без возврата. Ответ может прийти, когда рамки уже нет: проверяем, что она жива.
+            SoftDialog.Ask(this, title, text, yes, ok =>
             {
                 if (this == null || !ok) return;
                 onYes?.Invoke();
-            });
+            }, danger: true);
         }
 
         void RebuildKeepScroll()
@@ -117,7 +117,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 return;
             }
 
-            SoftUi.Label(contentRt, $"ШАГ {step + 1} ИЗ {WizardFlow.StepCount}", SoftMetrics.LabelSize, ThemeRole.Mut, bold: true);
+            SoftUi.Label(contentRt, $"ШАГ {step + 1} ИЗ {WizardFlow.StepCount}", SoftMetrics.CaptionSize, ThemeRole.Mut, bold: true);
             SoftUi.Title(contentRt, WizardFlow.Titles[step], 22);
             SoftUi.Paragraph(contentRt, WizardFlow.Phrases[step]);
             steps[step].Build(contentRt, ctx);
@@ -165,14 +165,14 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 string label = i == step ? $"{i + 1} · {WizardFlow.Names[i]}" : done ? $"{i + 1} √" : $"{i + 1}";
                 var b = SoftUi.Button(strip, label, () => GoTo(target), canOpen || i == step);
                 SoftUi.LayoutOf(b.gameObject).flexibleWidth = i == step ? 4f : 1f;
-                if (i == step) { SoftUi.SetFill(b, ThemeRole.Selected); SoftUi.SetInk(b, ThemeRole.Txt); }
+                if (i == step) { SoftUi.SetFill(b, ThemeRole.Selected); SoftUi.SetInk(b, ThemeRole.OnSelected); }
                 else if (done) SoftUi.SetInk(b, ThemeRole.Txt);
             }
         }
 
         void AskRestart()
         {
-            Confirm("Начать заново?", "Все выборы этого персонажа сотрутся. Вернуть их будет нечем.", () =>
+            Confirm("Начать заново?", "Все выборы этого персонажа сотрутся. Вернуть их будет нечем.", "Начать заново", () =>
             {
                 var f = ctx.File;
                 string rulesId = f.RulesId;

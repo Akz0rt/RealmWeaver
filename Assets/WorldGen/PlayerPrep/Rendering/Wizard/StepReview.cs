@@ -93,7 +93,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             v.spacing = 2f;
             var le = SoftUi.LayoutOf(card.gameObject);
             le.flexibleWidth = 1f; le.minWidth = 0f;
-            SoftUi.Label(card, label, SoftMetrics.LabelSize, ThemeRole.Mut, bold: true, anchor: TextAnchor.MiddleCenter);
+            SoftUi.Label(card, label, SoftMetrics.CaptionSize, ThemeRole.Mut, bold: true, anchor: TextAnchor.MiddleCenter);
             SoftUi.Label(card, value, 22, ThemeRole.Txt, bold: true, anchor: TextAnchor.MiddleCenter);
             // Карточка — не кнопка; подсказке нужен приёмник лучей.
             var img = card.GetComponent<Image>();

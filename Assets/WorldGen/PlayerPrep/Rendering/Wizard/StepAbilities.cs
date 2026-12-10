@@ -32,7 +32,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 if (next == method) return;
                 void Apply() { AbilityOps.SetMethod(f, next, ctx.Rng); heldValue = 0; ctx.Rebuild(); }
                 if (!AbilityOps.WouldLoseScores(f, next)) { Apply(); return; }
-                ctx.Confirm("Сменить способ?", "Нынешние числа заменятся. Вернуть их будет нечем.", Apply);
+                ctx.Confirm("Сменить способ?", "Нынешние числа заменятся. Вернуть их будет нечем.", "Сменить способ", Apply);
                 // Сегменты уже переключились сами; при «Нет» перестройка вернёт прежний способ на место.
                 ctx.Rebuild();
             });
@@ -96,7 +96,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 {
                     void Reroll() { AbilityOps.Reroll(f, ctx.Rng); heldValue = 0; ctx.Rebuild(); }
                     if (AbilityOps.AbilitiesBlank(f)) Reroll();
-                    else ctx.Confirm("Перебросить?", "Расставленные числа пропадут. Вернуть их будет нечем.", Reroll);
+                    else ctx.Confirm("Перебросить?", "Расставленные числа пропадут. Вернуть их будет нечем.", "Перебросить", Reroll);
                 });
             }
         }
@@ -161,7 +161,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 // С взятой фишкой ячейки подсвечены: «теперь нажми сюда».
                 var normal = heldValue != 0 ? ThemeRole.Elev : ThemeRole.Panel2;
                 ThemeService.Tag(img, normal);
-                card.gameObject.AddComponent<SoftHover>().Init(btn, img, normal, ThemeRole.Selected);
+                // Наведение — мягкий акцент («сюда можно»), а не Selected: тот теперь тёмный, и Txt на нём не читается.
+                card.gameObject.AddComponent<SoftHover>().Init(btn, img, normal, ThemeRole.AccentSoft);
                 btn.onClick.AddListener(() =>
                 {
                     if (heldValue != 0) { if (AbilityOps.Assign(f, id, heldValue)) heldValue = 0; }

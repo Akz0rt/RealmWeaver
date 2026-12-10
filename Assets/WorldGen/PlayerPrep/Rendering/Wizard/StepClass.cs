@@ -59,7 +59,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             }
             if (PresetOps.IsBlank(ctx.File)) { Apply(); return; }
             ctx.Confirm($"Взять героя «{p.Name}»?",
-                "Класс, вид, предыстория, характеристики, навыки, языки и снаряжение заменятся. Имя и биография останутся.", Apply);
+                "Класс, вид, предыстория, характеристики, навыки, языки и снаряжение заменятся. Имя и биография останутся.", "Взять героя", Apply);
         }
 
         static string Subline(ClassDef c)
@@ -83,7 +83,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             }
             if (losses.Count == 0) { Apply(); return; }
             string name = ctx.Rules.Classes.FirstOrDefault(c => c.Id == classId)?.Name ?? classId;
-            ctx.Confirm($"Сменить класс на «{name}»?", "Пропадёт:\n• " + string.Join("\n• ", losses), Apply);
+            ctx.Confirm($"Сменить класс на «{name}»?", "Пропадёт:\n• " + string.Join("\n• ", losses), "Сменить класс", Apply);
         }
 
         static void Detail(Transform d, WizardContext ctx, ClassDef c)

@@ -20,8 +20,9 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         /// <summary>Перестроить только рамку (полосу шагов, «Осталось выбрать», «Далее»), не трогая тело.
         /// Для полей ввода: пересборка тела при уходе фокуса съедала бы клик по «Далее».</summary>
         public Action RefreshFrame;
-        /// <summary>(заголовок, текст, onYes) — вопрос перед необратимым.</summary>
-        public Action<string, string, Action> Confirm;
+        /// <summary>(заголовок, текст, подпись кнопки «да», onYes) — вопрос перед необратимым.
+        /// Кнопка подписывается по делу: «Сменить класс», а не «Да».</summary>
+        public Action<string, string, string, Action> Confirm;
         /// <summary>Перейти на шаг (блоки «Обзора»).</summary>
         public Action<int> GoTo;
         public System.Random Rng = new System.Random();

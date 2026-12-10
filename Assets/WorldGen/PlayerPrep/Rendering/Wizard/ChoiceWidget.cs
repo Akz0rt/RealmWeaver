@@ -27,7 +27,9 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             var title = SoftUi.Title(head, def.Name, SoftMetrics.BodySize + 2);
             SoftUi.LayoutOf(title.gameObject).flexibleWidth = 1f;
             bool full = current.Count >= count;
-            SoftUi.Chip(head, $"Выбрано {current.Count} / {count}", ThemeRole.Elev, full ? ThemeRole.Txt : ThemeRole.Mut);
+            // Счётчик — пилюля макета; пока не набрано — нейтральная, набрано — в мягком акценте.
+            if (full) SoftUi.Chip(head, $"Выбрано {current.Count} / {count}");
+            else SoftUi.Chip(head, $"Выбрано {current.Count} / {count}", ThemeRole.Panel2, ThemeRole.Mut);
             if (!string.IsNullOrEmpty(def.Text)) SoftUi.Paragraph(parent, def.Text);
 
             var options = ChoiceOps.OptionsOf(def, ctx.Rules);

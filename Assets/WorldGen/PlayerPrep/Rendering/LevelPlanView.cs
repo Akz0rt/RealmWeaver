@@ -52,7 +52,8 @@ namespace WorldGen.PlayerPrep.Rendering
         
         static readonly ThemeRole? PanelFill = ThemeRole.Panel;
         static readonly ThemeRole? RowFill = ThemeRole.Elev;
-        static readonly ThemeRole? HighlightFill = ThemeRole.Selected;
+        // Мягкий акцент, а не Selected: на тёмном Selected обычный текст строки (Txt/Mut) не читается.
+        static readonly ThemeRole? HighlightFill = ThemeRole.AccentSoft;
         static readonly ThemeRole? Accent = ThemeRole.Accent;
         // Те же два цвета, что у листа (SheetView.Muted/Faint), и это СОЗНАТЕЛЬНАЯ копия: цвет — не
         // правило, а вид, и таскать его через чужой публичный API ради двух чисел незачем. Разойдись
@@ -479,7 +480,7 @@ namespace WorldGen.PlayerPrep.Rendering
                     else if (asiPick.Count < 2) asiPick.Add(abilityId);
                     Rebuild();
                 }, !capped);
-                if (picked) { SoftUi.SetFill(btn, ThemeRole.Selected); SoftUi.SetInk(btn, ThemeRole.Txt); }
+                if (picked) { SoftUi.SetFill(btn, ThemeRole.Selected); SoftUi.SetInk(btn, ThemeRole.OnSelected); }
                 Fixed(btn.gameObject, 186f);
             }
 
