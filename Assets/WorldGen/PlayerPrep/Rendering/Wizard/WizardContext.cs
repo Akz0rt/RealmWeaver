@@ -1,0 +1,24 @@
+using System;
+using UnityEngine;
+using WorldGen.PlayerPrep.Data;
+
+namespace WorldGen.PlayerPrep.Rendering.Wizard
+{
+    /// <summary>Шаг мастера «9 шагов». Строит своё содержимое в теле рамки при каждой перестройке.</summary>
+    public interface IWizardStep
+    {
+        void Build(Transform body, WizardContext ctx);
+    }
+
+    /// <summary>Что рамка даёт шагу: персонажа, справочник и три услуги.</summary>
+    public class WizardContext
+    {
+        public CharacterFile File;
+        public RulesData Rules;
+        /// <summary>Перестроить текущий шаг и рамку (полоса, «Далее», «Осталось выбрать»).</summary>
+        public Action Rebuild;
+        /// <summary>(заголовок, текст, onYes) — вопрос перед необратимым.</summary>
+        public Action<string, string, Action> Confirm;
+        public System.Random Rng = new System.Random();
+    }
+}
