@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace WorldGen.Generation.Mountains
@@ -273,6 +274,64 @@ namespace WorldGen.Generation.Mountains
             float band = MountainTierRamp.Mix(tier, tierCount, TierContrast);
             float k = 1f + TierInk * (band - 0.5f) * 2f;
             return k < 0.15f ? 0.15f : k;
+        }
+
+        // ── крошка: где лежат метки ─────────────────────────────────────────────────────────────
+
+        /// <summary>Детерминированный бросок по зерну горы, соли и номеру метки — тот же, что в
+        /// MountainMeshBuilder (слой Rendering), до бита.</summary>
+        public static float Rand(uint seed, uint salt, int id)
+        {
+            unchecked
+            {
+                uint h = seed + salt * 668265263u + (uint)id * 2246822519u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) >> 8) / 16777216f;
+            }
+        }
+
+        /// <summary>Одна метка крошки: центр, сторона (высота — 0,7 стороны) и номер броска.</summary>
+        public struct GritMark
+        {
+            public Vector2 P;
+            public float Size;
+            public int Id;
+        }
+
+        /// <summary>
+        /// Метки крошки одной горы — ровно те, что кладёт MountainMeshBuilder.AddGrit: порог тени,
+        /// а не вероятность; ярус со смещением вверх (крошка редеет к подошве); разброс вдоль кольца.
+        /// Вынесено в чистый слой ради атласа v2: его выпечку проверяет стенд, а слой Rendering
+        /// стенду не виден.
+        ///
+        /// Номера идут подряд от 1, и число меток растёт с густотой — поэтому метки горы с меньшей
+        /// густотой суть ПРЕФИКС меток той же горы с большей. На этом стоит канал крошки в атласе:
+        /// одна выпечка при наибольшей густоте, а слой отбирает свою долю по номеру.
+        /// </summary>
+        public static void PlaceGrit(MountainShape shape, LiftSamples profile, float radius, float density,
+                                     Func<Vector2, bool> onLand, List<GritMark> marks)
+        {
+            marks.Clear();
+            int total = MarkCount(shape.FootArea, radius, density, out _);
+            if (total <= 0) return;
+            var light = Light;
+            int n = shape.Base.Length;
+
+            for (int id = 1; id <= total; id++)
+            {
+                int i = (int)(Rand(shape.Seed, 7u, id) * n);
+                if (i >= n) i = n - 1;
+                if (!InShadow(shape.Normal[i], light)) continue;
+
+                float r = MarkR(Rand(shape.Seed, 3u, id), GritFall);
+                if (!Grounded(onLand, shape, i, r)) continue;
+                Vector2 p = MountainTriangulation.Meridian(shape, i, r, profile);
+                Vector2 q = MountainTriangulation.Meridian(shape, (i + 1) % n, r, profile);
+                float u = Rand(shape.Seed, 211u, id);
+                p = new Vector2(p.X + (q.X - p.X) * u, p.Y + (q.Y - p.Y) * u);
+
+                marks.Add(new GritMark { P = p, Size = MarkSize(radius, Rand(shape.Seed, 307u, id)), Id = id });
+            }
         }
     }
 }
