@@ -49,6 +49,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             shell.ctx.Rebuild = shell.RebuildKeepScroll;
             shell.ctx.Confirm = shell.Confirm;
             for (int i = 0; i < shell.steps.Length; i++) shell.steps[i] = new StepPlaceholder();
+            shell.steps[0] = new StepClass();
+            shell.steps[1] = new StepRace();
             shell.Rebuild();
             return shell;
         }
