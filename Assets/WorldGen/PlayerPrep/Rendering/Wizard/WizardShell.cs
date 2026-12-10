@@ -55,6 +55,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             shell.steps[3] = new StepAbilities();
             shell.steps[4] = new StepSkills();
             shell.steps[5] = new StepProficiencies();
+            shell.steps[6] = new StepEquipment();
+            shell.steps[7] = new StepBiography();
             shell.Rebuild();
             return shell;
         }

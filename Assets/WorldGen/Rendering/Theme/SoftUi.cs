@@ -184,7 +184,7 @@ namespace WorldGen.Rendering.Theme
 
         /// <summary>Поле ввода на фоне Bg со скруглением 10. Каретка и выделение — тоже ролями и
         /// перекрашиваются при смене темы (SoftFieldColors): Tag до них не дотягивается.</summary>
-        public static InputField Field(Transform parent, string text, bool multiline = false)
+        public static InputField Field(Transform parent, string text, bool multiline = false, string placeholder = null)
         {
             var rt = Node("Field", parent);
             var img = Plate(rt.gameObject, ThemeRole.Bg, SoftMetrics.ControlRadius);
@@ -213,6 +213,24 @@ namespace WorldGen.Rendering.Theme
             field.textComponent = t;
             field.lineType = multiline ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
             field.text = text ?? "";
+            if (!string.IsNullOrEmpty(placeholder))
+            {
+                // Пример серым в пустом поле — та же раскладка, что у текста; InputField сам прячет его при вводе.
+                var phRt = Node("Placeholder", rt);
+                phRt.anchorMin = textRt.anchorMin; phRt.anchorMax = textRt.anchorMax;
+                phRt.offsetMin = textRt.offsetMin; phRt.offsetMax = textRt.offsetMax;
+                var ph = phRt.gameObject.AddComponent<Text>();
+                ph.font = Font;
+                ph.fontSize = SoftMetrics.BodySize;
+                ph.fontStyle = FontStyle.Italic;
+                ph.alignment = t.alignment;
+                ph.horizontalOverflow = HorizontalWrapMode.Wrap;
+                ph.verticalOverflow = t.verticalOverflow;
+                ph.raycastTarget = false;
+                ph.text = placeholder;
+                ThemeService.Tag(ph, ThemeRole.Disabled);
+                field.placeholder = ph;
+            }
             rt.gameObject.AddComponent<SoftFieldColors>().Init(field);
             return field;
         }
