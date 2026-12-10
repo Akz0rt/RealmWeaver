@@ -55,18 +55,22 @@ namespace WorldGen.Notes.Rendering
         }
 
         public static void Show(Font font, string title, string message, Action<bool> onResult)
-        {
-            var (_, footer) = BuildBase(font, title, message, danger: true);
+            => Show(font, title, message, "Удалить", onResult, danger: true);
 
-            AddFooterButton(font, footer, "Отмена", 84f, ThemeRole.Elev, () =>
+        /// <summary>Вопрос «Отмена / {yes}» в виде d13: кнопка «да» подписана по делу («Удалить этаж»,
+        /// «Создать»), danger — красная (необратимое), иначе — основная.</summary>
+        public static void Show(Font font, string title, string message, string yes, Action<bool> onResult, bool danger = true)
+        {
+            var footer = BuildBase(title, message);
+            AddFooterButton(footer, "Отмена", SoftButtonKind.Normal, () =>
             {
-                UnityEngine.Object.Destroy(activeDialogGO);
-                onResult(false);
+                Close();
+                onResult?.Invoke(false);
             });
-            AddFooterButton(font, footer, "Удалить", 84f, ThemeRole.Danger, () =>
+            AddFooterButton(footer, yes, danger ? SoftButtonKind.Danger : SoftButtonKind.Primary, () =>
             {
-                UnityEngine.Object.Destroy(activeDialogGO);
-                onResult(true);
+                Close();
+                onResult?.Invoke(true);
             });
         }
 
@@ -74,23 +78,35 @@ namespace WorldGen.Notes.Rendering
         /// button is built but hidden unless onDetails is provided.</summary>
         public static void ShowInfo(Font font, string title, string message, Action onDismiss = null, Action onDetails = null)
         {
-            var (_, footer) = BuildBase(font, title, message, danger: false);
+            var footer = BuildBase(title, message);
 
-            var detailsGO = AddFooterButton(font, footer, "Подробнее", 96f, ThemeRole.Elev, () => onDetails?.Invoke());
+            var detailsGO = AddFooterButton(footer, "Подробнее", SoftButtonKind.Ghost, () => onDetails?.Invoke());
             detailsGO.SetActive(onDetails != null);
 
-            AddFooterButton(font, footer, "Ок", 72f, ThemeRole.Accent, () =>
+            AddFooterButton(footer, "Ок", SoftButtonKind.Primary, () =>
             {
-                UnityEngine.Object.Destroy(activeDialogGO);
+                Close();
                 onDismiss?.Invoke();
             });
         }
 
-        // ── Construction ─────────────────────────────────────────────────────────
-
-        static (GameObject panel, Transform footer) BuildBase(Font font, string title, string message, bool danger)
+        static void Close()
         {
-            if (activeDialogGO != null) UnityEngine.Object.Destroy(activeDialogGO);
+            if (activeDialogGO == null) return;
+            activeDialogGO.SetActive(false);   // затемнение гаснет в этот же кадр, а не в конце
+            UnityEngine.Object.Destroy(activeDialogGO);
+            activeDialogGO = null;
+        }
+
+        // ── Construction ─────────────────────────────────────────────────────────
+        // Вид — окно вопроса из макета d13 (как SoftDialog): затемнение scrim, карточка 420 со скруглением 16
+        // и тенью, заголовок 20 полужирный, текст 14, кнопки справа. Своё имя холста и порядок детей
+        // (Backdrop, затем Dialog/…/Footer/Btn_*) сохранены: на них стоят ConfirmDialogSelfTests и
+        // DismissStranded.
+
+        static Transform BuildBase(string title, string message)
+        {
+            Close();
 
             var canvasGO = new GameObject(CanvasName);
             var canvas = canvasGO.AddComponent<Canvas>();
@@ -100,155 +116,53 @@ namespace WorldGen.Notes.Rendering
             canvasGO.AddComponent<GraphicRaycaster>();
             activeDialogGO = canvasGO;
 
-            // Backdrop: opaque app-background fill that swallows clicks (Button with no listener),
-            // never dismisses. Fully opaque per request — the modal reads on a solid background.
-            var backdropGO = new GameObject("Backdrop");
+            // Затемнение ловит клики и не закрывает окно (Button без слушателя): ответ должен быть явным.
+            var backdropGO = new GameObject("Backdrop", typeof(RectTransform));
             backdropGO.transform.SetParent(canvasGO.transform, false);
             var backdropImg = backdropGO.AddComponent<Image>();
-            ThemeService.Tag(backdropImg, ThemeRole.Bg);
+            ThemeService.Tag(backdropImg, ThemeRole.Scrim);
             backdropImg.raycastTarget = true;
-            backdropGO.AddComponent<Button>(); // no onClick → blocks without dismissing
-            var backdropRect = backdropGO.GetComponent<RectTransform>();
-            backdropRect.anchorMin = Vector2.zero;
-            backdropRect.anchorMax = Vector2.one;
-            backdropRect.offsetMin = Vector2.zero;
-            backdropRect.offsetMax = Vector2.zero;
+            backdropGO.AddComponent<Button>().transition = Selectable.Transition.None;
+            SoftUi.Stretch((RectTransform)backdropGO.transform);
 
-            // Dialog panel (centered, content-driven height).
-            var panelGO = new GameObject("Dialog");
-            panelGO.transform.SetParent(canvasGO.transform, false); // after backdrop → renders in front
-            var panelImg = panelGO.AddComponent<Image>();
-            ThemeService.Tag(panelImg, ThemeRole.Panel);
-            var panelRect = panelGO.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
-            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            panelRect.pivot = new Vector2(0.5f, 0.5f);
-            panelRect.sizeDelta = new Vector2(388f, 0f);
-            panelRect.anchoredPosition = Vector2.zero;
+            var card = SoftUi.Node("Dialog", canvasGO.transform);   // после затемнения → поверх него
+            card.anchorMin = card.anchorMax = card.pivot = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(SoftMetrics.DialogWidth, 0f);
+            const int blur = 24;
+            var shadow = SoftUi.Layer(card, "Shadow", SoftSprites.Shadow(SoftMetrics.PanelRadius, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 10f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 10f);
+            SoftUi.Layer(card, "Fill", SoftSprites.Rounded(SoftMetrics.PanelRadius), ThemeRole.Panel).raycastTarget = true;
+            var v = card.gameObject.AddComponent<VerticalLayoutGroup>();
+            v.childControlWidth = true; v.childControlHeight = true;
+            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            var vlg = panelGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(24, 24, 20, 20);
-            vlg.spacing = 12f;
-            vlg.childControlWidth = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandHeight = false;
-            panelGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            WorldGen.Rendering.UiShadow.Add(panelRect, spread: 32f, alpha: 0.5f);
+            var body = SoftUi.Node("Body", card);
+            var bv = body.gameObject.AddComponent<VerticalLayoutGroup>();
+            bv.padding = new RectOffset(22, 22, 20, 8);
+            bv.spacing = 8f;
+            bv.childControlWidth = true; bv.childControlHeight = true;
+            bv.childForceExpandWidth = true; bv.childForceExpandHeight = false;
+            SoftUi.Label(body, title ?? "", SoftMetrics.TitleM, ThemeRole.Txt, bold: true).gameObject.name = "Title";
+            if (!string.IsNullOrEmpty(message))
+                SoftUi.Label(body, message, SoftMetrics.BodySize, ThemeRole.Txt).gameObject.name = "Message";
 
-            BuildHeader(font, panelGO.transform, title, danger);
-            BuildBody(font, panelGO.transform, message);
-            var footer = BuildFooter(panelGO.transform);
-            return (panelGO, footer);
+            var footer = SoftUi.Node("Footer", card);
+            var ah = footer.gameObject.AddComponent<HorizontalLayoutGroup>();
+            ah.padding = new RectOffset(22, 22, 14, 18);
+            ah.spacing = 8f;
+            ah.childAlignment = TextAnchor.MiddleRight;
+            ah.childControlWidth = true; ah.childControlHeight = true;
+            ah.childForceExpandWidth = false; ah.childForceExpandHeight = false;
+            return footer;
         }
 
-        static void BuildHeader(Font font, Transform parent, string title, bool danger)
+        static GameObject AddFooterButton(Transform footer, string label, SoftButtonKind kind, Action onClick)
         {
-            var rowGO = new GameObject("Header");
-            rowGO.transform.SetParent(parent, false);
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 34f;
-
-            // Icon plate.
-            var plateGO = new GameObject("IconPlate");
-            plateGO.transform.SetParent(rowGO.transform, false);
-            var plateImg = plateGO.AddComponent<Image>();
-            if (danger) ThemeService.Tag(plateImg, ThemeRole.Danger, 0.2f);
-            else ThemeService.Tag(plateImg, ThemeRole.AccentSoft);
-            var plateRect = plateGO.GetComponent<RectTransform>();
-            plateRect.anchorMin = new Vector2(0f, 0.5f);
-            plateRect.anchorMax = new Vector2(0f, 0.5f);
-            plateRect.pivot = new Vector2(0f, 0.5f);
-            plateRect.sizeDelta = new Vector2(34f, 34f);
-
-            var glyphGO = new GameObject("Glyph");
-            glyphGO.transform.SetParent(plateGO.transform, false);
-            var glyph = glyphGO.AddComponent<Text>();
-            glyph.text = danger ? "!" : "i";
-            glyph.font = font;
-            glyph.fontSize = 22;
-            glyph.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(glyph, danger ? ThemeRole.Danger : ThemeRole.Accent);
-            glyph.alignment = TextAnchor.MiddleCenter;
-            var glyphRect = glyphGO.GetComponent<RectTransform>();
-            glyphRect.anchorMin = Vector2.zero;
-            glyphRect.anchorMax = Vector2.one;
-            glyphRect.sizeDelta = Vector2.zero;
-
-            // Title.
-            var titleGO = new GameObject("Title");
-            titleGO.transform.SetParent(rowGO.transform, false);
-            var titleText = titleGO.AddComponent<Text>();
-            titleText.text = title;
-            titleText.font = font;
-            titleText.fontSize = 15;
-            titleText.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(titleText, ThemeRole.Txt);
-            titleText.alignment = TextAnchor.MiddleLeft;
-            titleText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var titleRect = titleGO.GetComponent<RectTransform>();
-            titleRect.anchorMin = new Vector2(0f, 0f);
-            titleRect.anchorMax = new Vector2(1f, 1f);
-            titleRect.offsetMin = new Vector2(46f, 0f);
-            titleRect.offsetMax = Vector2.zero;
-        }
-
-        static GameObject BuildBody(Font font, Transform parent, string message)
-        {
-            var go = new GameObject("Body");
-            go.transform.SetParent(parent, false);
-            var text = go.AddComponent<Text>();
-            text.text = message ?? "";
-            text.font = font;
-            text.fontSize = 12;
-            ThemeService.Tag(text, ThemeRole.Mut);
-            text.alignment = TextAnchor.UpperLeft;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            return go;
-        }
-
-        static Transform BuildFooter(Transform parent)
-        {
-            var rowGO = new GameObject("Footer");
-            rowGO.transform.SetParent(parent, false);
-            var hlg = rowGO.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 8f;
-            hlg.childControlWidth = false;
-            hlg.childForceExpandWidth = false;
-            hlg.childControlHeight = false;
-            hlg.childForceExpandHeight = false;
-            hlg.childAlignment = TextAnchor.MiddleRight;
-            rowGO.AddComponent<LayoutElement>().preferredHeight = 34f;
-            return rowGO.transform;
-        }
-
-        static GameObject AddFooterButton(Font font, Transform parent, string label, float width, ThemeRole role, Action onClick)
-        {
-            var go = new GameObject($"Btn_{label}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, role);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(width, 32f);
-
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = font;
-            text.fontSize = 12;
-            text.alignment = TextAnchor.MiddleCenter;
-            // Accent → on-accent; danger → on-danger (в Ночном столе красный светлый, белое на нём не читается).
-            if (role == ThemeRole.Accent) ThemeService.Tag(text, ThemeRole.AccentInk);
-            else if (role == ThemeRole.Danger) ThemeService.Tag(text, ThemeRole.DangerInk);
-            else ThemeService.Tag(text, ThemeRole.Txt);
-            var tr = textGO.GetComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.sizeDelta = Vector2.zero;
-            return go;
+            var b = SoftUi.Button(footer, label, onClick, kind);
+            b.gameObject.name = $"Btn_{label}";
+            return b.gameObject;
         }
     }
 }

@@ -574,8 +574,8 @@ namespace WorldGen.Rendering
                 {
                     CloseActionsPopup();
                     ConfirmDialog.Show(builtinFont, "Создать новый мир?",
-                        "Текущий мир будет заменён сгенерированным. Несохранённые изменения будут потеряны.",
-                        confirmed => { if (confirmed) MapScreens()?.RequestNewWorld(); });
+                        "Текущий мир будет заменён сгенерированным. Несохранённые изменения будут потеряны.", "Создать",
+                        confirmed => { if (confirmed) MapScreens()?.RequestNewWorld(); }, danger: false);
                 });
             }
             else if (offerReturnToWorld)
@@ -601,11 +601,11 @@ namespace WorldGen.Rendering
             {
                 CloseActionsPopup();
                 ConfirmDialog.Show(builtinFont, "Выйти на главный экран?",
-                    "Несохранённые изменения проекта будут потеряны.",
+                    "Несохранённые изменения проекта будут потеряны.", "Выйти",
                     confirmed =>
                     {
                         if (confirmed) UnityEngine.SceneManagement.SceneManager.LoadScene("Home");
-                    });
+                    }, danger: false);
             });
             PaintMenuButtons();
         }

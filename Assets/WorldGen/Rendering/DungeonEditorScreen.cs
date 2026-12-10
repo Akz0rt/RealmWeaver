@@ -288,7 +288,7 @@ namespace WorldGen.Rendering
                 if (inbound > 0) body += $"\nСекретные ходы с других этажей, ведущие сюда ({inbound}), будут удалены.";
                 int maps = BattleGridGenerator.CountGrids(lvl);
                 string mapWarning = maps > 0 ? $" Будет потеряно боевых карт: {maps}." : "";
-                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Удалить этаж?", body + mapWarning,
+                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Удалить этаж?", body + mapWarning, "Удалить этаж",
                     ok => { if (ok) RemoveCurrentLevel(); });
             }
             else
@@ -647,7 +647,7 @@ namespace WorldGen.Rendering
                         ? "У здания есть карта — она будет удалена."
                         : body + "\nУ здания есть карта — она будет удалена.";
                 int roomId = selectedRoomId;   // snapshot — the confirm's onResult fires later, after this frame
-                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Удалить комнату?", body,
+                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Удалить комнату?", body, "Удалить комнату",
                     ok =>
                     {
                         if (!ok) return;
@@ -769,7 +769,7 @@ namespace WorldGen.Rendering
                 if (inbound > 0) body += $"\nСекретные ходы с других этажей, ведущие сюда ({inbound}), будут удалены.";
                 int maps = BattleGridGenerator.CountGrids(lvl);
                 string mapWarning = maps > 0 ? $" Будет потеряно боевых карт: {maps}." : "";
-                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Перегенерировать этаж?", body + mapWarning,
+                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Перегенерировать этаж?", body + mapWarning, "Перегенерировать",
                     ok => { if (ok) DoRegenerateUpperFloor(); });
             }
             else
@@ -875,7 +875,7 @@ namespace WorldGen.Rendering
             {
                 string body = "Весь город будет создан заново. Все правки, названия и изображения пропадут.";
                 if (hasInteriors) body += "\nКарты зданий будут удалены.";
-                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Сгенерировать заново?", body,
+                WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Сгенерировать заново?", body, "Сгенерировать",
                     ok => { if (ok) DoRegenerateSettlement(); });
                 return;
             }

@@ -643,7 +643,7 @@ namespace WorldGen.Rendering
                                : existing.Kind == InteriorKind.Settlement ? "поселения"
                                : "подземелья";
                 ConfirmDialog.Show(font, "Сменить тип точки?",
-                    $"У этой точки есть карта {mapWord}, которая не подойдёт новому типу. Сбросить карту?",
+                    $"У этой точки есть карта {mapWord}, которая не подойдёт новому типу. Сбросить карту?", "Сменить тип",
                     ok =>
                     {
                         if (!ok) return;                       // keep the OLD type + map — do nothing

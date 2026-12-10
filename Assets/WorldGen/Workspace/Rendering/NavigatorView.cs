@@ -1031,7 +1031,7 @@ namespace WorldGen.Workspace.Rendering
             click.OnRightClick = screenPos => NavContextMenu.Show(builtinFont, screenPos,
                 ("Переименовать", () => StartRename(textGO, input, rawTitle), false),
                 ("Удалить", () => ConfirmDialog.Show(builtinFont, "Удалить группу?",
-                    // The REAL page count, not group.Nodes.Count — Nodes reflects the current search
+                    // The REAL page count, "Удалить группу", not group.Nodes.Count — Nodes reflects the current search
                     // filter (NavigatorTree's N3), and the cost report must name what deletion actually
                     // takes, not just what a filtered view happens to be showing right now.
                     $"«{rawTitle}» и все её страницы ({PageGroupPageCount(groupId) ?? group.Nodes.Count})", confirmed =>
@@ -1276,7 +1276,7 @@ namespace WorldGen.Workspace.Rendering
                 click.OnRightClick = screenPos => NavContextMenu.Show(builtinFont, screenPos,
                     ("Открыть рядом", () => controller.Open(node.Target, node.Title, inOtherPane: true), false),
                     ("Переименовать", () => StartRename(labelGO, input, rawTitle), false),
-                    ("Удалить", () => ConfirmDialog.Show(builtinFont, "Удалить страницу?", $"«{rawTitle}»", confirmed =>
+                    ("Удалить", () => ConfirmDialog.Show(builtinFont, "Удалить страницу?", $"«{rawTitle}»", "Удалить страницу", confirmed =>
                     {
                         if (confirmed) documentController?.DeletePage(pageId);
                     }), true));

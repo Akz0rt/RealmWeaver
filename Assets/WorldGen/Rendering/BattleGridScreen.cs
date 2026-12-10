@@ -202,7 +202,7 @@ namespace WorldGen.Rendering
             {
                 BeginModal();
                 WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Уменьшить сетку?",
-                    $"Будет потеряно закрашенных клеток: {lost}.",
+                    $"Будет потеряно закрашенных клеток: {lost}.", "Уменьшить",
                     confirmed =>
                     {
                         EndModal();
@@ -226,7 +226,7 @@ namespace WorldGen.Rendering
             if (room.Grid == null) return;
             BeginModal();
             WorldGen.Notes.Rendering.ConfirmDialog.Show(font, "Пересобрать боевую карту?",
-                "Карта будет создана заново. Всё нарисованное пропадёт.",
+                "Карта будет создана заново. Всё нарисованное пропадёт.", "Пересобрать",
                 confirmed => { EndModal(); if (confirmed) Regenerate(room); });
         }
 

@@ -1487,7 +1487,7 @@ namespace WorldGen.Rendering
                     undo.PushSnapshot(lvl);          // BEFORE anything mutates — same contract as every push
                     eraseConfirmPending = true;
                     var confirmLevel = lvl;
-                    ConfirmDialog.Show(font, "Стереть?", EraseConfirmBody(named),
+                    ConfirmDialog.Show(font, "Стереть?", EraseConfirmBody(named), "Стереть",
                         ok => ResolveEraseConfirm(ok, confirmLevel, one));
                     return;
                 }
@@ -2137,7 +2137,7 @@ namespace WorldGen.Rendering
                                                  // drawing by THEIR OWN reference until ResolveEraseConfirm's
                                                  // ClearPreviews() call, on either answer — see requirement 1.
                         eraseConfirmPending = true;   // freezes UpdatePlacement's Ctrl+Z/Esc — see its own doc.
-                        ConfirmDialog.Show(font, "Стереть?", EraseConfirmBody(named),
+                        ConfirmDialog.Show(font, "Стереть?", EraseConfirmBody(named), "Стереть",
                             ok => ResolveEraseConfirm(ok, capturedLevel, capturedCells));
                         return;
                     }

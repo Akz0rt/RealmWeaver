@@ -692,7 +692,7 @@ namespace WorldGen.Notes.Rendering
                 if (linkData == null) { selectedLinkId = null; return; }
 
                 string linkIdToDelete = selectedLinkId;
-                ConfirmDialog.Show(builtinFont, "Удалить связь?", "", confirmed =>
+                ConfirmDialog.Show(builtinFont, "Удалить связь?", "", "Удалить", confirmed =>
                 {
                     if (!confirmed) return;
                     canvasController.RemoveLink(linkIdToDelete);   // pushes history itself, via BeforeMutation
@@ -711,7 +711,7 @@ namespace WorldGen.Notes.Rendering
             // links — with the page's snapshot history, which restores it exactly. Removing the confirmation
             // would still be a behaviour change the spec did not ask for.
             string idToDelete = selectedObjectId;
-            ConfirmDialog.Show(builtinFont, "Удалить объект?", $"«{DescribeObject(data)}»", confirmed =>
+            ConfirmDialog.Show(builtinFont, "Удалить объект?", $"«{DescribeObject(data)}»", "Удалить", confirmed =>
             {
                 if (!confirmed) return;
                 canvasController.RemoveObject(idToDelete);
