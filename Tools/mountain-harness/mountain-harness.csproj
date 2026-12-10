@@ -33,6 +33,10 @@
     <Compile Include="PenPreview.cs" />
     <Compile Include="PlacementChecks.cs" />
     <Compile Include="PlacementPreview.cs" />
+    <Compile Include="Png.cs" />
+    <Compile Include="AtlasBaker.cs" />
+    <Compile Include="AtlasLook.cs" />
+    <Compile Include="AtlasChecks.cs" />
     <None Include="golden-v2.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
