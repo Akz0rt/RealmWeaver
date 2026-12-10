@@ -350,6 +350,7 @@ namespace WorldGen.PlayerPrep.Data
 
             file.SkillIds.RemoveAll(next.SkillIds.Contains);
             PruneChoices(file, rules);
+            AbilityOps.DropForeignBackgroundBumps(file, next);
         }
 
         /// <summary>Смена вида. Языки НЕ трогаются: по правилам 2024 их выбирает персонаж, а не вид.
