@@ -190,6 +190,10 @@ namespace WorldGen.Rendering
             int count = mapRendererCache != null && mapRendererCache.Cells != null
                 ? mapRendererCache.Cells.Count : 0;
             mapInfoLabel.text = count > 0 ? $"Вороного · {count} клеток" : "Вороного";
+            // ширина ярлыка снималась один раз со слова «Вороного»; длинный текст вылезал влево
+            // под кнопки инструмента (тур, 10.12.2026)
+            var infoLE = mapInfoLabel.GetComponent<LayoutElement>();
+            if (infoLE != null) infoLE.preferredWidth = mapInfoLabel.preferredWidth;
         }
 
         void BuildUI()
