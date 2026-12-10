@@ -21,6 +21,9 @@ namespace WorldGen.Generation.Mountains
         /// <summary>Вершина горы на плане (x, z) и высота рамки — для гашения мелочи вдали.</summary>
         public readonly List<Vector3> Uv2 = new List<Vector3>();
         public readonly List<int> Indices = new List<int>();
+        /// <summary>Рамка всех углов. Unity по ней решает, в кадре ли меш, — сам он её для такого
+        /// меша не считает надёжно, и без неё массив при приближении пропадал.</summary>
+        public Vector3 BoundsMin, BoundsMax;
 
         /// <summary>Больше 65 536 вершин 16-битным индексом не достать.</summary>
         public bool NeedsUInt32 => Positions.Count > 65536;
@@ -28,6 +31,7 @@ namespace WorldGen.Generation.Mountains
         public void Clear()
         {
             Count = 0;
+            BoundsMin = new Vector3(float.MaxValue); BoundsMax = new Vector3(float.MinValue);
             Positions.Clear(); Uv0.Clear(); Uv1.Clear(); Uv2.Clear(); Indices.Clear();
         }
     }
@@ -109,6 +113,8 @@ namespace WorldGen.Generation.Mountains
                 data.Positions.Add(new Vector3(x0, y, z1)); data.Uv0.Add(new Vector3(u0, vt, 1f));
                 data.Positions.Add(new Vector3(x1, y, z1)); data.Uv0.Add(new Vector3(u1, vt, 1f));
                 for (int c = 0; c < 4; c++) { data.Uv1.Add(shade); data.Uv2.Add(centre); }
+                data.BoundsMin = Vector3.Min(data.BoundsMin, new Vector3(x0, y, z0));
+                data.BoundsMax = Vector3.Max(data.BoundsMax, new Vector3(x1, y, z1));
                 // Обход по часовой, если смотреть сверху (камера над картой, −Y): лицом к камере.
                 data.Indices.Add(start); data.Indices.Add(start + 2); data.Indices.Add(start + 1);
                 data.Indices.Add(start + 1); data.Indices.Add(start + 2); data.Indices.Add(start + 3);

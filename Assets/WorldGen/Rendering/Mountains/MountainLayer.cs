@@ -584,7 +584,11 @@ namespace WorldGen.Rendering.Mountains
             mesh.SetVertexBufferData(d.Uv0, 0, 0, n, 1);
             mesh.SetVertexBufferData(d.Uv1, 0, 0, n, 2);
             mesh.SetVertexBufferData(d.Uv2, 0, 0, n, 3);
-            mesh.SetIndices(d.Indices, MeshTopology.Triangles, 0, true);
+            mesh.SetIndices(d.Indices, MeshTopology.Triangles, 0, false);
+            // Рамку задаём сами (как и прежний путь): посчитанная Unity для меша с вершинами в
+            // нескольких потоках оказывалась не той, и при приближении массив «выпадал из кадра».
+            mesh.bounds = new Bounds(new Vector3((d.BoundsMin.X + d.BoundsMax.X) * 0.5f, (d.BoundsMin.Y + d.BoundsMax.Y) * 0.5f, (d.BoundsMin.Z + d.BoundsMax.Z) * 0.5f),
+                                     new Vector3(d.BoundsMax.X - d.BoundsMin.X, d.BoundsMax.Y - d.BoundsMin.Y, d.BoundsMax.Z - d.BoundsMin.Z));
         }
 
         bool EnsureAtlasMaterial()

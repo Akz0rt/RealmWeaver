@@ -23,6 +23,7 @@ namespace MountainHarness
             NearerMountainIsCloserToTheCamera();
             ToneFollowsTheFillRule();
             IndexWidthSwitchesAtTheLimit();
+            BoundsHoldEveryCorner();
         }
 
         /// <summary>Мир приложения: +Z — вверх по экрану. Массив у Z = +100 строится и возвращается
@@ -152,6 +153,21 @@ namespace MountainHarness
             MountainQuads.Build(Enumerable.Repeat(one, 16385).ToList(), -500f, 500f, data);
             Check("квады: 32-битные индексы ровно с 16 385 гор", at && data.NeedsUInt32 && data.Indices.Count == 16385 * 6,
                   $"16 384 → {(at ? "16" : "32")} бит, 16 385 → {(data.NeedsUInt32 ? "32" : "16")} бит");
+        }
+
+        /// <summary>Рамка меша обязана охватывать все углы: по ней Unity решает, в кадре ли массив.
+        /// Без неё (ошибка ДМ 2026-12-11) при приближении массив «выпадал из кадра» и пропадал.
+        /// Мутанты: рамка не считается; считается только по первой горе.</summary>
+        static void BoundsHoldEveryCorner()
+        {
+            var placed = SamplePlaced();
+            var data = new MountainQuadData();
+            MountainQuads.Build(placed, -500f, 500f, data);
+            var lo = new Vector3(float.MaxValue); var hi = new Vector3(float.MinValue);
+            foreach (var v in data.Positions) { lo = Vector3.Min(lo, v); hi = Vector3.Max(hi, v); }
+            bool ok = data.Count > 0 && data.BoundsMin == lo && data.BoundsMax == hi;
+            Check("квады: рамка меша охватывает все горы", ok,
+                  $"рамка {data.BoundsMin}–{data.BoundsMax}, углы {lo}–{hi}");
         }
 
         static List<PlacedMountain> samplePlaced;

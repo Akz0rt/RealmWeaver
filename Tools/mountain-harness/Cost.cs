@@ -97,6 +97,34 @@ namespace MountainHarness
             MeasureV2("страна 480×480", Disc(240f));
         }
 
+        /// <summary>Вся цепочка слоя v2 на один массив (как MountainLayer.ComputeV2): переворот,
+        /// маска с сушей, расстановка, прямоугольники — время и мусор на один пересчёт.</summary>
+        public static void ReportLayer()
+        {
+            Console.WriteLine("Слой v2 на один пересчёт массива: медиана 5 прогонов.");
+            foreach (var (name, polys) in new[] { ("массив 240×240", Disc(120f)), ("страна 480×480", Disc(240f)) })
+            {
+                var ms = new List<double>(); long bytes = 0; int count = 0;
+                var data = new MountainQuadData();
+                for (int run = 0; run < 6; run++)
+                {
+                    GC.Collect();
+                    long a0 = GC.GetTotalAllocatedBytes(true);
+                    var w = Stopwatch.StartNew();
+                    var land = MountainQuads.LandInPlacementSpace(q => true);
+                    var mask = MountainPlacement.BuildMask(MountainQuads.ToPlacementSpace(polys), land);
+                    var placed = MountainPlacement.Place(mask, PlacementParams.Default);
+                    data = new MountainQuadData();
+                    MountainQuads.Build(placed, 0f, 500f, data);
+                    w.Stop();
+                    if (run > 0) { ms.Add(w.Elapsed.TotalMilliseconds); bytes = GC.GetTotalAllocatedBytes(true) - a0; }
+                    count = data.Count;
+                }
+                ms.Sort();
+                Console.WriteLine($"  {name,-18} гор {count,6}  {ms[ms.Count / 2],7:F1} мс  мусор {bytes / 1048576.0,6:F1} МБ");
+            }
+        }
+
         static void MeasureV2(string name, List<IReadOnlyList<Vector2>> polys)
         {
             var settings = new MountainSettings { Radius = 7f };
