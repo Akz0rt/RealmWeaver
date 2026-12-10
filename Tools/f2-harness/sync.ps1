@@ -31,7 +31,8 @@ $files = @(
   'SelectionGeometry.cs', 'SelectionGeometrySelfTests.cs',
   'MapChromeLayout.cs', 'MapChromeLayoutSelfTests.cs',
   'MapFit.cs', 'MapFitSelfTests.cs',
-  'RoundedRectMask.cs', 'RoundedRectMaskSelfTests.cs'
+  'RoundedRectMask.cs', 'RoundedRectMaskSelfTests.cs',
+  'ThemePalette.cs', 'ThemePaletteSelfTests.cs'
 )
 foreach ($f in $files) { Copy-Item (Join-Path $src $f) (Join-Path $gen $f) }
 

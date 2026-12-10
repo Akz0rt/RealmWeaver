@@ -48,6 +48,28 @@ namespace WorldGen.Rendering
             ok &= Check(a == RoundedRectMask.Coverage(5, 21, 22, 10), "нижний и верхний угол равны");
             ok &= Check(a < 1f, "пиксель (0,5) лежит в зоне скругления");
 
+            // Кромка (поле, галка, недоступная карточка): рамка толщиной t по контуру той же плашки.
+            // Мутанты: «залитая плашка» (середина непуста), «толщина не учтена» (t=1 и t=2 на y=1
+            // совпали бы), «кромка не скруглена» (угол (0,0) непуст).
+            ok &= Check(RoundedRectMask.RingCoverage(11, 0, 22, 10, 1f) == 1f, "кромка: середина края (11,0) полна");
+            ok &= Check(RoundedRectMask.RingCoverage(11, 11, 22, 10, 1f) == 0f, "кромка: середина пуста");
+            ok &= Check(RoundedRectMask.RingCoverage(11, 5, 22, 10, 2f) == 0f, "кромка: внутри дальше толщины пусто");
+            ok &= Check(RoundedRectMask.RingCoverage(11, 1, 22, 10, 2f) == 1f, "кромка 2: второй ряд полон");
+            ok &= Check(RoundedRectMask.RingCoverage(11, 1, 22, 10, 1f) == 0f, "кромка 1: второй ряд пуст");
+            ok &= Check(RoundedRectMask.RingCoverage(0, 0, 22, 10, 1f) == 0f, "кромка: угол (0,0) пуст");
+            float half = RoundedRectMask.RingCoverage(11, 1, 22, 10, 1.5f);
+            ok &= Check(half > 0f && half < 1f, "кромка 1.5: второй ряд закрашен частично");
+            ok &= Check(RoundedRectMask.RingCoverage(0, 11, 22, 10, 1f) == RoundedRectMask.RingCoverage(21, 11, 22, 10, 1f),
+                "кромка: левый и правый край равны");
+
+            // Нижняя кромка карточки (shadow-rest «0 1px 0»): плашка, сдвинутая на пиксель вниз, минус
+            // сама плашка. Текстура на ряд выше квадрата. Мутанты: «кромка по всему контуру» (верх
+            // непуст), «полоса залита» (середина непуста), «без сдвига» (низ пуст).
+            ok &= Check(RoundedRectMask.BottomEdgeCoverage(11, 0, 22, 10) == 1f, "низ: середина нижнего ряда полна");
+            ok &= Check(RoundedRectMask.BottomEdgeCoverage(11, 5, 22, 10) == 0f, "низ: середина пуста");
+            ok &= Check(RoundedRectMask.BottomEdgeCoverage(11, 22, 22, 10) == 0f, "низ: верхний ряд пуст");
+            ok &= Check(RoundedRectMask.BottomEdgeCoverage(0, 11, 22, 10) == 0f, "низ: боковой край пуст");
+
             if (ok) Debug.Log("Self-Test Rounded Rect Mask: PASS");
             else Debug.LogError("Self-Test Rounded Rect Mask: FAIL");
         }

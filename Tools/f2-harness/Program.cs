@@ -73,6 +73,7 @@ static class Program
         chrome.SelfTestCarveViewport();
         new WorldGen.Rendering.MapFitSelfTests().SelfTestMapFit();
         new WorldGen.Rendering.RoundedRectMaskSelfTests().SelfTestRoundedRectMask();
+        new WorldGen.Rendering.Theme.ThemePaletteSelfTests().SelfTestThemePalette();
         var settlement = new WorldGen.Rendering.SettlementSelfTests();
         settlement.SelfTestWallContour();
         settlement.SelfTestGates();

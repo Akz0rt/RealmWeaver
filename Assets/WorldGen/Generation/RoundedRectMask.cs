@@ -28,5 +28,31 @@ namespace WorldGen.Rendering
             float d = (float)Math.Sqrt(dx * dx + dy * dy);
             return Math.Clamp(radius - d + 0.5f, 0f, 1f);
         }
+
+        /// <summary>Кромка толщиной thickness по контуру плашки (поле, галка, недоступная карточка):
+        /// плашка минус та же плашка, утопленная на thickness с радиусом radius − thickness. На
+        /// плашке того же радиуса кромка ложится ровно по краю заливки.</summary>
+        public static float RingCoverage(int x, int y, int size, float radius, float thickness)
+        {
+            float outer = Coverage(x, y, size, radius);
+            float inner = Inset(x + 0.5f, y + 0.5f, thickness, size - thickness, Math.Max(0f, radius - thickness));
+            return Math.Clamp(outer - inner, 0f, 1f);
+        }
+
+        /// <summary>Нижняя кромка в пиксель под плашкой (тень «0 1px 0»). Текстура size × (size + 1):
+        /// плашка в рядах 0..size−1 минус та же плашка рядом выше. Видна только снизу и на дугах углов.</summary>
+        public static float BottomEdgeCoverage(int x, int y, int size, float radius) =>
+            Math.Clamp(Coverage(x, y, size, radius) - Coverage(x, y - 1, size, radius), 0f, 1f);
+
+        // Покрытие скруглённого прямоугольника [lo, hi]² радиуса r в точке (px, py). Прямые края —
+        // тоже со сглаживанием в пиксель: дробная толщина (1.5) должна давать полупрозрачный ряд.
+        static float Inset(float px, float py, float lo, float hi, float r)
+        {
+            float cx = Math.Clamp(px, lo + r, hi - r);
+            float cy = Math.Clamp(py, lo + r, hi - r);
+            float dx = px - cx, dy = py - cy;
+            float d = (float)Math.Sqrt(dx * dx + dy * dy);
+            return Math.Clamp(r - d + 0.5f, 0f, 1f);
+        }
     }
 }
