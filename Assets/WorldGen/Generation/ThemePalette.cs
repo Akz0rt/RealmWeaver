@@ -40,12 +40,13 @@ namespace WorldGen.Rendering.Theme
     {
         static readonly Dictionary<ThemeRole, string[]> Table = new Dictionary<ThemeRole, string[]>
         {
-            // Роли, которых нет в таблице README: Elev (всплывающее) → surface, Border и Dot → line,
+            // Роли, которых нет в таблице README: Elev → surface-2 (в коде это почти всегда кнопка или поле
+            // на панели; при surface они слились бы с панелью), Border и Dot → line,
             // MapCoast → map-ink, AccentInk → on-accent, RoomCommon → room-normal.
             { ThemeRole.Bg,                new[] { "#EDE6D6", "#F3EDE1", "#111318" } }, // ground
             { ThemeRole.Panel,             new[] { "#F7F2E6", "#FBF7EE", "#1E222B" } }, // surface
             { ThemeRole.Panel2,            new[] { "#E4DCC8", "#EAE2D3", "#252A35" } }, // surface-2
-            { ThemeRole.Elev,              new[] { "#F7F2E6", "#FBF7EE", "#1E222B" } }, // surface
+            { ThemeRole.Elev,              new[] { "#E4DCC8", "#EAE2D3", "#252A35" } }, // surface-2
             { ThemeRole.Border,            new[] { "#D6CCB6", "#D9CFBC", "#2C3240" } }, // line
             { ThemeRole.Txt,               new[] { "#1C2620", "#2A241C", "#E7E9EE" } }, // text
             { ThemeRole.Mut,               new[] { "#5C6359", "#6E6253", "#8B93A3" } }, // text-muted

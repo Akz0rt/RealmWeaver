@@ -159,10 +159,11 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 btn.targetGraphic = img;
                 btn.transition = Selectable.Transition.None;
                 // С взятой фишкой ячейки подсвечены: «теперь нажми сюда».
-                var normal = heldValue != 0 ? ThemeRole.Elev : ThemeRole.Panel2;
+                var normal = heldValue != 0 ? ThemeRole.AccentSoft : ThemeRole.Panel2;
                 ThemeService.Tag(img, normal);
                 // Наведение — мягкий акцент («сюда можно»), а не Selected: тот теперь тёмный, и Txt на нём не читается.
-                card.gameObject.AddComponent<SoftHover>().Init(btn, img, normal, ThemeRole.AccentSoft);
+                card.gameObject.AddComponent<SoftHover>().Init(btn, img, normal,
+                    heldValue != 0 ? ThemeRole.Panel : ThemeRole.AccentSoft);
                 btn.onClick.AddListener(() =>
                 {
                     if (heldValue != 0) { if (AbilityOps.Assign(f, id, heldValue)) heldValue = 0; }

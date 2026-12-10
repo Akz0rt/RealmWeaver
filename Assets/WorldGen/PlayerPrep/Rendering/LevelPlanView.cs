@@ -245,7 +245,7 @@ namespace WorldGen.PlayerPrep.Rendering
         {
             var keyboard = UnityEngine.InputSystem.Keyboard.current;
             if (keyboard == null) return;
-            if (keyboard.escapeKey.wasPressedThisFrame) Close();
+            if (keyboard.escapeKey.wasPressedThisFrame && !SoftDialog.IsOpen) Close();
         }
 
         // ── Таблица ──────────────────────────────────────────────────────────────

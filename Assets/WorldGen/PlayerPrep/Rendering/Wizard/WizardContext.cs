@@ -23,6 +23,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         /// <summary>(заголовок, текст, подпись кнопки «да», onYes) — вопрос перед необратимым.
         /// Кнопка подписывается по делу: «Сменить класс», а не «Да».</summary>
         public Action<string, string, string, Action> Confirm;
+        /// <summary>(заголовок, текст) — сообщение с одной кнопкой «Ок» (ошибка, предупреждение).</summary>
+        public Action<string, string> Tell;
         /// <summary>Перейти на шаг (блоки «Обзора»).</summary>
         public Action<int> GoTo;
         public System.Random Rng = new System.Random();

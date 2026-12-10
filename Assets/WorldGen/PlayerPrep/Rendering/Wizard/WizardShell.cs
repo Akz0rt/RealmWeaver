@@ -48,6 +48,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             shell.ctx = new WizardContext { File = file, Rules = rules };
             shell.ctx.Rebuild = shell.RebuildKeepScroll;
             shell.ctx.Confirm = shell.Confirm;
+            shell.ctx.Tell = (title, text) => SoftDialog.Tell(shell, title, text);
             shell.ctx.GoTo = shell.GoTo;
             shell.ctx.RefreshFrame = shell.RefreshFrame;
             shell.steps[0] = new StepClass();

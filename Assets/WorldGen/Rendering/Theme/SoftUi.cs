@@ -452,8 +452,8 @@ namespace WorldGen.Rendering.Theme
                 var ring = Layer(rt, "HoverRing", SoftSprites.Ring(r + 2, 2f), ThemeRole.Border);
                 ring.rectTransform.offsetMin = new Vector2(-2f, -2f);
                 ring.rectTransform.offsetMax = new Vector2(2f, 2f);
-                ring.gameObject.SetActive(false);
-                rt.gameObject.AddComponent<SoftHover>().Init(btn, img, fill, null, null, ring.gameObject);
+                ring.enabled = false;
+                rt.gameObject.AddComponent<SoftHover>().Init(btn, img, fill, null, null, ring);
             }
 
             var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -875,11 +875,12 @@ namespace WorldGen.Rendering.Theme
         ThemeRole? hover;
         float? normalAlpha;
         Image shade;
-        GameObject ring;
+        Graphic ring;   // включается компонентом, а не SetActive: Apply зовётся и из OnDisable, когда
+                        // родителя сносят, а SetActive ребёнка в этот момент Unity запрещает
         bool inside, down;
 
         public void Init(Selectable owner, Image fill, ThemeRole normal, ThemeRole? hover,
-                         Image shade = null, GameObject ring = null)
+                         Image shade = null, Graphic ring = null)
         {
             this.owner = owner; this.fill = fill; this.normal = normal; this.hover = hover;
             this.shade = shade; this.ring = ring;
@@ -910,7 +911,7 @@ namespace WorldGen.Rendering.Theme
                 else ThemeService.Tag(fill, normal, normalAlpha);
             }
             SoftUi.SetShade(shade, !h ? 0f : down ? SoftUi.PressAlpha : SoftUi.HoverAlpha);
-            if (ring != null) ring.SetActive(h);
+            if (ring != null) ring.enabled = h;
         }
     }
 

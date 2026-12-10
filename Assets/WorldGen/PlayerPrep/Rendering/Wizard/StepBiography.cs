@@ -128,7 +128,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             }
             catch (Exception ex)
             {
-                ConfirmDialog.ShowInfo(SoftUi.Font, "Не удалось загрузить портрет", ex.Message);
+                ctx.Tell("Не удалось загрузить портрет", ex.Message);
             }
         }
 

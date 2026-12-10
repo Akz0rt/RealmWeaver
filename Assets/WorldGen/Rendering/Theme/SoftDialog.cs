@@ -31,6 +31,9 @@ namespace WorldGen.Rendering.Theme
 
         static GameObject active;
 
+        /// <summary>Окно открыто: экранам, у которых своя Esc, — не реагировать на неё в этот кадр.</summary>
+        public static bool IsOpen => active != null;
+
         /// <summary>Вопрос «Отмена / {yes}». danger — подтверждение красным (необратимое).</summary>
         public static void Ask(Component anchor, string title, string text, string yes, Action<bool> onAnswer,
                                bool danger = false, string more = null, string no = "Отмена")
