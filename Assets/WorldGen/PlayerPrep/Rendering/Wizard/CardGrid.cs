@@ -82,6 +82,18 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             if (!string.IsNullOrEmpty(text)) SoftUi.Paragraph(parent, text);
         }
 
+        /// <summary>Плашка «Выбрано»: имя жирным и полное описание каждого выбранного.</summary>
+        public static void Chosen(Transform parent, IEnumerable<(string name, string text)> items)
+        {
+            var list = items.ToList();
+            if (list.Count == 0) return;
+            var plate = SoftUi.Card(parent, ThemeRole.Panel2);
+            plate.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(12, 12, 10, 10);
+            plate.GetComponent<VerticalLayoutGroup>().spacing = 4f;
+            SoftUi.FieldLabel(plate, "Выбрано");
+            foreach (var (name, text) in list) Feature(plate, name, text);
+        }
+
         public static string SkillNames(RulesData r, IEnumerable<string> ids)
             => string.Join(", ", ids.Select(id => r.Skills.FirstOrDefault(s => s.Id == id)?.Name ?? id));
     }

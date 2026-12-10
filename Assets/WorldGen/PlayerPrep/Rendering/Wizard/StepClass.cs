@@ -23,8 +23,8 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 if (items.Count == 0) continue;
                 SoftUi.FieldLabel(body, title);
                 CardGrid.Build(body, items, 4, c => c.Id == ctx.File.ClassId,
-                    (row, c) => SoftUi.ChoiceCard(row, c.Name, Subline(c), c.Id == ctx.File.ClassId,
-                        () => Pick(ctx, c.Id), badge: c.HitDie),
+                    (row, c) => SoftUi.Hint(SoftUi.ChoiceCard(row, c.Name, Subline(c), c.Id == ctx.File.ClassId,
+                        () => Pick(ctx, c.Id), badge: c.HitDie), c.Blurb),
                     (detail, c) => Detail(detail, ctx, c));
             }
         }

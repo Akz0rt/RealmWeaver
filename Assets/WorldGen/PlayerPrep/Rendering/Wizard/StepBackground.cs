@@ -29,8 +29,9 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                     var skills = ChoiceOps.Safe(b.SkillIds);
                     string sub = custom ? "придумать самому" : CardGrid.SkillNames(r, skills);
                     bool struck = !custom && skills.Any(alreadyIds.Contains);
-                    SoftUi.ChoiceCard(row, b.Name, sub, b.Id == f.BackgroundId, () => Pick(ctx, b.Id),
+                    var card = SoftUi.ChoiceCard(row, b.Name, sub, b.Id == f.BackgroundId, () => Pick(ctx, b.Id),
                         badge: custom ? "с ДМ" : null, struck: struck);
+                    SoftUi.Hint(card, custom ? "Предыстория, которой нет в книге: собираешь её по правилам 2024 года и согласуешь с ДМ." : b.Text);
                 },
                 (detail, b) =>
                 {
@@ -69,11 +70,16 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             if (!string.IsNullOrEmpty(b.Text)) SoftUi.Paragraph(d, b.Text);
             CardGrid.Row(d, "Прибавки — к одной из",
                 string.Join(", ", ChoiceOps.Safe(b.AbilityChoices).Select(SheetMath.AbilityName)) + " (ставятся на шаге «Характеристики»)");
-            var skills = ChoiceOps.Safe(b.SkillIds);
-            CardGrid.Row(d, "Навыки", string.Join(", ", skills.Select(id =>
-                CardGrid.SkillNames(r, new[] { id }) + (alreadyIds.Contains(id) ? " (уже есть — пропадёт впустую)" : ""))));
-            CardGrid.Row(d, "Инструмент", string.Join(", ", ChoiceOps.Safe(b.ToolIds)
-                .Select(id => r.Tools.FirstOrDefault(t => t.Id == id)?.Name ?? id)));
+            SoftUi.FieldLabel(d, "Навыки");
+            foreach (var id in ChoiceOps.Safe(b.SkillIds))
+                CardGrid.Feature(d, CardGrid.SkillNames(r, new[] { id }) + (alreadyIds.Contains(id) ? " — уже есть, пропадёт впустую" : ""),
+                    RulesText.Skill(r, id));
+            if (ChoiceOps.Safe(b.ToolIds).Count > 0)
+            {
+                SoftUi.FieldLabel(d, "Инструмент");
+                foreach (var id in ChoiceOps.Safe(b.ToolIds))
+                    CardGrid.Feature(d, r.Tools.FirstOrDefault(t => t.Id == id)?.Name ?? id, RulesText.Tool(r, id));
+            }
             var feat = r.Feats.FirstOrDefault(x => x.Id == b.OriginFeatId);
             if (feat != null)
             {
@@ -112,12 +118,12 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             foreach (var id in SheetMath.AbilityOrder())
             {
                 string a = id;
-                SoftUi.Pill(abil, SheetMath.AbilityName(a), c.AbilityChoices.Contains(a), () =>
+                SoftUi.Hint(SoftUi.Pill(abil, SheetMath.AbilityName(a), c.AbilityChoices.Contains(a), () =>
                 {
                     Toggle(c.AbilityChoices, a, 3);
                     AbilityOps.DropForeignBackgroundBumps(f, CharacterRules.BackgroundOf(f, r));
                     ctx.Rebuild();
-                });
+                }), RulesText.Ability(a));
             }
 
             SoftUi.FieldLabel(d, $"Два навыка — выбрано {c.SkillIds.Count} / 2");
@@ -125,25 +131,30 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             foreach (var s in r.Skills)
             {
                 string id = s.Id;
-                SoftUi.Pill(skills, s.Name, c.SkillIds.Contains(id), () => { Toggle(c.SkillIds, id, 2); ctx.Rebuild(); });
+                SoftUi.Hint(SoftUi.Pill(skills, s.Name, c.SkillIds.Contains(id), () => { Toggle(c.SkillIds, id, 2); ctx.Rebuild(); }),
+                    RulesText.Skill(r, id));
             }
+            CardGrid.Chosen(d, c.SkillIds.Select(id => (CardGrid.SkillNames(r, new[] { id }), RulesText.Skill(r, id))));
 
             SoftUi.FieldLabel(d, "Инструмент");
             var tools = PillRow(d);
             foreach (var t in r.Tools)
             {
                 string id = t.Id;
-                SoftUi.Pill(tools, t.Name, c.ToolId == id, () => { c.ToolId = c.ToolId == id ? null : id; ctx.Rebuild(); });
+                SoftUi.Hint(SoftUi.Pill(tools, t.Name, c.ToolId == id, () => { c.ToolId = c.ToolId == id ? null : id; ctx.Rebuild(); }),
+                    t.Text);
             }
+            var tool = r.Tools.FirstOrDefault(t => t.Id == c.ToolId);
+            if (tool != null) CardGrid.Chosen(d, new[] { (tool.Name, tool.Text) });
 
             SoftUi.FieldLabel(d, "Черта происхождения");
             var feats = r.Feats.Where(x => x.Category == "origin").ToList();
             CardGrid.Build(d, feats, 3, _ => false,
-                (row, x) => SoftUi.ChoiceCard(row, x.Name, null, c.OriginFeatId == x.Id,
-                    () => { c.OriginFeatId = x.Id; ctx.Rebuild(); }),
+                (row, x) => SoftUi.Hint(SoftUi.ChoiceCard(row, x.Name, RulesText.FirstSentence(x.Text), c.OriginFeatId == x.Id,
+                    () => { c.OriginFeatId = x.Id; ctx.Rebuild(); }), x.Text),
                 null);
             var chosen = feats.FirstOrDefault(x => x.Id == c.OriginFeatId);
-            if (chosen != null && !string.IsNullOrEmpty(chosen.Text)) SoftUi.Paragraph(d, chosen.Text);
+            if (chosen != null) CardGrid.Chosen(d, new[] { (chosen.Name, chosen.Text) });
         }
 
         static void Toggle(List<string> list, string id, int max)

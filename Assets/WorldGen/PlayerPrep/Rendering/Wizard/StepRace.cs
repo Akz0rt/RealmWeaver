@@ -30,8 +30,9 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                 {
                     bool custom = x.Id == CharacterRules.CustomId;
                     string sub = custom ? "придумать самому" : $"{SizeName(x.Size)} · {x.Speed} фт";
-                    SoftUi.ChoiceCard(row, x.Name, sub, x.Id == ctx.File.RaceId, () => Pick(ctx, x.Id),
+                    var card = SoftUi.ChoiceCard(row, x.Name, sub, x.Id == ctx.File.RaceId, () => Pick(ctx, x.Id),
                         badge: custom ? "с ДМ" : null);
+                    SoftUi.Hint(card, custom ? "Вид, которого нет в книге: опишешь сам и согласуешь с ДМ." : x.Blurb);
                 },
                 (detail, x) =>
                 {

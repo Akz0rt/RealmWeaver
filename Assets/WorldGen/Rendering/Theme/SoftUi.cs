@@ -405,6 +405,16 @@ namespace WorldGen.Rendering.Theme
             return btn;
         }
 
+        /// <summary>Подсказка при наведении: плашка с текстом у курсора. Пустой текст — ничего не
+        /// вешается. Повторный вызов на том же объекте заменяет текст.</summary>
+        public static void Hint(Component target, string text)
+        {
+            if (target == null || string.IsNullOrWhiteSpace(text)) return;
+            var tip = target.GetComponent<SoftTooltip>();
+            if (tip == null) tip = target.gameObject.AddComponent<SoftTooltip>();
+            tip.Text = text;
+        }
+
         // ── Внутреннее ───────────────────────────────────────────────────────────────────────
 
         static void Square(Button b)
@@ -452,6 +462,92 @@ namespace WorldGen.Rendering.Theme
 
     /// <summary>Наведение меняет роль заливки. У главной кнопки роль та же, а заливка чуть
     /// прозрачнее: золото на тёмном от этого светлеет, на светлом — бледнеет, в обеих темах заметно.</summary>
+    /// <summary>Всплывающая подсказка. Плашка живёт в корневом холсте поверх всего (свой Canvas с
+    /// overrideSorting), лучей не ловит — иначе курсор «уходил» бы с цели на неё и она мигала.
+    /// Появляется через 0.35 с, держится у точки входа курсора и не вылезает за край экрана.</summary>
+    public class SoftTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public string Text;
+        const float Delay = 0.35f, MaxWidth = 340f, Pad = 10f;
+
+        float enterTime = -1f;
+        Vector2 enterPos;
+        Camera enterCam;
+        GameObject panel;
+
+        public void OnPointerEnter(PointerEventData e)
+        {
+            enterTime = Time.unscaledTime;
+            enterPos = e.position;
+            enterCam = e.enterEventCamera;
+        }
+
+        public void OnPointerExit(PointerEventData e) => Hide();
+        void OnDisable() => Hide();
+        void OnDestroy() => Hide();
+
+        void Update()
+        {
+            if (enterTime < 0f || panel != null) return;
+            if (Time.unscaledTime - enterTime >= Delay) Show();
+        }
+
+        void Hide()
+        {
+            enterTime = -1f;
+            if (panel != null) Destroy(panel);
+            panel = null;
+        }
+
+        void Show()
+        {
+            var own = GetComponentInParent<Canvas>();
+            if (own == null || string.IsNullOrWhiteSpace(Text)) { enterTime = -1f; return; }
+            var root = own.rootCanvas;
+            var rootRt = (RectTransform)root.transform;
+
+            panel = new GameObject("Tooltip", typeof(RectTransform));
+            var rt = (RectTransform)panel.transform;
+            rt.SetParent(rootRt, false);
+            var c = panel.AddComponent<Canvas>();
+            c.overrideSorting = true;
+            c.sortingOrder = 32000;
+            var img = SoftUi.Plate(panel, ThemeRole.Elev, SoftMetrics.ControlRadius);
+            img.raycastTarget = false;
+
+            var textRt = SoftUi.Node("Text", rt);
+            var t = textRt.gameObject.AddComponent<Text>();
+            t.font = SoftUi.Font;
+            t.fontSize = SoftMetrics.SmallSize + 1;
+            t.text = Text;
+            t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            ThemeService.Tag(t, ThemeRole.Txt);
+
+            // Ширина — по тексту, но не шире MaxWidth; высота — по переносу на этой ширине.
+            float width = Mathf.Min(MaxWidth, t.preferredWidth + 2f);
+            var settings = t.GetGenerationSettings(new Vector2(width, 0f));
+            float height = t.cachedTextGeneratorForLayout.GetPreferredHeight(Text, settings) / t.pixelsPerUnit;
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(width + 2 * Pad, height + 2 * Pad);
+            textRt.anchorMin = Vector2.zero; textRt.anchorMax = Vector2.one;
+            textRt.offsetMin = new Vector2(Pad, Pad); textRt.offsetMax = new Vector2(-Pad, -Pad);
+
+            var cam = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : (enterCam != null ? enterCam : root.worldCamera);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(rootRt, enterPos, cam, out var local);
+            var half = rootRt.rect.size / 2f;
+            var size = rt.sizeDelta;
+            var pos = local + new Vector2(14f, -18f);
+            if (pos.x + size.x > half.x) pos.x = local.x - size.x - 8f;      // справа нет места — слева
+            if (pos.y - size.y < -half.y) pos.y = local.y + size.y + 8f;     // снизу нет места — сверху
+            pos.x = Mathf.Clamp(pos.x, -half.x, half.x - size.x);
+            pos.y = Mathf.Clamp(pos.y, -half.y + size.y, half.y);
+            rt.anchoredPosition = pos;
+        }
+    }
+
     public class SoftHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
         Selectable owner;

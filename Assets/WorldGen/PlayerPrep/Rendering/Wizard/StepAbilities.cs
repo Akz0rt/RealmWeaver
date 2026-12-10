@@ -143,6 +143,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             var name = SoftUi.Label(head, SheetMath.AbilityName(id), SoftMetrics.BodySize, ThemeRole.Txt, bold: true);
             SoftUi.LayoutOf(name.gameObject).flexibleWidth = 1f;
             if (recommended) SoftUi.Chip(head, "советуем");
+            SoftUi.Hint(card, RulesText.Ability(id));
 
             SoftUi.Label(card, baseValue == 0 ? "—" : SheetMath.Signed(SheetMath.Modifier(total)), 28, ThemeRole.Txt, bold: true,
                 anchor: TextAnchor.MiddleCenter);
@@ -246,7 +247,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             foreach (var id in ids)
             {
                 string a = id;
-                SoftUi.Pill(row, SheetMath.AbilityName(a), a == current, () => onPick(a));
+                SoftUi.Hint(SoftUi.Pill(row, SheetMath.AbilityName(a), a == current, () => onPick(a)), RulesText.Ability(a));
             }
         }
     }

@@ -22,11 +22,11 @@ namespace WorldGen.PlayerPrep.Data
         public List<ToolDef> Tools = new List<ToolDef>();
     }
 
-    public class LanguageDef { public string Id, Name; public bool Rare; }
+    public class LanguageDef { public string Id, Name, Text; public bool Rare; }
 
     /// <summary>Инструмент. Group: "artisan" | "gaming" | "music" | "other" — по ней выборы
     /// вида «один игровой набор» перечисляют варианты (ChoiceDef.FromToolGroups).</summary>
-    public class ToolDef { public string Id, Name, Group; }
+    public class ToolDef { public string Id, Name, Group, Text; }
 
     /// <summary>«Выбор особенности»: боевой стиль, божественный порядок, линия эльфа, навык
     /// «Обострённых чувств»… Один тип на все, потому что мастер показывает их одинаково (карточки
@@ -80,7 +80,7 @@ namespace WorldGen.PlayerPrep.Data
             {
                 foreach (var t in Safe(r.Tools))
                     if (c.FromToolGroups.Contains(t.Group))
-                        result.Add(new ChoiceOption { Id = t.Id, Name = t.Name });
+                        result.Add(new ChoiceOption { Id = t.Id, Name = t.Name, Text = t.Text });
                 return result;
             }
             if (Safe(c.FromSkills).Count > 0)
@@ -88,13 +88,13 @@ namespace WorldGen.PlayerPrep.Data
                 foreach (var id in c.FromSkills)
                 {
                     var sk = Safe(r.Skills).Find(s => s.Id == id);
-                    result.Add(new ChoiceOption { Id = id, Name = sk?.Name ?? id });
+                    result.Add(new ChoiceOption { Id = id, Name = sk?.Name ?? id, Text = RulesText.Skill(r, id) });
                 }
                 return result;
             }
             if (c.Grants == "skill")
                 foreach (var sk in Safe(r.Skills))
-                    result.Add(new ChoiceOption { Id = sk.Id, Name = sk.Name });
+                    result.Add(new ChoiceOption { Id = sk.Id, Name = sk.Name, Text = RulesText.Skill(r, sk.Id) });
             return result;
         }
 
@@ -308,7 +308,7 @@ namespace WorldGen.PlayerPrep.Data
 
     public class SkillDef
     {
-        public string Id, Name;
+        public string Id, Name, Text;
         public string AbilityId;     // одна из шести строк
     }
 

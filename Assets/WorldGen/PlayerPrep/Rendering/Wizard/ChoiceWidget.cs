@@ -35,9 +35,14 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             CardGrid.Build(parent, options, columns, _ => false, (row, o) =>
             {
                 bool on = current.Contains(o.Id);
-                SoftUi.ChoiceCard(row, o.Name, o.Text, on, () => Pick(ctx, def, o.Id),
+                var card = SoftUi.ChoiceCard(row, o.Name, RulesText.FirstSentence(o.Text), on, () => Pick(ctx, def, o.Id),
                     badge: o.Id == def.Recommended ? "советуем" : null);
+                SoftUi.Hint(card, o.Text);
             }, null);
+
+            // Выбранное — с полным описанием: прочитать, что взял, можно и без наведения.
+            var chosen = options.Where(o => current.Contains(o.Id) && !string.IsNullOrWhiteSpace(o.Text)).ToList();
+            if (chosen.Count > 0) CardGrid.Chosen(parent, chosen.Select(o => (o.Name, o.Text)));
         }
 
         static void Pick(WizardContext ctx, ChoiceDef def, string optionId)
