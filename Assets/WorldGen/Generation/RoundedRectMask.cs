@@ -44,6 +44,12 @@ namespace WorldGen.Rendering
         public static float BottomEdgeCoverage(int x, int y, int size, float radius) =>
             Math.Clamp(Coverage(x, y, size, radius) - Coverage(x, y - 1, size, radius), 0f, 1f);
 
+        /// <summary>Рамка рабочей зоны: поле margin слева, справа и снизу (сверху его нет — там полоса
+        /// вкладок) и вырез со скруглёнными углами radius. Текстура (TextureSize + 2·margin) ×
+        /// (TextureSize + margin); вне выреза — 1, внутри — 0.</summary>
+        public static float FrameCoverage(int x, int y, int radius, int margin) =>
+            1f - Coverage(x - margin, y - margin, TextureSize(radius), radius);
+
         // Покрытие скруглённого прямоугольника [lo, hi]² радиуса r в точке (px, py). Прямые края —
         // тоже со сглаживанием в пиксель: дробная толщина (1.5) должна давать полупрозрачный ряд.
         static float Inset(float px, float py, float lo, float hi, float r)

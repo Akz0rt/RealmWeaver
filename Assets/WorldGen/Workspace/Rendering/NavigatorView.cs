@@ -55,16 +55,16 @@ namespace WorldGen.Workspace.Rendering
     {
         public const float CollapsedWidth = 26f;
 
-        const float HeaderHeight = 32f;
-        const float SearchHeight = 30f;
-        const float GroupHeaderHeight = 24f;
-        const float RowHeight = 38f;
+        const float HeaderHeight = 32f;   // прежняя шапка «☰ НАВИГАТОР»; не используется
+        const float SearchHeight = 32f;
+        const float GroupHeaderHeight = 30f;
+        const float RowHeight = 30f;
 
         /// <summary>Height of the root «+ Группа» bar. NotesTreeSidebar's AddSmallActionButton used 18f, but
         /// that button lived in a denser sidebar; here it has to read as a peer of this column's own controls,
         /// so it sits between the group header (24) and the search field (30). Cited rather than silently
         /// changed, per Task 10h's "say where you deviate from the restored source".</summary>
-        const float ActionBarHeight = 22f;
+        const float ActionBarHeight = 30f;
 
         /// <summary>Side of the square «+» on an Authored group header. Under GroupHeaderHeight (24f) purely
         /// so the button sits INSIDE the header with a margin instead of filling it edge to edge — it could
@@ -198,6 +198,7 @@ namespace WorldGen.Workspace.Rendering
             // pixel header+search+this bar do not, which puts this at the bottom of the column and keeps it
             // there at any column height. That is the brief's "a root-level action below the tree".
             view.BuildCreateGroupBar(root);
+            view.BuildCharactersBlock(root);
 
             controller.OnLayoutChanged += view.RequestRebuild;
             if (documentController != null) documentController.OnDocumentChanged += view.RequestRebuild;
@@ -208,6 +209,7 @@ namespace WorldGen.Workspace.Rendering
 
         void OnDestroy()
         {
+            caretUnhook?.Invoke();
             if (controller != null) controller.OnLayoutChanged -= RequestRebuild;
             if (documentController != null) documentController.OnDocumentChanged -= RequestRebuild;
             // PoiManager outlives this view (it is a scene component; the workspace column is built and torn
@@ -258,90 +260,77 @@ namespace WorldGen.Workspace.Rendering
 
         void BuildHeader(Transform parent)
         {
-            var headerGO = new GameObject("Header", typeof(RectTransform));
-            headerGO.transform.SetParent(parent, false);
-            var headerImg = headerGO.AddComponent<Image>();
-            ThemeService.Tag(headerImg, ThemeRole.Panel2, 0.9f);
-            var headerBtn = headerGO.AddComponent<Button>();
-            headerBtn.targetGraphic = headerImg;
-            headerGO.AddComponent<LayoutElement>().preferredHeight = HeaderHeight;
-            // Toggling routes through the controller (the ONLY place that mutates Layout — see
-            // WorkspaceController's own class doc) rather than writing Layout.NavigatorCollapsed here
-            // directly. Reads Layout fresh on click rather than caching a local `collapsed` bool, so this
-            // stays correct even if something else (WorkspaceController.ApplyRestored, on a project switch)
-            // changes NavigatorCollapsed between clicks without this view's Rebuild having run yet.
-            headerBtn.onClick.AddListener(() => controller.SetNavigatorCollapsed(!controller.Layout.NavigatorCollapsed));
-
-            var headerTextGO = new GameObject("Text", typeof(RectTransform));
-            headerTextGO.transform.SetParent(headerGO.transform, false);
-            var text = headerTextGO.AddComponent<Text>();
-            text.font = builtinFont;
-            text.fontSize = 11;
-            text.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(text, ThemeRole.Mut);
-            text.alignment = TextAnchor.MiddleLeft;
-            var textRect = headerTextGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(8f, 0f);
-            textRect.offsetMax = Vector2.zero;
-            headerText = text;
+            // Шапка столбца (макет d09): логотип и «Файл / Правка / Вид». Строит её ProjectMenuBar — меню
+            // и работа с файлами живут там; столбец даёт только место. Сворачивания столбца больше нет:
+            // по макету он виден всегда.
+            var slot = SoftUi.Node("SpineHeader", parent);
+            var le = slot.gameObject.AddComponent<LayoutElement>();
+            le.minHeight = le.preferredHeight = ProjectMenuBar.SpineHeaderHeight;
+            var menuBar = FindFirstObjectByType<ProjectMenuBar>(FindObjectsInactive.Include);
+            if (menuBar != null) menuBar.BuildSpineHeader(slot);
         }
 
         void BuildSearch(Transform parent)
         {
-            var go = new GameObject("Search", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
+            // Поиск на spine-sunken, скругление 8, высота 32; справа подсказка «Ctrl K» (быстрое открытие).
+            var wrap = SoftUi.Node("SearchWrap", parent);
+            var wh = wrap.gameObject.AddComponent<HorizontalLayoutGroup>();
+            wh.padding = new RectOffset(10, 10, 0, 6);
+            wh.childControlWidth = true; wh.childControlHeight = true;
+            wh.childForceExpandWidth = true; wh.childForceExpandHeight = true;
+
+            var go = SoftUi.Node("Search", wrap).gameObject;
             go.AddComponent<LayoutElement>().preferredHeight = SearchHeight;
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
+            var img = SoftUi.Plate(go, ThemeRole.SpineSunken, SoftMetrics.SegmentRadius);
             var input = go.AddComponent<InputField>();
             input.targetGraphic = img;
+            input.transition = Selectable.Transition.None;
 
-            var textGO = new GameObject("Text", typeof(RectTransform));
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleLeft;
+            Text MakeText(string name, int size, ThemeRole role, float right)
+            {
+                var t = SoftUi.Label(go.transform, "", size, role);
+                t.gameObject.name = name;
+                var r = t.rectTransform;
+                r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+                r.offsetMin = new Vector2(10f, 0f); r.offsetMax = new Vector2(-right, 0f);
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                t.verticalOverflow = VerticalWrapMode.Truncate;
+                return t;
+            }
+            var text = MakeText("Text", SoftMetrics.BodySize, ThemeRole.SpineText, 52f);
             text.supportRichText = false;
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(6f, 0f);
-            textRect.offsetMax = new Vector2(-6f, 0f);
             input.textComponent = text;
-
-            var placeholderGO = new GameObject("Placeholder", typeof(RectTransform));
-            placeholderGO.transform.SetParent(go.transform, false);
-            var placeholder = placeholderGO.AddComponent<Text>();
-            placeholder.text = "Поиск...";
-            placeholder.font = builtinFont;
-            placeholder.fontSize = 12;
-            placeholder.fontStyle = FontStyle.Italic;
-            ThemeService.Tag(placeholder, ThemeRole.Mut);
-            placeholder.alignment = TextAnchor.MiddleLeft;
-            var placeholderRect = placeholderGO.GetComponent<RectTransform>();
-            placeholderRect.anchorMin = Vector2.zero;
-            placeholderRect.anchorMax = Vector2.one;
-            placeholderRect.offsetMin = new Vector2(6f, 0f);
-            placeholderRect.offsetMax = new Vector2(-6f, 0f);
+            var placeholder = MakeText("Placeholder", SoftMetrics.BodySize, ThemeRole.SpineMuted, 52f);
+            placeholder.text = "Поиск…";
             input.placeholder = placeholder;
+            var hint = MakeText("Hint", 11, ThemeRole.SpineMuted, 10f);
+            hint.text = "Ctrl K";
+            hint.alignment = TextAnchor.MiddleRight;
 
-            // Deferred through RequestRebuild (not an immediate Rebuild() call here) so a keystroke and a
-            // same-frame OnDocumentChanged/OnLayoutChanged coalesce into one rebuild instead of two — see
-            // RequestRebuild/LateUpdate below. The field itself is never destroyed by Rebuild (it lives
-            // outside listContent), so deferring costs nothing but one frame of latency.
             input.onValueChanged.AddListener(value =>
             {
                 filter = value;
                 RequestRebuild();
             });
+            // Каретка и выделение — цветом столбца, а не рабочей зоны: на тёмном spine текстовая каретка
+            // Txt Гримуара (тёмная) не видна.
+            input.customCaretColor = true;
+            void Caret()
+            {
+                if (input == null) return;
+                input.caretColor = ThemeService.Get(ThemeRole.SpineText);
+                var sel = ThemeService.Get(ThemeRole.SpineHeading); sel.a = 0.35f;
+                input.selectionColor = sel;
+            }
+            Caret();
+            ThemeService.ThemeChanged += Caret;
+            caretUnhook = () => ThemeService.ThemeChanged -= Caret;
 
-            searchGO = go;
+            searchGO = wrap.gameObject;
             searchInput = input;
         }
+
+        Action caretUnhook;
 
         void BuildScroll(Transform parent)
         {
@@ -383,6 +372,8 @@ namespace WorldGen.Workspace.Rendering
             contentRect.sizeDelta = Vector2.zero;
             scrollRect.content = contentRect;
 
+            contentVLayout.padding = new RectOffset(10, 10, 0, 6);
+            contentVLayout.spacing = 1f;
             listContent = contentGO.transform;
             scrollGO = go;
         }
@@ -420,8 +411,51 @@ namespace WorldGen.Workspace.Rendering
         /// later, from somewhere a rebuild does not re-run, would be back to being unrecoverable.</summary>
         void BuildCreateGroupBar(Transform parent)
         {
-            createGroupGO = AddActionButton(parent, "+ Группа", ActionBarHeight, 11,
-                TextAnchor.MiddleLeft, 6f, CreateGroupWithFirstPage);
+            var wrap = SoftUi.Node("CreateGroupWrap", parent);
+            var wh = wrap.gameObject.AddComponent<HorizontalLayoutGroup>();
+            wh.padding = new RectOffset(10, 10, 0, 6);
+            wh.childControlWidth = true; wh.childControlHeight = true;
+            wh.childForceExpandWidth = true; wh.childForceExpandHeight = true;
+            AddActionButton(wrap, "+ Группа", ActionBarHeight, SoftMetrics.BodySize,
+                TextAnchor.MiddleLeft, 10f, CreateGroupWithFirstPage);
+            createGroupGO = wrap.gameObject;
+        }
+
+        Transform charactersContent;
+        LayoutElement charactersElement;
+
+        /// <summary>«Персонажи» внизу столбца на spine-sunken (макет d09): видны всегда, своим списком с
+        /// прокруткой, чтобы длинный список не выдавил наверху «Мир» и группы.</summary>
+        void BuildCharactersBlock(Transform parent)
+        {
+            var block = SoftUi.Node("Characters", parent);
+            var bg = block.gameObject.AddComponent<Image>();
+            ThemeService.Tag(bg, ThemeRole.SpineSunken);
+            charactersElement = block.gameObject.AddComponent<LayoutElement>();
+            charactersElement.preferredHeight = 120f;
+            charactersElement.flexibleHeight = 0f;
+
+            var scroll = block.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.scrollSensitivity = 30f;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            var viewport = SoftUi.Node("Viewport", block);
+            SoftUi.Stretch(viewport);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            scroll.viewport = viewport;
+            var content = SoftUi.Node("Content", viewport);
+            content.anchorMin = new Vector2(0f, 1f); content.anchorMax = Vector2.one;
+            content.pivot = new Vector2(0.5f, 1f);
+            content.sizeDelta = Vector2.zero;
+            var v = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(10, 10, 8, 12);
+            v.spacing = 1f;
+            v.childControlWidth = true; v.childForceExpandWidth = true;
+            v.childControlHeight = false; v.childForceExpandHeight = false;
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = content;
+            charactersContent = content;
         }
 
         /// <summary>The one small-action button shape, shared by the root «+ Группа» bar and each Authored
@@ -433,30 +467,26 @@ namespace WorldGen.Workspace.Rendering
         GameObject AddActionButton(Transform parent, string label, float height, int fontSize,
             TextAnchor alignment, float leftInset, Action onClick)
         {
+            // Действие-ссылка на spine (rw-spine__add): без заливки, текст spine-link; наведение — spine-raised.
             var go = new GameObject($"Btn_{label}", typeof(RectTransform));
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Accent, 0.8f);
+            var img = SoftUi.Plate(go, ThemeRole.SpineRaised, SoftMetrics.SegmentRadius);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onClick?.Invoke());
+            var hover = go.AddComponent<SoftHover>();
+            hover.Init(btn, img, ThemeRole.SpineRaised, ThemeRole.SpineRaised);
+            hover.SetNormalAlpha(0f);
             go.AddComponent<LayoutElement>().preferredHeight = height;
 
-            var textGO = new GameObject("Text", typeof(RectTransform));
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = fontSize;
-            ThemeService.Tag(text, ThemeRole.AccentInk);
-            text.alignment = alignment;
-            text.raycastTarget = false;   // clicks belong to btn's own image; same rule as every label here.
-            var textRect = textGO.GetComponent<RectTransform>();
+            var text = SoftUi.Label(go.transform, label, fontSize, ThemeRole.SpineLink, anchor: alignment);
+            var textRect = text.rectTransform;
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = new Vector2(leftInset, 0f);
             textRect.offsetMax = Vector2.zero;
-
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
             return go;
         }
 
@@ -650,48 +680,19 @@ namespace WorldGen.Workspace.Rendering
             pendingRenamePageId = null;
             pendingRenameGroupId = null;
 
-            bool collapsed = controller.Layout.NavigatorCollapsed;
+            // Сворачивания нет (макет d09): столбец всегда полной ширины. Layout.NavigatorCollapsed
+            // в данных остался — старые сохранения его несут, — но больше не читается.
+            columnLayoutElement.preferredWidth = controller.Layout.NavigatorWidth;
 
-            // DROPPED, not merely unused, when the column is collapsed. Collapsing does NOT stop rows from
-            // being built — only scrollGO is deactivated below, while listContent (its descendant) is still
-            // destroyed and repopulated on every pass — so without these two lines an auto-rename would
-            // happily arm itself inside a deactivated subtree. StartRename would then SetActive(true) an
-            // object whose parent chain is still off: activeInHierarchy stays false, so
-            // Select()/ActivateInputField no-op, the field never focuses, and onEndEdit can never fire.
-            // LateUpdate's rename-in-flight hold would then block every further rebuild — until the user
-            // pressed Escape, which Update() polls off the keyboard directly and which needs no focus, so
-            // the wedge is recoverable in principle. Only in principle: nothing on screen would look
-            // focused, so nobody would think to press it. Severe, not literally permanent.
-            //
-            // Unreachable today, and these lines are what keep it that way rather than luck: both create
-            // affordances are hidden while collapsed (createGroupGO below; the per-group «+» lives inside
-            // scrollGO), and the click→LateUpdate round trip is same-frame, so nothing can collapse in
-            // between. Cheaper to drop the notes here than to rely on that argument staying true.
-            if (collapsed)
+            foreach (var container in new[] { listContent, charactersContent })
             {
-                renamePageId = null;
-                renameGroupId = null;
-            }
-            // Applied every rebuild (not just on the toggle click) so a Task-11 restore that sets
-            // NavigatorCollapsed/NavigatorWidth before this view's first Rebuild lands correctly with no
-            // extra wiring — see the class doc's "every rebuild re-derives" rule.
-            columnLayoutElement.preferredWidth = collapsed ? CollapsedWidth : controller.Layout.NavigatorWidth;
-            headerText.text = collapsed ? "☰" : "☰ НАВИГАТОР";
-            searchGO.SetActive(!collapsed);
-            scrollGO.SetActive(!collapsed);
-            // Hidden with the rest of the content, not merely narrowed: a 26px-wide column (CollapsedWidth)
-            // would render «+ Группа» as a clipped gold stub with no readable label — and the collapsed
-            // column's whole contract is "the ☰ toggle and nothing else".
-            createGroupGO.SetActive(!collapsed);
-
-            // SetActive(false) takes effect immediately; Destroy() is deferred to end of frame — without
-            // deactivating first, the old and newly-built rows would both render for one frame (same trap
-            // TabStripView.Rebuild documents for its own tabs).
-            for (int i = listContent.childCount - 1; i >= 0; i--)
-            {
-                var child = listContent.GetChild(i).gameObject;
-                child.SetActive(false);
-                Destroy(child);
+                if (container == null) continue;
+                for (int i = container.childCount - 1; i >= 0; i--)
+                {
+                    var child = container.GetChild(i).gameObject;
+                    child.SetActive(false);
+                    Destroy(child);
+                }
             }
 
             // Explicit ternary, not `?.`: `documentController` is a UnityEngine.Object, whose overloaded `==`
@@ -702,8 +703,21 @@ namespace WorldGen.Workspace.Rendering
             var doc = documentController != null ? documentController.Document : null;
             var activeSurface = ActiveSurface();
             var groups = NavigatorTree.Build(doc, WorldObjectSource.Collect(ResolvePoiManager()), filter);
+            int characterRows = -1;
             foreach (var group in groups)
-                BuildGroup(group, activeSurface, renamePageId, renameGroupId);
+            {
+                bool chars = group.Kind == NavGroupKind.Characters && charactersContent != null;
+                BuildGroup(chars ? charactersContent : listContent, group, activeSurface, renamePageId, renameGroupId);
+                if (chars) characterRows = group.Nodes.Count;
+            }
+            // Блок «Персонажи» — по содержимому, но не выше 260: дальше он листается сам.
+            if (charactersElement != null)
+            {
+                charactersElement.gameObject.SetActive(characterRows >= 0);
+                int rows = System.Math.Max(characterRows, 1);
+                charactersElement.preferredHeight = Mathf.Min(260f,
+                    8f + GroupHeaderHeight + rows * (CharacterRowHeight + 1f) + ActionBarHeight + 12f);
+            }
 
             EvictStalePortraitTextures();
         }
@@ -742,10 +756,10 @@ namespace WorldGen.Workspace.Rendering
             return pane.Tabs[pane.ActiveIndex].Surface;
         }
 
-        void BuildGroup(NavGroup group, SurfaceRef activeSurface, string renamePageId, string renameGroupId)
+        void BuildGroup(Transform parent, NavGroup group, SurfaceRef activeSurface, string renamePageId, string renameGroupId)
         {
             var groupGO = new GameObject($"Group_{group.Kind}_{group.Title}", typeof(RectTransform));
-            groupGO.transform.SetParent(listContent, false);
+            groupGO.transform.SetParent(parent, false);
             var groupVLayout = groupGO.AddComponent<VerticalLayoutGroup>();
             groupVLayout.spacing = 1f;
             groupVLayout.childControlWidth = true;
@@ -795,6 +809,10 @@ namespace WorldGen.Workspace.Rendering
             // it gap that review caught in Task 7 — without it, «+ Персонаж» would sit above a blank space
             // that could pass for a rendering bug rather than an honest "you haven't made anyone yet".
             if (isCharacterGroup && group.Nodes.Count == 0) BuildEmptyCharactersRow(groupGO.transform);
+            // «+ Персонаж» — под списком (макет d09), а не в заголовке.
+            if (isCharacterGroup)
+                AddActionButton(groupGO.transform, "+ Персонаж", ActionBarHeight, SoftMetrics.BodySize,
+                    TextAnchor.MiddleLeft, 10f, CreateCharacterAndOpen);
         }
 
         /// <summary>The one row a Characters section shows when it has nobody in it. Deliberately built
@@ -825,9 +843,9 @@ namespace WorldGen.Workspace.Rendering
             var text = textGO.AddComponent<Text>();
             text.text = "пока никого";
             text.font = builtinFont;
-            text.fontSize = 13;
+            text.fontSize = SoftMetrics.SmallSize;
             text.fontStyle = FontStyle.Italic;
-            ThemeService.Tag(text, ThemeRole.Mut);
+            ThemeService.Tag(text, ThemeRole.SpineMuted);
             text.alignment = TextAnchor.MiddleLeft;
             text.raycastTarget = false;
             var textRect = textGO.GetComponent<RectTransform>();
@@ -836,7 +854,7 @@ namespace WorldGen.Workspace.Rendering
             // Same insets as an ordinary row's Label (BuildNodeRow) — left-aligned under the same margin
             // real names sit at, so the placeholder reads as part of the same list rather than a stray
             // banner.
-            textRect.offsetMin = new Vector2(14f, 0f);
+            textRect.offsetMin = new Vector2(10f, 0f);
             textRect.offsetMax = new Vector2(-8f, 0f);
         }
 
@@ -884,16 +902,16 @@ namespace WorldGen.Workspace.Rendering
             // Display-only uppercasing — NavGroup.Title/NavigatorTree.WorldGroupTitle stay whatever case the
             // model uses ("Мир"); the brief's "10px uppercase" is a rendering rule, not a data rule, so it
             // has no business changing NavigatorTree's own constant.
-            text.text = (group.Title ?? "").ToUpperInvariant();
+            // Заголовок раздела (rw-spine__head): без капса, 16, spine-heading — в макете капитель темы.
+            text.text = group.Title ?? "";
             text.font = builtinFont;
-            text.fontSize = 10;
-            text.fontStyle = FontStyle.Bold;
-            ThemeService.Tag(text, ThemeRole.Mut);
+            text.fontSize = 16;
+            ThemeService.Tag(text, ThemeRole.SpineHeading);
             text.alignment = TextAnchor.LowerLeft;
             var textRect = textGO.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(10f, 2f);
+            textRect.offsetMin = new Vector2(8f, 4f);
             textRect.offsetMax = Vector2.zero;
 
             // «+ Персонаж» — the ONE thing the brief asks the Characters header for; no rename/delete menu
@@ -908,16 +926,6 @@ namespace WorldGen.Workspace.Rendering
             if (group.Kind == NavGroupKind.Characters)
             {
                 text.raycastTarget = false;
-                textRect.offsetMax = new Vector2(-(AddCharacterButtonWidth + 6f), 0f);
-
-                var addCharacterGO = AddActionButton(go.transform, "+ Персонаж", GroupHeaderHeight - 6f, 10,
-                    TextAnchor.MiddleCenter, 0f, CreateCharacterAndOpen);
-                var addCharacterRect = addCharacterGO.GetComponent<RectTransform>();
-                addCharacterRect.anchorMin = new Vector2(1f, 0.5f);
-                addCharacterRect.anchorMax = new Vector2(1f, 0.5f);
-                addCharacterRect.pivot = new Vector2(1f, 0.5f);
-                addCharacterRect.sizeDelta = new Vector2(AddCharacterButtonWidth, GroupHeaderHeight - 6f);
-                addCharacterRect.anchoredPosition = new Vector2(-4f, 0f);
                 return;
             }
 
@@ -964,7 +972,7 @@ namespace WorldGen.Workspace.Rendering
             // the thing they get to name. No default on that parameter, deliberately: it is the single point
             // the two buttons differ on, and a default would let a third call site inherit one behaviour
             // silently.
-            var addPageGO = AddActionButton(go.transform, "+", AddPageButtonSize, 14,
+            var addPageGO = AddActionButton(go.transform, "+", AddPageButtonSize, 16,
                 TextAnchor.MiddleCenter, 0f, () => CreatePageAndOpen(groupId, renameNewPage: true));
             // Anchored to the header's right edge by hand: this GameObject's parent is a plain header rect
             // with no LayoutGroup on it, so the LayoutElement AddActionButton attaches (which the root bar's
@@ -987,7 +995,7 @@ namespace WorldGen.Workspace.Rendering
             inputRect.offsetMin = textRect.offsetMin;
             inputRect.offsetMax = textRect.offsetMax;
             var inputImg = inputGO.AddComponent<Image>();
-            ThemeService.Tag(inputImg, ThemeRole.Elev);
+            ThemeService.Tag(inputImg, ThemeRole.SpineSunken);
             var input = inputGO.AddComponent<InputField>();
             input.targetGraphic = inputImg;
 
@@ -995,8 +1003,8 @@ namespace WorldGen.Workspace.Rendering
             inputTextGO.transform.SetParent(inputGO.transform, false);
             var inputText = inputTextGO.AddComponent<Text>();
             inputText.font = builtinFont;
-            inputText.fontSize = 11;
-            ThemeService.Tag(inputText, ThemeRole.Txt);
+            inputText.fontSize = 15;
+            ThemeService.Tag(inputText, ThemeRole.SpineText);
             inputText.alignment = TextAnchor.MiddleLeft;
             inputText.supportRichText = false;
             var inputTextRect = inputTextGO.GetComponent<RectTransform>();
@@ -1091,9 +1099,14 @@ namespace WorldGen.Workspace.Rendering
             // this row's REAL post-layout rect; any ellipsis is cosmetic, and this file adds none.
             rowGO.AddComponent<RectMask2D>();
 
-            var bg = rowGO.AddComponent<Image>();
-            if (isActive) ThemeService.Tag(bg, ThemeRole.AccentSoft, 0.9f);
-            else ThemeService.Tag(bg, ThemeRole.Panel, 0f);   // alpha 0 — invisible but still raycasts (the
+            // Строка столбца (rw-spine__row): прозрачная, наведение — spine-raised, выбранная — spine-selected.
+            var bg = SoftUi.Plate(rowGO, isActive ? ThemeRole.SpineSelected : ThemeRole.SpineRaised, SoftMetrics.SegmentRadius);
+            if (!isActive)
+            {
+                var rowHover = rowGO.AddComponent<SoftHover>();
+                rowHover.Init(null, bg, ThemeRole.SpineRaised, ThemeRole.SpineRaised);
+                rowHover.SetNormalAlpha(0f);
+            }   // alpha 0 — invisible but still raycasts (the
                                                                 // same trick DraggableDivider's idle state uses),
                                                                 // needed so the row is clickable when inactive.
 
@@ -1108,15 +1121,16 @@ namespace WorldGen.Workspace.Rendering
             edgeRect.pivot = new Vector2(0f, 0.5f);
             edgeRect.sizeDelta = new Vector2(2f, 0f);
             edgeRect.anchoredPosition = Vector2.zero;
-            edgeGO.SetActive(isActive);
+            edgeGO.SetActive(false);   // полоса слева — прежний вид; выбранную строку теперь несёт заливка
 
             var labelGO = new GameObject("Label", typeof(RectTransform));
             labelGO.transform.SetParent(rowGO.transform, false);
             var label = labelGO.AddComponent<Text>();
             label.text = node.Title;
             label.font = builtinFont;
-            label.fontSize = 13;
-            ThemeService.Tag(label, isActive ? ThemeRole.Txt : ThemeRole.Mut);
+            label.fontSize = SoftMetrics.BodySize;
+            label.fontStyle = isActive ? FontStyle.Bold : FontStyle.Normal;
+            ThemeService.Tag(label, isActive ? ThemeRole.SpineSelectedText : ThemeRole.SpineText);
             label.alignment = TextAnchor.MiddleLeft;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.verticalOverflow = VerticalWrapMode.Truncate;
@@ -1146,11 +1160,11 @@ namespace WorldGen.Workspace.Rendering
                 var subtitle = subtitleGO.AddComponent<Text>();
                 subtitle.text = node.Subtitle ?? "";
                 subtitle.font = builtinFont;
-                subtitle.fontSize = 10;
+                subtitle.fontSize = 12;
                 // Paler than the name unconditionally — Mut, not the isActive Txt/Mut split the label
                 // above uses. An active row's Subtitle staying muted while its name brightens is what
                 // keeps the subtitle reading as a caption rather than a second name.
-                ThemeService.Tag(subtitle, ThemeRole.Mut);
+                ThemeService.Tag(subtitle, isActive ? ThemeRole.SpineSelectedText : ThemeRole.SpineMuted);
                 subtitle.alignment = TextAnchor.MiddleLeft;
                 subtitle.horizontalOverflow = HorizontalWrapMode.Overflow;
                 subtitle.verticalOverflow = VerticalWrapMode.Truncate;
@@ -1165,10 +1179,23 @@ namespace WorldGen.Workspace.Rendering
             }
             else
             {
+                // Отступ 24, у выбранной — 10 (макет); справа — тип места приглушённо.
+                bool hasMeta = !string.IsNullOrEmpty(node.Meta);
                 labelRect.anchorMin = Vector2.zero;
                 labelRect.anchorMax = Vector2.one;
-                labelRect.offsetMin = new Vector2(14f, 0f);
-                labelRect.offsetMax = new Vector2(-8f, 0f);
+                labelRect.offsetMin = new Vector2(isActive ? 10f : 24f, 0f);
+                labelRect.offsetMax = new Vector2(hasMeta ? -92f : -10f, 0f);
+                if (hasMeta)
+                {
+                    var meta = SoftUi.Label(rowGO.transform, node.Meta, SoftMetrics.SmallSize,
+                        isActive ? ThemeRole.SpineSelectedText : ThemeRole.SpineMuted, anchor: TextAnchor.MiddleRight);
+                    var mr = meta.rectTransform;
+                    mr.anchorMin = new Vector2(1f, 0f); mr.anchorMax = Vector2.one;
+                    mr.pivot = new Vector2(1f, 0.5f);
+                    mr.sizeDelta = new Vector2(84f, 0f);
+                    mr.anchoredPosition = new Vector2(-10f, 0f);
+                    meta.horizontalOverflow = HorizontalWrapMode.Overflow;
+                }
             }
 
             string pageId = node.Target.Id;
@@ -1214,7 +1241,7 @@ namespace WorldGen.Workspace.Rendering
                 inputRect.offsetMin = labelRect.offsetMin;
                 inputRect.offsetMax = labelRect.offsetMax;
                 var inputImg = inputGO.AddComponent<Image>();
-                ThemeService.Tag(inputImg, ThemeRole.Elev);
+                ThemeService.Tag(inputImg, ThemeRole.SpineSunken);
                 var input = inputGO.AddComponent<InputField>();
                 input.targetGraphic = inputImg;
 
@@ -1222,8 +1249,8 @@ namespace WorldGen.Workspace.Rendering
                 inputTextGO.transform.SetParent(inputGO.transform, false);
                 var inputText = inputTextGO.AddComponent<Text>();
                 inputText.font = builtinFont;
-                inputText.fontSize = 13;
-                ThemeService.Tag(inputText, ThemeRole.Txt);
+                inputText.fontSize = SoftMetrics.BodySize;
+                ThemeService.Tag(inputText, ThemeRole.SpineText);
                 inputText.alignment = TextAnchor.MiddleLeft;
                 inputText.supportRichText = false;
                 var inputTextRect = inputTextGO.GetComponent<RectTransform>();

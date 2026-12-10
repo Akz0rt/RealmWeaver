@@ -70,6 +70,18 @@ namespace WorldGen.Rendering
             ok &= Check(RoundedRectMask.BottomEdgeCoverage(11, 22, 22, 10) == 0f, "низ: верхний ряд пуст");
             ok &= Check(RoundedRectMask.BottomEdgeCoverage(0, 11, 22, 10) == 0f, "низ: боковой край пуст");
 
+            // Рамка рабочей зоны (макет d09): поле margin слева, справа и снизу, сверху поля нет — там
+            // полоса вкладок; в углах выреза — скругление radius. Текстура (size + 2m) × (size + m).
+            // Мутанты: «поле и сверху» (верх середины закрашен), «рамка залита» (середина непуста),
+            // «без скругления» (верхний угол выреза пуст), «нет поля» (левый край пуст).
+            const int fm = 14, fr = 16, fs = 2 * fr + 2;
+            ok &= Check(RoundedRectMask.FrameCoverage(fm + fs / 2, fm + fs / 2, fr, fm) == 0f, "рамка: середина пуста");
+            ok &= Check(RoundedRectMask.FrameCoverage(fm + fs / 2, fm + fs - 1, fr, fm) == 0f, "рамка: верх середины пуст — сверху поля нет");
+            ok &= Check(RoundedRectMask.FrameCoverage(fm + fs / 2, 0, fr, fm) == 1f, "рамка: нижнее поле полно");
+            ok &= Check(RoundedRectMask.FrameCoverage(0, fm + fs / 2, fr, fm) == 1f, "рамка: левое поле полно");
+            ok &= Check(RoundedRectMask.FrameCoverage(fm, fm + fs - 1, fr, fm) == 1f, "рамка: верхний угол выреза скруглён");
+            ok &= Check(RoundedRectMask.FrameCoverage(fm, fm, fr, fm) == 1f, "рамка: нижний угол выреза скруглён");
+
             if (ok) Debug.Log("Self-Test Rounded Rect Mask: PASS");
             else Debug.LogError("Self-Test Rounded Rect Mask: FAIL");
         }

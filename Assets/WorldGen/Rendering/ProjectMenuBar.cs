@@ -29,7 +29,10 @@ namespace WorldGen.Rendering
         /// <summary>Public so the one layout that has to reserve this strip derives it instead of copying the
         /// number: WorkspaceBuilder.MenuBarInset. Same public-const-as-single-source rule as
         /// MapToolbarUI.BarHeightPixels, which the map panels already offset themselves by.</summary>
-        public const float BarHeightPixels = 40f;
+        /// <summary>Высота прежней верхней полосы меню. С 10.12.2026 (макет d09) полосы нет — 0: оболочка
+        /// и рамки хрома больше ничего под неё не отступают. Константа оставлена ради читателей,
+        /// которые выводят из неё свои отступы.</summary>
+        public const float BarHeightPixels = 0f;
 
         [Header("Источники")]
         public WorldMapRenderer mapRenderer;
@@ -83,11 +86,9 @@ namespace WorldGen.Rendering
         }
 
         Font builtinFont;
-        Text projectNameText;
         Transform canvasTransform;
         GameObject backdropGO;
         GameObject actionsPopupGO;
-        bool recentExpanded;
 
         enum MenuKind { File, View }
         MenuKind openMenuKind;
@@ -369,222 +370,207 @@ namespace WorldGen.Rendering
             canvas.sortingOrder = 100; // above the map/notes UI, below dropdown/dialog overlays (30000+)
             canvasGO.AddComponent<CanvasScaler>();
             canvasGO.AddComponent<GraphicRaycaster>();
-            // Captured only after AddComponent<Canvas>() — adding Canvas to a GameObject that
-            // only has a plain Transform makes Unity destroy that Transform and replace it with
-            // a RectTransform (Canvas requires one). A reference grabbed before this conversion
-            // (canvasGO.transform, pre-Canvas) is left pointing at the destroyed component, so
-            // any later SetParent(that stale reference, ...) silently treats it as a null parent
-            // and drops the child to the scene root instead of throwing.
             canvasTransform = canvasGO.transform;
-
-            var barGO = new GameObject("MenuBar");
-            barGO.transform.SetParent(canvasTransform, false);
-            var barImg = barGO.AddComponent<Image>();
-            ThemeService.Tag(barImg, ThemeRole.Panel);
-            var barRect = barGO.GetComponent<RectTransform>();
-            barRect.anchorMin = new Vector2(0f, 1f);
-            barRect.anchorMax = new Vector2(1f, 1f);
-            barRect.pivot = new Vector2(0.5f, 1f);
-            barRect.sizeDelta = new Vector2(0f, BarHeightPixels);
-            barRect.anchoredPosition = Vector2.zero;
-
-            // Logo square
-            var logoGO = new GameObject("Logo");
-            logoGO.transform.SetParent(barGO.transform, false);
-            var logoImg = logoGO.AddComponent<Image>();
-            ThemeService.Tag(logoImg, ThemeRole.Accent);
-            var logoRect = logoGO.GetComponent<RectTransform>();
-            logoRect.anchorMin = new Vector2(0f, 0.5f);
-            logoRect.anchorMax = new Vector2(0f, 0.5f);
-            logoRect.pivot = new Vector2(0f, 0.5f);
-            logoRect.anchoredPosition = new Vector2(12f, 0f);
-            logoRect.sizeDelta = new Vector2(16f, 16f);
-
-            // Wordmark
-            var wordmarkGO = new GameObject("Wordmark");
-            wordmarkGO.transform.SetParent(barGO.transform, false);
-            var wordmarkText = wordmarkGO.AddComponent<Text>();
-            wordmarkText.text = "REALMWEAVER";
-            wordmarkText.font = builtinFont;
-            wordmarkText.fontSize = 13;
-            wordmarkText.fontStyle = FontStyle.Bold;
-            wordmarkText.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(wordmarkText, ThemeRole.Txt);
-            var wordmarkRect = wordmarkGO.GetComponent<RectTransform>();
-            wordmarkRect.anchorMin = new Vector2(0f, 0.5f);
-            wordmarkRect.anchorMax = new Vector2(0f, 0.5f);
-            wordmarkRect.pivot = new Vector2(0f, 0.5f);
-            wordmarkRect.anchoredPosition = new Vector2(36f, 0f);
-            wordmarkRect.sizeDelta = new Vector2(140f, 20f);
-
-            var fileBtnGO = new GameObject("FileButton");
-            fileBtnGO.transform.SetParent(barGO.transform, false);
-            var fileBtnImg = fileBtnGO.AddComponent<Image>();
-            ThemeService.Tag(fileBtnImg, ThemeRole.Elev);
-            var fileBtn = fileBtnGO.AddComponent<Button>();
-            fileBtn.targetGraphic = fileBtnImg;
-            fileBtn.onClick.AddListener(() => ToggleMenu(MenuKind.File));
-            var fileBtnRect = fileBtnGO.GetComponent<RectTransform>();
-            fileBtnRect.anchorMin = new Vector2(0f, 0f);
-            fileBtnRect.anchorMax = new Vector2(0f, 1f);
-            fileBtnRect.pivot = new Vector2(0f, 0.5f);
-            fileBtnRect.sizeDelta = new Vector2(56f, 0f);
-            fileBtnRect.anchoredPosition = new Vector2(158f, 0f); // sits after the logo+wordmark (whose text runs to ~146px), ahead of the inert Правка/Вид items
-
-            var fileLabelGO = new GameObject("Label");
-            fileLabelGO.transform.SetParent(fileBtnGO.transform, false);
-            var fileLabel = fileLabelGO.AddComponent<Text>();
-            fileLabel.text = "Файл";
-            fileLabel.font = builtinFont;
-            fileLabel.fontSize = 12;
-            ThemeService.Tag(fileLabel, ThemeRole.Txt);
-            fileLabel.alignment = TextAnchor.MiddleCenter;
-            var fileLabelRect = fileLabelGO.GetComponent<RectTransform>();
-            fileLabelRect.anchorMin = Vector2.zero;
-            fileLabelRect.anchorMax = Vector2.one;
-            fileLabelRect.sizeDelta = Vector2.zero;
-
-            // Inert menu placeholders (no Button, no click behaviour — muted static labels)
-            AddMenuLabel(barGO.transform, "Правка", xOffset: 228f);
-            AddMenuLabel(barGO.transform, "Вид", xOffset: 288f, onClick: () => ToggleMenu(MenuKind.View), role: ThemeRole.Txt);
-
-            // Right-aligned current project name
-            var projectNameGO = new GameObject("ProjectName");
-            projectNameGO.transform.SetParent(barGO.transform, false);
-            projectNameText = projectNameGO.AddComponent<Text>();
-            projectNameText.font = builtinFont;
-            projectNameText.fontSize = 12;
-            projectNameText.alignment = TextAnchor.MiddleRight;
-            ThemeService.Tag(projectNameText, ThemeRole.Mut);
-            var projectNameRect = projectNameGO.GetComponent<RectTransform>();
-            projectNameRect.anchorMin = new Vector2(1f, 0.5f);
-            projectNameRect.anchorMax = new Vector2(1f, 0.5f);
-            projectNameRect.pivot = new Vector2(1f, 0.5f);
-            projectNameRect.anchoredPosition = new Vector2(-12f, 0f);
-            projectNameRect.sizeDelta = new Vector2(220f, 20f);
+            // Полосы меню больше нет (макет d09, 10.12.2026): логотип и «Файл / Правка / Вид» живут в шапке
+            // левого столбца — её строит BuildSpineHeader по просьбе NavigatorView. Здесь, на своём холсте,
+            // остаются только выпадающие меню: им нужно лечь поверх всего.
             UpdateProjectNameText();
         }
 
-        /// <summary>Top-bar menu label. With onClick null it's an inert muted placeholder
-        /// (Правка); with an onClick it becomes a clickable menu (Вид → theme popup).</summary>
-        void AddMenuLabel(Transform parent, string label, float xOffset, System.Action onClick = null, ThemeRole role = ThemeRole.Mut)
+        /// <summary>Высота шапки левого столбца: строка логотипа (52) + строка меню (28 + 10 снизу).</summary>
+        public const float SpineHeaderHeight = 52f + 38f;
+
+        RectTransform fileButtonRect, viewButtonRect;
+        Image fileButtonImg, viewButtonImg;
+        Text fileButtonText, viewButtonText;
+
+        /// <summary>Строит логотип и кнопки меню в слоте шапки столбца. Зовётся NavigatorView при каждой
+        /// сборке оболочки: слот принадлежит столбцу и умирает вместе с ним, а меню — этому объекту.</summary>
+        public void BuildSpineHeader(RectTransform slot)
         {
-            var go = new GameObject($"Menu_{label}");
-            go.transform.SetParent(parent, false);
-            var text = go.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 13;
-            text.alignment = TextAnchor.MiddleLeft;
-            ThemeService.Tag(text, role);
+            if (slot == null) return;
+            for (int i = slot.childCount - 1; i >= 0; i--) Destroy(slot.GetChild(i).gameObject);
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            var logoRow = SoftUi.Node("LogoRow", slot);
+            logoRow.anchorMin = new Vector2(0f, 1f); logoRow.anchorMax = Vector2.one;
+            logoRow.pivot = new Vector2(0.5f, 1f);
+            logoRow.sizeDelta = new Vector2(0f, 52f);
+            logoRow.anchoredPosition = Vector2.zero;
+
+            // Временный знак: ромб в spine-heading. Логотип из передачи (SVG) встанет на этапе 7.
+            var mark = SoftUi.Node("Mark", logoRow);
+            mark.anchorMin = mark.anchorMax = new Vector2(0f, 0.5f);
+            mark.sizeDelta = new Vector2(13f, 13f);
+            mark.anchoredPosition = new Vector2(16f + 12f, 0f);
+            mark.localEulerAngles = new Vector3(0f, 0f, 45f);
+            var markImg = mark.gameObject.AddComponent<Image>();
+            markImg.raycastTarget = false;
+            ThemeService.Tag(markImg, ThemeRole.SpineHeading);
+
+            var word = SoftUi.Label(logoRow, "RealmWeaver", 19, ThemeRole.SpineText, bold: true);
+            var wrt = word.rectTransform;
+            wrt.anchorMin = Vector2.zero; wrt.anchorMax = Vector2.one;
+            wrt.offsetMin = new Vector2(16f + 24f + 10f, 0f); wrt.offsetMax = new Vector2(-8f, 0f);
+
+            var menuRow = SoftUi.Node("MenuRow", slot);
+            menuRow.anchorMin = new Vector2(0f, 1f); menuRow.anchorMax = Vector2.one;
+            menuRow.pivot = new Vector2(0.5f, 1f);
+            menuRow.offsetMin = new Vector2(10f, -52f - 28f);
+            menuRow.offsetMax = new Vector2(-10f, -52f);
+            var h = menuRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 2f;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = true; h.childForceExpandHeight = true;
+
+            (fileButtonRect, fileButtonImg, fileButtonText) = SpineMenuButton(menuRow, "Файл", () => ToggleMenu(MenuKind.File));
+            SpineMenuButton(menuRow, "Правка", null);   // пункта пока нет — кнопка тихая, как и раньше
+            (viewButtonRect, viewButtonImg, viewButtonText) = SpineMenuButton(menuRow, "Вид", () => ToggleMenu(MenuKind.View));
+            PaintMenuButtons();
+        }
+
+        (RectTransform, Image, Text) SpineMenuButton(Transform parent, string label, System.Action onClick)
+        {
+            var rt = SoftUi.Node("Menu_" + label, parent);
+            var img = SoftUi.Plate(rt.gameObject, ThemeRole.SpineRaised, SoftMetrics.SegmentRadius);
+            var text = SoftUi.Label(rt, label, SoftMetrics.BodySize, onClick != null ? ThemeRole.SpineText : ThemeRole.SpineMuted,
+                anchor: TextAnchor.MiddleCenter);
+            SoftUi.Stretch(text.rectTransform);
             if (onClick != null)
             {
-                var btn = go.AddComponent<Button>();
-                btn.targetGraphic = text;
-                btn.transition = Selectable.Transition.None; // don't tint the label text on hover/press
+                var btn = rt.gameObject.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.transition = Selectable.Transition.None;
                 btn.onClick.AddListener(() => onClick());
+                var shade = SoftUi.Shade(rt, SoftMetrics.SegmentRadius);
+                shade.transform.SetSiblingIndex(0);
+                rt.gameObject.AddComponent<SoftHover>().Init(btn, img, ThemeRole.SpineRaised, null, shade);
             }
-            var rect = go.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
-            rect.pivot = new Vector2(0f, 0.5f);
-            rect.anchoredPosition = new Vector2(xOffset, 0f);
-            rect.sizeDelta = new Vector2(50f, 20f);
+            return (rt, img, text);
         }
+
+        /// <summary>Открытое меню — его кнопка в цвете выбранной строки (spine-selected), как в макете.</summary>
+        void PaintMenuButtons()
+        {
+            bool fileOpen = actionsPopupGO != null && openMenuKind == MenuKind.File;
+            bool viewOpen = actionsPopupGO != null && openMenuKind == MenuKind.View;
+            void Paint(Image img, Text text, bool open)
+            {
+                if (img == null) return;
+                var hover = img.GetComponent<SoftHover>();
+                if (hover != null) hover.SetNormal(open ? ThemeRole.SpineSelected : ThemeRole.SpineRaised);
+                else ThemeService.Tag(img, open ? ThemeRole.SpineSelected : ThemeRole.SpineRaised);
+                ThemeService.Tag(text, open ? ThemeRole.SpineSelectedText : ThemeRole.SpineText);
+            }
+            Paint(fileButtonImg, fileButtonText, fileOpen);
+            Paint(viewButtonImg, viewButtonText, viewOpen);
+        }
+
+        /// <summary>Имя файла проекта для полосы вкладок (справа, макет d09): null — проект не сохранён.</summary>
+        public static string CurrentFileLabel { get; private set; }
+
+        /// <summary>Имя файла сменилось — полоса вкладок перерисовывает подпись.</summary>
+        public static event System.Action FileLabelChanged;
 
         void UpdateProjectNameText()
         {
-            if (projectNameText == null) return;
-            projectNameText.text = string.IsNullOrEmpty(currentPath)
-                ? "Проект не сохранён"
-                : System.IO.Path.GetFileName(currentPath);
+            CurrentFileLabel = string.IsNullOrEmpty(currentPath) ? null : System.IO.Path.GetFileName(currentPath);
+            FileLabelChanged?.Invoke();
         }
 
         void ToggleMenu(MenuKind kind)
         {
             if (actionsPopupGO != null && openMenuKind == kind) { CloseActionsPopup(); return; }
             if (actionsPopupGO != null) CloseActionsPopup();
-            recentExpanded = false;
             openMenuKind = kind;
             OpenMenu(kind);
         }
 
+        const float PopupPad = 6f, PopupRowHeight = 30f;
+
+        /// <summary>Левый нижний угол элемента столбца в координатах холста меню. Оба холста — экранные
+        /// без масштаба, но перевод через экранную точку не зависит и от этого.</summary>
+        Vector2 BelowInCanvas(RectTransform anchor, float gap)
+        {
+            var corners = new Vector3[4];
+            anchor.GetWorldCorners(corners);   // [0] — левый нижний
+            var canvasRt = (RectTransform)canvasTransform;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt,
+                RectTransformUtility.WorldToScreenPoint(null, corners[0]), null, out var local);
+            // Локальная точка — от центра холста; меню привязано к левому верхнему углу.
+            return local + new Vector2(canvasRt.rect.width / 2f, -canvasRt.rect.height / 2f) + new Vector2(0f, -gap);
+        }
+
+        RectTransform NewPopup(string name, float width, Vector2 topLeft)
+        {
+            var rt = SoftUi.Node(name, canvasTransform);
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = topLeft;
+            rt.sizeDelta = new Vector2(width, 0f);
+            const int blur = 18;
+            var shadow = SoftUi.Layer(rt, "Shadow", SoftSprites.Shadow(12, blur), ThemeRole.ShadowFloat);
+            shadow.rectTransform.offsetMin = new Vector2(-blur, -blur - 6f);
+            shadow.rectTransform.offsetMax = new Vector2(blur, blur - 6f);
+            SoftUi.Layer(rt, "Fill", SoftSprites.Rounded(12), ThemeRole.Panel).raycastTarget = true;
+            var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();
+            int p = (int)PopupPad;
+            v.padding = new RectOffset(p, p, p, p);
+            v.spacing = 0f;
+            v.childControlWidth = true; v.childForceExpandWidth = true;
+            v.childControlHeight = true; v.childForceExpandHeight = false;
+            rt.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            return rt;
+        }
+
+        GameObject recentPopupGO;
+
         void OpenMenu(MenuKind kind)
         {
-            // Backdrop first, popup second — under this project's established "later sibling
-            // always wins raycasts" rule, the popup (created after) receives clicks over the
-            // backdrop, while the backdrop still catches any click outside the popup to close it.
-            backdropGO = new GameObject("MenuBackdrop");
+            backdropGO = new GameObject("MenuBackdrop", typeof(RectTransform));
             backdropGO.transform.SetParent(canvasTransform, false);
             var backdropImg = backdropGO.AddComponent<Image>();
             backdropImg.color = new Color(0f, 0f, 0f, 0f);
             var backdropBtn = backdropGO.AddComponent<Button>();
             backdropBtn.targetGraphic = backdropImg;
             backdropBtn.onClick.AddListener(() => CloseActionsPopup());
-            var backdropRect = backdropGO.GetComponent<RectTransform>();
-            backdropRect.anchorMin = Vector2.zero;
-            backdropRect.anchorMax = Vector2.one;
-            backdropRect.sizeDelta = Vector2.zero;
+            SoftUi.Stretch((RectTransform)backdropGO.transform);
 
-            actionsPopupGO = new GameObject("MenuPopup");
-            actionsPopupGO.transform.SetParent(canvasTransform, false);
-            var popupImg = actionsPopupGO.AddComponent<Image>();
-            ThemeService.Tag(popupImg, ThemeRole.Panel2, 0.98f);
-            var popupRect = actionsPopupGO.GetComponent<RectTransform>();
-            popupRect.anchorMin = new Vector2(0f, 1f);
-            popupRect.anchorMax = new Vector2(0f, 1f);
-            popupRect.pivot = new Vector2(0f, 1f);
-            // Drop below the button that opened this menu (Файл @158 / Вид @288).
-            popupRect.anchoredPosition = new Vector2(kind == MenuKind.File ? 158f : 288f, -BarHeightPixels);
-
-            var vlg = actionsPopupGO.AddComponent<VerticalLayoutGroup>();
-            vlg.childControlWidth = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandHeight = false;
+            var anchor = kind == MenuKind.File ? fileButtonRect : viewButtonRect;
+            Vector2 topLeft = anchor != null ? BelowInCanvas(anchor, 6f) : new Vector2(10f, -SpineHeaderHeight);
+            var popup = NewPopup("MenuPopup", kind == MenuKind.File ? 290f : 260f, topLeft);
+            actionsPopupGO = popup.gameObject;
 
             if (kind == MenuKind.View)
             {
-                // Три темы, как в макете d13: у текущей — галочка. Пункт высотой 26 (см. размер при двух).
-                popupRect.sizeDelta = new Vector2(190f, 26f * 4f);
+                // Как в макете d13: подпись «Тема», три темы с отметкой у текущей, затем режим окна.
+                PopupCaption(popup, "Тема");
                 foreach (ThemeMode theme in System.Enum.GetValues(typeof(ThemeMode)))
                 {
                     var t = theme;
-                    string mark = ThemeService.Current == t ? "• " : "   ";  // ✓ в LegacyRuntime может не найтись
-                    AddPopupAction(actionsPopupGO.transform, "Тема: " + mark + ThemePalette.DisplayName(t), () =>
+                    AddPopupAction(popup, ThemePalette.DisplayName(t), () =>
                     {
                         CloseActionsPopup();
                         ThemeService.ApplyTheme(t);
-                    });
+                    }, ticked: ThemeService.Current == t);
                 }
-                AddPopupAction(actionsPopupGO.transform, DisplayModeService.IsWindowed ? "Полноэкранный режим" : "Оконный режим", () =>
+                PopupSeparator(popup);
+                AddPopupAction(popup, DisplayModeService.IsWindowed ? "Полноэкранный режим" : "Оконный режим", () =>
                 {
                     CloseActionsPopup();
                     DisplayModeService.Toggle();
                 });
+                PaintMenuButtons();
                 return;
             }
 
-            // MenuKind.File
-            var recentPaths = recentExpanded ? RecentProjectsList.Get().Where(File.Exists).ToList() : null;
-            // Task 10c Step 4: exactly ONE of the two world rows is ever offered, and often neither (before
-            // the first world exists the generation form IS the screen already). Computed here rather than
-            // inline so the popup's own height stays in step with what is actually added below — a row count
-            // that lied would leave the last item clipped or a gap under it.
             var screens = MapScreens();
             bool offerNewWorld = screens != null && screens.HasWorld && !screens.NewWorldRequested;
             bool offerReturnToWorld = screens != null && screens.NewWorldRequested;
-            int rowCount = 5 + ((offerNewWorld || offerReturnToWorld) ? 1 : 0)
-                             + (recentExpanded ? System.Math.Max(recentPaths.Count, 1) : 0);
-            popupRect.sizeDelta = new Vector2(200f, rowCount * 26f);
 
             if (offerNewWorld)
             {
-                // Confirmed before it happens: generating replaces the world in place, so any unsaved edit to
-                // the current one is lost — the same confirm-before-destroy rule the settlement editor's
-                // «Сгенерировать заново» follows. The popup is closed FIRST so the dialog does not open behind
-                // a menu that is still capturing clicks through its own backdrop.
-                AddPopupAction(actionsPopupGO.transform, "Создать новый мир…", () =>
+                AddPopupAction(popup, "Создать новый мир…", () =>
                 {
                     CloseActionsPopup();
                     ConfirmDialog.Show(builtinFont, "Создать новый мир?",
@@ -594,23 +580,24 @@ namespace WorldGen.Rendering
             }
             else if (offerReturnToWorld)
             {
-                // The generation form's own escape — it has no back button, and this menu bar (canvas order
-                // 100) draws above it (50), so «Файл» is still reachable while the form is up. See
-                // MapScreenController.RequestNewWorld's own doc for why an escape is required rather than
-                // nice to have. No confirm: nothing has been generated yet, so this destroys nothing.
-                AddPopupAction(actionsPopupGO.transform, "Вернуться к текущему миру", () =>
+                AddPopupAction(popup, "Вернуться к текущему миру", () =>
                 {
                     CloseActionsPopup();
                     MapScreens()?.CancelNewWorldRequest();
                 });
             }
-
-            AddPopupAction(actionsPopupGO.transform, "Сохранить", () => { CloseActionsPopup(); DoSave(); });
-            AddPopupAction(actionsPopupGO.transform, "Сохранить как…", () => { CloseActionsPopup(); DoSaveAs(); });
-            AddPopupAction(actionsPopupGO.transform, "Открыть…", () => { CloseActionsPopup(); DoOpen(); });
-            // Выгрузка сцены уничтожает несохранённую работу молча, а отслеживания изменений в
-            // проекте нет вовсе — поэтому спрашиваем безусловно, а не «если есть изменения».
-            AddPopupAction(actionsPopupGO.transform, "← Главный экран", () =>
+            AddPopupAction(popup, "Открыть…", () => { CloseActionsPopup(); DoOpen(); });
+            RectTransform recentRow = null;
+            recentRow = AddPopupAction(popup, "Открыть последние", () =>
+            {
+                if (recentPopupGO != null) { Destroy(recentPopupGO); recentPopupGO = null; return; }
+                OpenRecentSubmenu(recentRow);
+            }, meta: "▸");
+            PopupSeparator(popup);
+            AddPopupAction(popup, "Сохранить", () => { CloseActionsPopup(); DoSave(); });
+            AddPopupAction(popup, "Сохранить как…", () => { CloseActionsPopup(); DoSaveAs(); });
+            PopupSeparator(popup);
+            AddPopupAction(popup, "← Главный экран", () =>
             {
                 CloseActionsPopup();
                 ConfirmDialog.Show(builtinFont, "Выйти на главный экран?",
@@ -620,67 +607,118 @@ namespace WorldGen.Rendering
                         if (confirmed) UnityEngine.SceneManagement.SceneManager.LoadScene("Home");
                     });
             });
-            AddPopupAction(actionsPopupGO.transform, recentExpanded ? "Открыть последние ▴" : "Открыть последние ▾", () =>
-            {
-                recentExpanded = !recentExpanded;
-                CloseActionsPopup(keepExpandedFlag: true);
-                OpenMenu(MenuKind.File);
-            });
+            PaintMenuButtons();
+        }
 
-            if (recentExpanded)
+        /// <summary>«Открыть последние» — подменю справа от своей строки (макет d09): имя файла и когда
+        /// он менялся.</summary>
+        void OpenRecentSubmenu(RectTransform row)
+        {
+            if (row == null) return;
+            var corners = new Vector3[4];
+            row.GetWorldCorners(corners);   // [2] — правый верхний
+            var canvasRt = (RectTransform)canvasTransform;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt,
+                RectTransformUtility.WorldToScreenPoint(null, corners[2]), null, out var local);
+            var topLeft = local + new Vector2(canvasRt.rect.width / 2f + 10f, -canvasRt.rect.height / 2f + PopupPad);
+            var sub = NewPopup("RecentPopup", 260f, topLeft);
+            recentPopupGO = sub.gameObject;
+
+            var recentPaths = RecentProjectsList.Get().Where(File.Exists).ToList();
+            if (recentPaths.Count == 0)
             {
-                if (recentPaths.Count == 0)
-                {
-                    AddPopupAction(actionsPopupGO.transform, "  (пусто)", () => { });
-                }
-                else
-                {
-                    foreach (var path in recentPaths)
-                    {
-                        string display = "  " + Path.GetFileName(path);
-                        string capturedPath = path;
-                        AddPopupAction(actionsPopupGO.transform, display, () => { CloseActionsPopup(); LoadFrom(capturedPath); });
-                    }
-                }
+                PopupCaption(sub, "Пока пусто: здесь будут проекты, которые ты открывал");
+                return;
             }
+            foreach (var path in recentPaths)
+            {
+                string capturedPath = path;
+                AddPopupAction(sub, Path.GetFileName(path), () => { CloseActionsPopup(); LoadFrom(capturedPath); },
+                    meta: WhenChanged(path));
+            }
+        }
+
+        static string WhenChanged(string path)
+        {
+            try
+            {
+                var t = File.GetLastWriteTime(path);
+                if (t.Date == System.DateTime.Today) return "сегодня";
+                if (t.Date == System.DateTime.Today.AddDays(-1)) return "вчера";
+                return t.ToString("d MMM", new System.Globalization.CultureInfo("ru-RU"));
+            }
+            catch { return ""; }
         }
 
         void CloseActionsPopup(bool keepExpandedFlag = false)
         {
             if (backdropGO != null) Destroy(backdropGO);
             backdropGO = null;
+            if (recentPopupGO != null) Destroy(recentPopupGO);
+            recentPopupGO = null;
             if (actionsPopupGO != null) Destroy(actionsPopupGO);
             actionsPopupGO = null;
-            if (!keepExpandedFlag) recentExpanded = false;
+            PaintMenuButtons();
         }
 
-        void AddPopupAction(Transform parent, string label, System.Action onClick)
+        /// <summary>Строка меню (rw-row): прозрачная, наведение — surface-2, справа приглушённая метка
+        /// (стрелка подменю, дата). ticked — отмечена галочкой (текущая тема).</summary>
+        RectTransform AddPopupAction(Transform parent, string label, System.Action onClick, string meta = null,
+                                     bool ticked = false)
         {
-            var go = new GameObject($"Action_{label}");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            img.color = new Color(1f, 1f, 1f, 0f);
-            var btn = go.AddComponent<Button>();
+            var rt = SoftUi.Node("Action_" + label, parent);
+            var img = SoftUi.Plate(rt.gameObject, ThemeRole.Panel2, SoftMetrics.SegmentRadius);
+            var btn = rt.gameObject.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onClick?.Invoke());
-            go.AddComponent<LayoutElement>().preferredHeight = 26f;
+            var hover = rt.gameObject.AddComponent<SoftHover>();
+            hover.Init(btn, img, ThemeRole.Panel2, ThemeRole.Panel2);
+            hover.SetNormalAlpha(0f);
+            SoftUi.LayoutOf(rt.gameObject).preferredHeight = PopupRowHeight;
 
-            var textGO = new GameObject("Text");
-            textGO.transform.SetParent(go.transform, false);
-            var text = textGO.AddComponent<Text>();
-            text.text = label;
-            text.font = builtinFont;
-            text.fontSize = 12;
-            ThemeService.Tag(text, ThemeRole.Txt);
-            text.alignment = TextAnchor.MiddleLeft;
-            var textRect = textGO.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(10f, 0f);
-            textRect.offsetMax = Vector2.zero;
+            var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(10, 10, 0, 0);
+            h.spacing = 8f;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = true;
+
+            var tickBox = SoftUi.Tick(rt, ThemeRole.Accent, 1f);
+            var tle = tickBox.GetComponent<LayoutElement>();
+            tle.minWidth = tle.preferredWidth = 14f;
+            if (!ticked) tickBox.GetComponentsInChildren<Image>().ToList().ForEach(i => i.enabled = false);
+
+            var text = SoftUi.Label(rt, label, SoftMetrics.BodySize, ThemeRole.Txt);
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            SoftUi.LayoutOf(text.gameObject).flexibleWidth = 1f;
+            if (!string.IsNullOrEmpty(meta))
+                SoftUi.Label(rt, meta, SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.MiddleRight);
+            return rt;
         }
 
-        // ── Self-test ──────────────────────────────────────────────────────────
+        void PopupSeparator(Transform parent)
+        {
+            var rt = SoftUi.Node("Separator", parent);
+            SoftUi.LayoutOf(rt.gameObject).preferredHeight = 9f;
+            var line = SoftUi.Node("Line", rt);
+            line.anchorMin = new Vector2(0f, 0.5f); line.anchorMax = new Vector2(1f, 0.5f);
+            line.offsetMin = new Vector2(8f, -0.5f); line.offsetMax = new Vector2(-8f, 0.5f);
+            var img = line.gameObject.AddComponent<Image>();
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Border);
+        }
+
+        void PopupCaption(Transform parent, string text)
+        {
+            var rt = SoftUi.Node("Caption", parent);
+            var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(10, 10, 4, 4);
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = true; h.childForceExpandHeight = false;
+            SoftUi.Label(rt, text, SoftMetrics.SmallSize, ThemeRole.Mut);
+        }
+
 
         [ContextMenu("Self-Test: Recent Projects List")]
         public void SelfTestRecentProjectsList()

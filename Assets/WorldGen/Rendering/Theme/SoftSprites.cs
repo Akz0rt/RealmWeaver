@@ -53,6 +53,16 @@ namespace WorldGen.Rendering.Theme
                 (x, y) => RoundedRectMask.Coverage(x, size - height + y, size, radius));
         }
 
+        /// <summary>Рамка рабочей зоны (макет d09): поле margin слева, справа и снизу и скруглённый вырез
+        /// radius. Image.Sliced без середины ставится на ContentArea, расширенную на margin в три стороны.</summary>
+        public static Sprite Frame(int radius, int margin)
+        {
+            int size = RoundedRectMask.TextureSize(radius);
+            return Make($"SoftFrame{radius}_{margin}", size + 2 * margin, size + margin,
+                margin + radius, margin + radius, margin + radius, radius,
+                (x, y) => RoundedRectMask.FrameCoverage(x, y, radius, margin));
+        }
+
         /// <summary>Мягкая тень: плашка радиуса radius, размытая на blur во все стороны. Image ставится
         /// на прямоугольник плашки, расширенный на blur (offset ±blur).</summary>
         public static Sprite Shadow(int radius, int blur)

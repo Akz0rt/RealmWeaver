@@ -529,7 +529,7 @@ namespace WorldGen.Workspace.Rendering
             navGO.transform.SetParent(parent, false);
 
             var navImg = navGO.AddComponent<Image>();
-            ThemeService.Tag(navImg, ThemeRole.Panel);
+            ThemeService.Tag(navImg, ThemeRole.Spine);
 
             // Fixed pixel width from preferredWidth alone: minWidth/flexibleWidth pinned to 0 so this
             // column never competes for a share of the row's leftover space — a fixed-width column must not
@@ -614,6 +614,9 @@ namespace WorldGen.Workspace.Rendering
             vLayout.childControlHeight = true;
             vLayout.childForceExpandHeight = false;   // strip keeps its own fixed preferredHeight; ContentArea's
             vLayout.spacing = 0f;                     // flexibleHeight=1 (below) is what claims the rest.
+            // Поля рабочей зоны (макет d09): 14 слева, справа и снизу. Камера карты берёт прямоугольник
+            // ContentArea, так что карта отступает сама.
+            vLayout.padding = new RectOffset((int)FrameMargin, (int)FrameMargin, 0, (int)FrameMargin);
 
             var element = go.AddComponent<LayoutElement>();
             element.minWidth = 0f;
@@ -633,8 +636,36 @@ namespace WorldGen.Workspace.Rendering
             contentElement.minHeight = 0f;
             contentElement.preferredHeight = 0f;
             contentElement.flexibleHeight = 1f;
+            BuildContentFrame(contentGO.GetComponent<RectTransform>());
 
             return (go.GetComponent<RectTransform>(), element, contentGO.GetComponent<RectTransform>(), tabStrip);
+        }
+
+        const float FrameMargin = 14f;
+        const int FrameRadius = 16;
+
+        /// <summary>Рамка вокруг ContentArea: поля цвета земли и скруглённые углы. Своим холстом поверх
+        /// содержимого (71), потому что поверхности кладут детей в ContentArea позже, а под картой
+        /// заливки оболочки гаснут (SurfaceRegistry.SetBackgroundsEnabled) — рамка же горит всегда и
+        /// закрывает поля, которые камера карты не рисует. Луч не ловит.</summary>
+        static void BuildContentFrame(RectTransform content)
+        {
+            var go = new GameObject("ContentFrame", typeof(RectTransform));
+            go.transform.SetParent(content, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(-FrameMargin, -FrameMargin);
+            rt.offsetMax = new Vector2(FrameMargin, 0f);
+            var canvas = go.AddComponent<Canvas>();
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 71;
+            var img = go.AddComponent<Image>();
+            img.sprite = SoftSprites.Frame(FrameRadius, (int)FrameMargin);
+            img.type = Image.Type.Sliced;
+            img.fillCenter = false;
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Bg);
         }
 
         static void Stretch(RectTransform rect)

@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using WorldGen.Rendering;
 using WorldGen.Rendering.Theme;
 using WorldGen.Workspace.Data;
 
@@ -30,15 +31,16 @@ namespace WorldGen.Workspace.Rendering
     /// </summary>
     public class TabStripView : MonoBehaviour
     {
-        public const float StripHeight = 32f;
+        public const float StripHeight = 52f;   // макет d09: полоса 52 на цвете земли, вкладки 32
 
         const float MinTabWidth = 72f;
         const float MaxTabWidth = 200f;
         const float TitlePaddingLeft = 10f;
         const float CloseReserve = 26f;       // title's right inset, reserving room for the close button
-        const float CloseButtonSize = 16f;
+        const float CloseButtonSize = 18f;
         const float CloseButtonMargin = 6f;
-        const float PlusButtonWidth = 26f;
+        const float PlusButtonWidth = 32f;
+        const float StripPadX = 14f, StripPadY = 10f, TabSpacing = 4f;
         /// <summary>Thickness of the accent line marking the FOCUSED pane — see BuildActivePaneUnderline.</summary>
         const float ActiveUnderlineHeight = 2f;
 
@@ -64,15 +66,15 @@ namespace WorldGen.Workspace.Rendering
             go.transform.SetParent(parent, false);
 
             var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel);
+            ThemeService.Tag(bg, ThemeRole.Bg);
 
             var layout = go.AddComponent<HorizontalLayoutGroup>();
             layout.childControlWidth = true;
             layout.childForceExpandWidth = false;   // variable-width tabs — force-expand would override each
             layout.childControlHeight = true;        // tab's own preferredWidth (see the plan brief's layout trap).
             layout.childForceExpandHeight = true;
-            layout.spacing = 2f;
-            layout.padding = new RectOffset(6, 6, 0, 0);
+            layout.spacing = TabSpacing;
+            layout.padding = new RectOffset((int)StripPadX, (int)StripPadX, (int)StripPadY, (int)StripPadY);
 
             var element = go.AddComponent<LayoutElement>();
             element.preferredHeight = StripHeight;
@@ -85,6 +87,7 @@ namespace WorldGen.Workspace.Rendering
             view.PaneIndex = paneIndex;
             view.builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             controller.OnLayoutChanged += view.RequestRebuild;
+            ProjectMenuBar.FileLabelChanged += view.RequestRebuild;
             view.Rebuild();   // first frame already correct, same reasoning as WorkspaceController.Initialize.
 
             return view;
@@ -93,6 +96,7 @@ namespace WorldGen.Workspace.Rendering
         void OnDestroy()
         {
             if (controller != null) controller.OnLayoutChanged -= RequestRebuild;
+            ProjectMenuBar.FileLabelChanged -= RequestRebuild;
         }
 
         void RequestRebuild() => rebuildPending = true;
@@ -129,6 +133,7 @@ namespace WorldGen.Workspace.Rendering
             }
 
             BuildPlusButton();
+            BuildProjectLabel();
             BuildActivePaneUnderline();
         }
 
@@ -201,8 +206,14 @@ namespace WorldGen.Workspace.Rendering
             // has to sit on each tab, not the strip.
             tabGO.AddComponent<RectMask2D>();
 
-            var bg = tabGO.AddComponent<Image>();
-            ThemeService.Tag(bg, active ? ThemeRole.Bg : ThemeRole.Panel);
+            // Активная — плашка surface со скруглением 10; прочие без заливки, наведение — surface-2.
+            var bg = SoftUi.Plate(tabGO, active ? ThemeRole.Panel : ThemeRole.Panel2, SoftMetrics.ControlRadius);
+            if (!active)
+            {
+                var tabHover = tabGO.AddComponent<SoftHover>();
+                tabHover.Init(null, bg, ThemeRole.Panel2, ThemeRole.Panel2);
+                tabHover.SetNormalAlpha(0f);
+            }
 
             // Added BEFORE the two Buttons below, because the close button's listener closes over it (Step 5's
             // "a close that fires on drag-release" trap). Task 10d; see TabDragHandler's own doc for the
@@ -214,6 +225,7 @@ namespace WorldGen.Workspace.Rendering
 
             var tabBtn = tabGO.AddComponent<Button>();
             tabBtn.targetGraphic = bg;
+            tabBtn.transition = Selectable.Transition.None;
             tabBtn.onClick.AddListener(() =>
             {
                 // Both calls are safe to fire unconditionally: SetActiveTab/Focus each no-op (and skip
@@ -230,8 +242,8 @@ namespace WorldGen.Workspace.Rendering
             titleGO.transform.SetParent(tabGO.transform, false);
             var title = titleGO.AddComponent<Text>();
             title.font = builtinFont;
-            title.fontSize = 13;
-            title.fontStyle = FontStyle.Bold;
+            title.fontSize = SoftMetrics.BodySize;
+            title.fontStyle = active ? FontStyle.Bold : FontStyle.Normal;
             title.horizontalOverflow = HorizontalWrapMode.Overflow;   // single line, never wrap — width
             title.verticalOverflow = VerticalWrapMode.Truncate;        // is controlled below, not by wrapping.
             title.alignment = TextAnchor.MiddleLeft;
@@ -307,20 +319,17 @@ namespace WorldGen.Workspace.Rendering
             // by default (hover-revealed), giving no visible signal that anything is wrong.
             closeGlyph.text = "×";
             closeGlyph.font = builtinFont;
-            closeGlyph.fontSize = 12;
+            closeGlyph.fontSize = 15;
             closeGlyph.alignment = TextAnchor.MiddleCenter;
             closeGlyph.raycastTarget = false;
-            ThemeService.Tag(closeGlyph, active ? ThemeRole.Txt : ThemeRole.Mut);
+            ThemeService.Tag(closeGlyph, ThemeRole.Disabled);
             var closeGlyphRect = closeGlyphGO.GetComponent<RectTransform>();
             closeGlyphRect.anchorMin = Vector2.zero;
             closeGlyphRect.anchorMax = Vector2.one;
             closeGlyphRect.offsetMin = Vector2.zero;
             closeGlyphRect.offsetMax = Vector2.zero;
 
-            closeGO.SetActive(false);   // hover-revealed — see TabHoverReveal below; brief Step 1 asks for
-                                         // the "×" to appear on hover, not sit permanently visible.
-            var hover = tabGO.AddComponent<TabHoverReveal>();
-            hover.Target = closeGO;
+            // × виден всегда (макет d09), приглушённо; прежнее «показать при наведении» (TabHoverReveal) снято.
         }
 
         /// <summary>Shrinks `full` one character at a time, appending an ellipsis, until `measurer`
@@ -360,8 +369,10 @@ namespace WorldGen.Workspace.Rendering
             var go = new GameObject("Plus", typeof(RectTransform));
             go.transform.SetParent(transform, false);
 
-            var bg = go.AddComponent<Image>();
-            ThemeService.Tag(bg, ThemeRole.Panel2);
+            var bg = SoftUi.Plate(go, ThemeRole.Panel2, SoftMetrics.ControlRadius);
+            var plusHover = go.AddComponent<SoftHover>();
+            plusHover.Init(null, bg, ThemeRole.Panel2, ThemeRole.Panel2);
+            plusHover.SetNormalAlpha(0f);
 
             var element = go.AddComponent<LayoutElement>();
             element.preferredWidth = PlusButtonWidth;
@@ -370,6 +381,7 @@ namespace WorldGen.Workspace.Rendering
 
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = bg;
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => OnRequestQuickOpen?.Invoke(PaneIndex));
 
             var textGO = new GameObject("Text", typeof(RectTransform));
@@ -377,7 +389,7 @@ namespace WorldGen.Workspace.Rendering
             var text = textGO.AddComponent<Text>();
             text.text = "+";
             text.font = builtinFont;
-            text.fontSize = 16;
+            text.fontSize = 18;
             text.alignment = TextAnchor.MiddleCenter;
             text.raycastTarget = false;
             ThemeService.Tag(text, ThemeRole.Mut);
@@ -386,6 +398,45 @@ namespace WorldGen.Workspace.Rendering
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
+        }
+
+        /// <summary>Имя проекта справа в полосе самой правой панели (макет d09), а у несохранённого —
+        /// плашка «не сохранено». Строк после «+» нет у других панелей: имя одно на окно.</summary>
+        void BuildProjectLabel()
+        {
+            var layout = controller != null ? controller.Layout : null;
+            if (layout == null) return;
+            int rightmost = layout.Secondary != null ? 1 : 0;
+            if (PaneIndex != rightmost) return;
+
+            var spacer = new GameObject("Spacer", typeof(RectTransform));
+            spacer.transform.SetParent(transform, false);
+            var se = spacer.AddComponent<LayoutElement>();
+            se.flexibleWidth = 1f; se.minWidth = 0f; se.preferredWidth = 0f;
+
+            string file = ProjectMenuBar.CurrentFileLabel;
+            if (!string.IsNullOrEmpty(file))
+            {
+                var name = SoftUi.Label(transform, file, SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.MiddleRight);
+                name.raycastTarget = false;
+                var ne = SoftUi.LayoutOf(name.gameObject);
+                ne.preferredWidth = Mathf.Min(name.preferredWidth + 4f, 240f);
+                ne.minWidth = 0f;
+                return;
+            }
+            // Плашка (rw-pill): surface-2, текст приглушённый, по высоте 20 — по центру полосы.
+            var holder = new GameObject("Unsaved", typeof(RectTransform));
+            holder.transform.SetParent(transform, false);
+            var pill = SoftUi.Node("Pill", holder.transform);
+            pill.anchorMin = new Vector2(0f, 0.5f); pill.anchorMax = new Vector2(1f, 0.5f);
+            pill.sizeDelta = new Vector2(0f, SoftMetrics.PillHeight);
+            SoftUi.Plate(pill.gameObject, ThemeRole.Panel2, (int)(SoftMetrics.PillHeight / 2f)).raycastTarget = false;
+            var t = SoftUi.Label(pill, "не сохранено", SoftMetrics.CaptionSize, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+            t.raycastTarget = false;
+            SoftUi.Stretch(t.rectTransform);
+            var he = holder.AddComponent<LayoutElement>();
+            he.preferredWidth = t.preferredWidth + 20f;
+            he.minWidth = 0f;
         }
 
         // ── Geometry the drop resolver asks for (Task 10d) ────────────────────────
@@ -441,12 +492,12 @@ namespace WorldGen.Workspace.Rendering
         internal float MarkerXFor(int index, List<RectTransform> scratch)
         {
             CollectTabRects(scratch);
-            const float HalfSpacing = 1f;   // TabStripView.Create sets HorizontalLayoutGroup.spacing = 2f.
+            const float HalfSpacing = TabSpacing / 2f;   // TabStripView.Create's HorizontalLayoutGroup.spacing.
 
             if (scratch.Count == 0)
             {
                 StripRect.GetWorldCorners(WorldCorners);
-                return WorldCorners[0].x + 6f;   // Create's layout padding.left
+                return WorldCorners[0].x + StripPadX;   // Create's layout padding.left
             }
             if (index <= 0)
             {
