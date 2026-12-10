@@ -87,6 +87,31 @@ namespace WorldGen.PlayerPrep.Data
             Done(ok);
         }
 
+        [ContextMenu("Self-Test: поставляемые герои — все 12 полные и честные")]
+        public void SelfTestShippedPresetsAreComplete()
+        {
+            if (RulesTextSource.Provider == null) { Debug.LogError("FAIL пресеты: RulesTextSource.Provider не задан"); Done(false); return; }
+            var r = RulesLoader.FromJson(RulesTextSource.Provider());
+            var problems = new List<string>();
+            var standard = string.Join(",", WizardOps.StandardArray.OrderBy(v => v));
+            foreach (var p in r.Presets)
+            {
+                var f = new CharacterFile { RulesId = r.Id };
+                if (!PresetOps.Apply(f, r, p.Id)) { problems.Add(p.Id + ": не применился"); continue; }
+                for (int i = 0; i < 8; i++)
+                    foreach (var m in WizardFlow.Missing(f, r, i)) problems.Add($"{p.Id}: шаг {i + 1} — {m}");
+                var d = SheetMath.Compute(f, r);
+                if (d.UnknownIds.Count > 0) problems.Add($"{p.Id}: неизвестно {J(d.UnknownIds)}");
+                var values = string.Join(",", SheetMath.AbilityOrder().Select(id => f.Base.Get(id)).OrderBy(v => v));
+                if (values != standard) problems.Add($"{p.Id}: числа {values}");
+                if (string.IsNullOrWhiteSpace(p.Name) || string.IsNullOrWhiteSpace(p.Text)) problems.Add($"{p.Id}: нет названия или описания");
+            }
+            var classes = r.Presets.Select(p => p.ClassId).Distinct().Count();
+            bool ok = problems.Count == 0 && r.Presets.Count == 12 && classes == 12 && r.Classes.Count == 12;
+            if (!ok) Debug.LogError($"FAIL пресеты ({r.Presets.Count}, классов {classes}): " + string.Join("; ", problems));
+            Done(ok);
+        }
+
         static void Done(bool ok, [System.Runtime.CompilerServices.CallerMemberName] string name = null)
         { if (ok) Debug.Log($"PASS {name}"); }
     }

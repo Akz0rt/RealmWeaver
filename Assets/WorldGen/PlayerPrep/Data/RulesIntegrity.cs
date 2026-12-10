@@ -187,6 +187,24 @@ namespace WorldGen.PlayerPrep.Data
             var toolIds = new HashSet<string>(ChoiceOps.Safe(r.Tools).Select(t => t.Id));
             var toolGroups = new HashSet<string>(ChoiceOps.Safe(r.Tools).Select(t => t.Group));
             var featCats = new HashSet<string>(ChoiceOps.Safe(r.Feats).Select(f => f.Category));
+            foreach (var p in ChoiceOps.Safe(r.Presets))
+            {
+                string who = $"Пресет {p.Id}";
+                var cls = ChoiceOps.Safe(r.Classes).FirstOrDefault(c => c.Id == p.ClassId);
+                var race = ChoiceOps.Safe(r.Races).FirstOrDefault(x => x.Id == p.RaceId);
+                var bg = ChoiceOps.Safe(r.Backgrounds).FirstOrDefault(x => x.Id == p.BackgroundId);
+                if (cls == null) errors.Add($"{who}: класс {p.ClassId} отсутствует");
+                if (race == null) errors.Add($"{who}: вид {p.RaceId} отсутствует");
+                if (bg == null) errors.Add($"{who}: предыстория {p.BackgroundId} отсутствует");
+                foreach (var id in ChoiceOps.Safe(p.SkillIds).Concat(ChoiceOps.Safe(p.ExpertiseIds)))
+                    if (!skillIds.Contains(id)) errors.Add($"{who}: навык {id} отсутствует в Skills");
+                foreach (var id in ChoiceOps.Safe(p.Languages))
+                    if (!langIds.Contains(id)) errors.Add($"{who}: язык {id} отсутствует в Languages");
+                var choiceIds = new HashSet<string>(ChoiceOps.Safe(cls?.Choices).Concat(ChoiceOps.Safe(race?.Choices))
+                    .Concat(ChoiceOps.Safe(bg?.Choices)).Select(c => c.Id));
+                foreach (var key in (p.Choices ?? new Dictionary<string, List<string>>()).Keys)
+                    if (!choiceIds.Contains(key)) errors.Add($"{who}: выбора {key} у класса, вида и предыстории нет");
+            }
             foreach (var n in ChoiceOps.Safe(r.NameLists))
                 if (ChoiceOps.Safe(r.Races).All(x => x.Id != n.RaceId))
                     errors.Add($"Списки имён: вид {n.RaceId} отсутствует в Races");
