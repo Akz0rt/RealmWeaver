@@ -627,7 +627,7 @@ namespace WorldGen.Rendering
             var recentPaths = RecentProjectsList.Get().Where(File.Exists).ToList();
             if (recentPaths.Count == 0)
             {
-                PopupCaption(sub, "Пока пусто: здесь будут проекты, которые ты открывал");
+                PopupCaption(sub, "Пока пусто — здесь появятся открытые проекты");
                 return;
             }
             foreach (var path in recentPaths)
