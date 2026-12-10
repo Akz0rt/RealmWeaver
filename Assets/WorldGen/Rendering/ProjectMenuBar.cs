@@ -359,6 +359,19 @@ namespace WorldGen.Rendering
             }
         }
 
+        RawImage logoMark;
+
+        void ApplyLogoMark()
+        {
+            if (logoMark == null) return;
+            var cur = ThemeService.Current;
+            string key = cur == WorldGen.Rendering.Theme.Theme.Kartograf ? "kartograf" : cur == WorldGen.Rendering.Theme.Theme.Night ? "night" : "grimoire";
+            logoMark.texture = Resources.Load<Texture2D>("Logo/small-" + key);
+            logoMark.enabled = logoMark.texture != null;
+        }
+
+        void OnDestroy() => ThemeService.ThemeChanged -= ApplyLogoMark;
+
         // ── UI construction ──────────────────────────────────────────────────
 
         void BuildUI()
@@ -398,15 +411,17 @@ namespace WorldGen.Rendering
             logoRow.sizeDelta = new Vector2(0f, 52f);
             logoRow.anchoredPosition = Vector2.zero;
 
-            // Временный знак: ромб в spine-heading. Логотип из передачи (SVG) встанет на этапе 7.
+            // Малый знак из передачи (logo/RealmWeaver-small-<тема>.svg → PNG 128 в Resources/Logo):
+            // свой на каждую тему, меняется вместе с ней.
             var mark = SoftUi.Node("Mark", logoRow);
             mark.anchorMin = mark.anchorMax = new Vector2(0f, 0.5f);
-            mark.sizeDelta = new Vector2(13f, 13f);
+            mark.sizeDelta = new Vector2(26f, 26f);
             mark.anchoredPosition = new Vector2(16f + 12f, 0f);
-            mark.localEulerAngles = new Vector3(0f, 0f, 45f);
-            var markImg = mark.gameObject.AddComponent<Image>();
-            markImg.raycastTarget = false;
-            ThemeService.Tag(markImg, ThemeRole.SpineHeading);
+            logoMark = mark.gameObject.AddComponent<RawImage>();
+            logoMark.raycastTarget = false;
+            ApplyLogoMark();
+            ThemeService.ThemeChanged -= ApplyLogoMark;
+            ThemeService.ThemeChanged += ApplyLogoMark;
 
             var word = SoftUi.Label(logoRow, "RealmWeaver", 19, ThemeRole.SpineText, bold: true);
             var wrt = word.rectTransform;
