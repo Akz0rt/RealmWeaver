@@ -15,10 +15,10 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         {
             var r = ctx.Rules;
             var f = ctx.File;
-            var already = AlreadyHave(f, r);
+            var already = StepRules.GrantedExcept(f, r, "skill", "предыстория");
             if (already.Count > 0)
-                SoftUi.InfoPlate(body, "Уже получено на прошлых шагах", already.Select(g => $"{g.Value} ({g.Key})"));
-            var alreadyIds = new HashSet<string>(already.Keys);
+                SoftUi.InfoPlate(body, "Уже получено на прошлых шагах", already.Select(g => $"{g.Name} — {g.Source}"));
+            var alreadyIds = new HashSet<string>(already.Select(g => g.Id));
 
             var items = new List<BackgroundDef>(r.Backgrounds)
                 { new BackgroundDef { Id = CharacterRules.CustomId, Name = "Своя предыстория" } };
@@ -38,21 +38,6 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                     if (b.Id == CharacterRules.CustomId) CustomDetail(detail, ctx);
                     else Detail(detail, ctx, CharacterRules.BackgroundOf(f, r) ?? b, alreadyIds);
                 });
-        }
-
-        /// <summary>Навыки персонажа НЕ от предыстории: id → имя (по ключу — источник ниже не нужен,
-        /// но имя показывается с источником).</summary>
-        static Dictionary<string, string> AlreadyHave(CharacterFile f, RulesData r)
-        {
-            var result = new Dictionary<string, string>();
-            foreach (var g in SheetMath.Grants(f, r).Where(g => g.Kind == "skill"))
-            {
-                var sources = g.Source.Split(new[] { " и " }, System.StringSplitOptions.None)
-                    .Where(s => s != "предыстория").ToList();
-                if (sources.Count == 0) continue;
-                result[g.Id] = $"{g.Name} — {string.Join(", ", sources)}";
-            }
-            return result;
         }
 
         static void Pick(WizardContext ctx, string id)
