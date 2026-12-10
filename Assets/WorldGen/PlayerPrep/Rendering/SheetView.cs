@@ -45,15 +45,10 @@ namespace WorldGen.PlayerPrep.Rendering
         /// <summary>Тёмная шапка листа (макет p07): имя, портрет, уровень и все действия.</summary>
         const float TopBarHeight = 96f;
         const float AvatarSide = 60f;
-        const float RowHeight = 32f;
-        const float LeftColumnWidth = 520f;
-        const float TitleWidth = 230f;
-        const float ValueWidth = 96f;
         const float MaxBackstoryHeight = 260f;
         /// <summary>Ниже этого предыстория не сжимается, даже будучи пустой: это поле ввода, и в
         /// нулевую высоту по нему не попасть мышью.</summary>
         const float MinBackstoryHeight = 72f;
-        const float HpFieldWidth = 110f;
 
         /// <summary>Заведомо больше любой колонки листа. Ставится предпочтительной шириной СТРОКАМ:
         /// вертикальная раскладка даёт ребёнку Clamp(ширина колонки, min, preferred), поэтому строка с
@@ -77,10 +72,8 @@ namespace WorldGen.PlayerPrep.Rendering
 
         static readonly ThemeRole? Muted = ThemeRole.Mut;
         static readonly ThemeRole? Faint = ThemeRole.Disabled;
-        static readonly ThemeRole? Accent = ThemeRole.Accent;
         static readonly ThemeRole? WarnFill = ThemeRole.AccentSoft;
         static readonly ThemeRole? WarnText = ThemeRole.Accent;
-        static readonly ThemeRole? HairLine = ThemeRole.Border;
         static readonly ThemeRole? PlaceholderFill = ThemeRole.Bg;
 
         CharacterFile file;
@@ -88,11 +81,15 @@ namespace WorldGen.PlayerPrep.Rendering
         string rulesError;
         DerivedSheet sheet;
 
-        /// <summary>Какая строка сейчас раскрыта, либо null. Ключ ОБЯЗАТЕЛЬНО с приставкой
-        /// («ability:dex», «save:dex», «skill:stealth»): идентификаторы характеристик встречаются и у
-        /// характеристик, и у спасбросков, и голый «dex» раскрыл бы сразу две строки — а «ровно одна
-        /// за раз» это требование, а не украшение.</summary>
-        string expanded;
+        /// <summary>Открытая вкладка правой колонки (макет p07): Умения, Снаряжение, Заклинания,
+        /// Владения, Личность, Предыстория. Переживает пересборки — правка в поле не перекидывает
+        /// игрока на первую вкладку.</summary>
+        int activeTab;
+        static readonly string[] TabNames = { "Умения", "Снаряжение", "Заклинания", "Владения", "Личность", "Предыстория" };
+
+        /// <summary>Прокрутка внутри вкладки — та же «вернуть после пересборки», что у bodyScroll.</summary>
+        ScrollRect tabScroll;
+        float pendingTabScroll = 1f;
 
         /// <summary>Портрет собирается ОДИН РАЗ в Build и переживает пересборки. Каждое нажатие на
         /// число пересобирает лист целиком; декодируй мы байты в Rebuild, двадцать нажатий оставили бы
@@ -224,6 +221,7 @@ namespace WorldGen.PlayerPrep.Rendering
             {
                 pendingScrollFrames--;
                 bodyScroll.verticalNormalizedPosition = Mathf.Clamp01(pendingScroll);
+                if (tabScroll != null) tabScroll.verticalNormalizedPosition = Mathf.Clamp01(pendingTabScroll);
             }
 
             if (backstoryText == null || backstoryElement == null || backstoryScroll == null) return;
@@ -398,7 +396,9 @@ namespace WorldGen.PlayerPrep.Rendering
                 pendingScroll = bodyScroll.verticalNormalizedPosition;
                 pendingScrollFrames = 3;
             }
+            if (tabScroll != null) pendingTabScroll = tabScroll.verticalNormalizedPosition;
             bodyScroll = null;
+            tabScroll = null;
 
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
@@ -421,13 +421,7 @@ namespace WorldGen.PlayerPrep.Rendering
                 return;
             }
 
-            BuildColumns(content);
-            BuildProficiencies(content);
-            BuildFeatures(content);
-            BuildEquipment(content);
-            BuildSpells(content);
-            BuildBackstory(content);
-            BuildPersona(content);
+            BuildMain(content);
         }
 
         // ── Предупреждения ───────────────────────────────────────────────────────
@@ -522,7 +516,7 @@ namespace WorldGen.PlayerPrep.Rendering
             scrollRt.anchorMin = Vector2.zero;
             scrollRt.anchorMax = Vector2.one;
             scrollRt.offsetMin = new Vector2(24f, 16f);
-            scrollRt.offsetMax = new Vector2(-24f, -(TopBarHeight + (warnHeight > 0f ? warnHeight + 12f : 0f)));
+            scrollRt.offsetMax = new Vector2(-24f, -(TopBarHeight + 12f + (warnHeight > 0f ? warnHeight + 12f : 0f)));
             var scroll = scrollRt.GetComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
@@ -539,8 +533,8 @@ namespace WorldGen.PlayerPrep.Rendering
 
             var content = NewRect(viewport, "Content", typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             var vlg = content.GetComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f;
-            vlg.padding = new RectOffset(0, 12, 12, 12);
+            vlg.spacing = 12f;
+            vlg.padding = new RectOffset(0, 0, 0, 0);
             vlg.childAlignment = TextAnchor.UpperLeft;
             vlg.childControlWidth = true;
             vlg.childForceExpandWidth = true;
@@ -553,6 +547,9 @@ namespace WorldGen.PlayerPrep.Rendering
             content.sizeDelta = Vector2.zero;
             content.anchoredPosition = Vector2.zero;
             scroll.content = content;
+            // Лист помещается на один экран (p07): содержимое не ниже окна, лишняя высота уходит во
+            // вкладки. Прокрутка остаётся запасной — для низких окон (21:9 и т. п.).
+            content.gameObject.AddComponent<MinHeightOfViewport>().Init(viewport);
 
             bodyScroll = scroll;
             return content;
@@ -610,6 +607,11 @@ namespace WorldGen.PlayerPrep.Rendering
                 subtitle.horizontalOverflow = HorizontalWrapMode.Overflow;
 
                 SoftUi.Label(bar, $"{sheet.Level} уровень", 16, ThemeRole.SpineHeading, bold: true);
+                // «−» — понизить уровень (раньше — строка «Уровень» в теле листа). Повышение — кнопкой справа.
+                var down = SoftUi.Button(bar, "−", () => { LevelPlanOps.LevelDown(file); Refresh(); }, SoftButtonKind.Ghost);
+                SoftUi.SetInk(down, ThemeRole.SpineMuted);
+                if (sheet.Level <= 1) SoftUi.SetEnabled(down, false);
+                SoftUi.Hint(down, "Понизить уровень", "Снять последний уровень. Выборы плана прокачки сохранятся.");
             }
 
             var spacer = NewRect(bar, "Spacer");
@@ -890,242 +892,460 @@ namespace WorldGen.PlayerPrep.Rendering
 
         // ── Две колонки ──────────────────────────────────────────────────────────
 
-        void BuildColumns(Transform content)
-        {
-            var (left, right) = AddTwoColumns(content);
-
-            AddCaption(left, "Характеристики");
-            foreach (var id in SheetMath.AbilityOrder())
-            {
-                string abilityId = id;
-                AddNumberRow(left, "ability:" + abilityId,
-                    SheetMath.AbilityName(abilityId),
-                    sheet.Total.Get(abilityId).ToString(),
-                    Signed(sheet.Modifiers.Get(abilityId)),
-                    sheet.AbilityExplain.TryGetValue(abilityId, out var explain) ? explain : null,
-                    marked: false);
-            }
-
-            // Уровень стоит ПЕРЕД «Боем и защитой», под своей подписью: попади он первой строкой под
-            // «Бой и защита», он читался бы как боевое число вроде КД и инициативы, каким не является.
-            AddCaption(right, "Уровень и рост");
-            BuildLevelRow(right);
-
-            AddCaption(right, "Бой и защита");
-            AddNumberRow(right, "ac", "Класс доспеха", sheet.ArmorClass.ToString(), null,
-                sheet.ArmorClassExplain, marked: false);
-            AddNumberRow(right, "init", "Инициатива", Signed(sheet.Initiative), null,
-                sheet.InitiativeExplain, marked: false);
-            AddNumberRow(right, "speed", "Скорость", sheet.Speed + " фт", null,
-                sheet.SpeedExplain, marked: false);
-            AddNumberRow(right, "hp", "Хиты", sheet.MaxHp.ToString(), null,
-                sheet.MaxHpExplain, marked: false);
-            BuildHpOverrideRow(right);
-            AddNumberRow(right, null, "Кость хитов",
-                string.IsNullOrEmpty(sheet.HitDie) ? "—" : sheet.HitDie, null, null, marked: false);
-            AddNumberRow(right, "prof", "Мастерство", Signed(sheet.ProficiencyBonus), null,
-                sheet.ProficiencyExplain, marked: false);
-
-            AddCaption(right, "Спасброски");
-            foreach (var save in sheet.Saves)
-                AddNumberRow(right, "save:" + save.AbilityId, Mark(save.Proficient) + save.Name,
-                    Signed(save.Bonus), null, save.Explain, save.Proficient);
-
-            AddCaption(right, "Навыки");
-            foreach (var skill in sheet.Skills)
-                // Уточнение справа от числа собрано ТАМ ЖЕ, где объяснение под ним (SkillLine.Hint):
-                // склей его лист сам — переименуй справочник характеристику, и над одним и тем же
-                // числом оказались бы два разных её названия.
-                AddNumberRow(right, "skill:" + skill.SkillId, Mark(skill.Proficient) + skill.Name,
-                    Signed(skill.Bonus), skill.Hint, skill.Explain, skill.Proficient);
-        }
-
-        /// <summary>Уровень с кнопкой «−». Понижать надо потому, что «Повысить уровень» — кнопка, а по
-        /// кнопке промахиваются; без обратного хода промах чинился бы только правкой файла руками.
-        ///
-        /// ЧИСЛО БЕРЁТСЯ ПОСЧИТАННОЕ (sheet.Level, прижатое к 1–20), а не file.Level: рядом с ним стоит
-        /// подзаголовок «плут 5», собранный из того же числа, и на файле с испорченным уровнем эти два
-        /// места разошлись бы прямо на экране.
-        ///
-        /// Кнопка гаснет на первом уровне — ниже правило не пускает (LevelPlanOps.LevelDown), и
-        /// включённая кнопка, которая ничего не делает, читается как поломка. Сравнение с единицей
-        /// здесь не копия правила, а показ: нажатая по недосмотру, она всё равно ничего не сломает.
-        ///
-        /// ПЕРЕСЧЁТ, А НЕ ПЕРЕРИСОВКА: от уровня зависят мастерство, хиты, умения и половина листа.</summary>
-        void BuildLevelRow(Transform column)
-        {
-            var row = AddRow(column, RowHeight);
-
-            var title = AddLabel(row, "Уровень", 17, null);
-            var titleLe = SoftUi.LayoutOf(title.gameObject);
-            titleLe.minWidth = TitleWidth;
-            titleLe.preferredWidth = TitleWidth;
-            titleLe.flexibleWidth = 0f;
-
-            var value = AddLabel(row, sheet.Level.ToString(), 18, Accent);
-            var valueLe = SoftUi.LayoutOf(value.gameObject);
-            valueLe.minWidth = ValueWidth;
-            valueLe.preferredWidth = ValueWidth;
-            valueLe.flexibleWidth = 0f;
-
-            var down = SoftUi.Button(row, "−", () =>
-            {
-                LevelPlanOps.LevelDown(file);
-                Refresh();
-            }, sheet.Level > 1);
-            var downLe = SoftUi.LayoutOf(down.gameObject);
-            downLe.minWidth = 54f;
-            downLe.preferredWidth = 54f;
-            downLe.flexibleWidth = 0f;
-            var downText = down.GetComponentInChildren<Text>();
-            if (downText != null) downText.fontSize = 18;
-
-            var hint = AddLabel(row, "повышается кнопкой «Повысить уровень» в шапке листа", 14, Faint);
-            var hintLe = SoftUi.LayoutOf(hint.gameObject);
-            hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
-            hintLe.flexibleWidth = 1f;
-        }
-
-        /// <summary>Своё число хитов вместо среднего — за столом их часто бросают костью, и до задачи
-        /// 11б поле MaxHpOverride на лист не выводилось вовсе: вписать своё было негде.
-        ///
-        /// ПОДПИСЬ ПОД СТРОКОЙ БЕРЁТСЯ ГОТОВОЙ (sheet.MaxHpExplain), а не собирается здесь по
-        /// file.MaxHpOverride.HasValue. Строк там четыре и они различают не два случая, а четыре:
-        /// «вписан вручную (среднее дало бы 38)», сама формула среднего, «вписан вручную (класс не
-        /// выбран, среднее считать не по чему)» и рассказ, почему кости хитов нет. Своя копия в слое
-        /// рисования знала бы только два из них — и врала бы ровно там, где лист недособран.
-        ///
-        /// Набор НЕ ПЕРЕСОБИРАЕТ лист (иначе не набрать и двузначного числа): onValueChanged кладёт
-        /// разобранное число в файл, а по onEndEdit — то есть когда игрок ушёл из поля — заказывается
-        /// ПЕРЕСЧЁТ. Оба обработчика нужны: без первого потерялось бы число, набранное перед самым
-        /// нажатием «Сохранить», без второго «Хиты» строкой выше остались бы прежними навсегда.
-        ///
-        /// ПЕРЕСЧЁТ, А НЕ ПЕРЕРИСОВКА, и раньше здесь стояла именно перерисовка — от чего эта строка
-        /// и не работала вовсе. Своё число хитов живёт в file.MaxHpOverride, а читает его SheetMath
-        /// при СЧЁТЕ: и «Хиты», и подпись под ними («вписан вручную (среднее дало бы 38)») приходят
-        /// готовыми из sheet. Rebuild перерисовывал лист по ПРЕЖНЕМУ sheet — вписал 50, «Хиты»
-        /// показывают старое; нажал «Среднее», поле очистилось, а «Хиты» продолжали показывать
-        /// вписанное и подпись врала про число, которого в файле уже нет.
-        ///
-        /// Заказ, а не немедленный Refresh, — потому что onEndEdit выполняется внутри чужого нажатия;
-        /// вся причина расписана в RequestRefresh. У кнопки «Среднее» такой беды нет, она зовёт
-        /// Refresh прямо.</summary>
-        void BuildHpOverrideRow(Transform column)
-        {
-            var row = AddRow(column, RowHeight + 8f);
-
-            var title = AddLabel(row, "Свои хиты", 17, Muted);
-            var titleLe = SoftUi.LayoutOf(title.gameObject);
-            titleLe.minWidth = TitleWidth;
-            titleLe.preferredWidth = TitleWidth;
-            titleLe.flexibleWidth = 0f;
-
-            var input = AddInput(row, file.MaxHpOverride.HasValue ? file.MaxHpOverride.Value.ToString() : "",
-                "среднее", v => file.MaxHpOverride = SheetEdits.ParseMaxHpOverride(v),
-                multiline: false, height: 0f, fontSize: 17, textColor: Accent);
-            input.contentType = InputField.ContentType.IntegerNumber;
-            input.onEndEdit.AddListener(_ => RequestRefresh());
-            var inputLe = input.GetComponent<LayoutElement>();
-            inputLe.minWidth = HpFieldWidth;
-            inputLe.preferredWidth = HpFieldWidth;
-            inputLe.flexibleWidth = 0f;
-
-            // «Среднее» стирает вписанное. То же самое делает и пустое поле (SheetEdits разбирает
-            // пустоту в null), но кнопка говорит об этом вслух: догадаться, что число убирается
-            // стиранием, можно только попробовав.
-            AddButton(row, "Среднее", 150f, () =>
-            {
-                file.MaxHpOverride = null;
-                Refresh();
-            });
-
-            var hint = AddLabel(row, sheet.MaxHpExplain ?? "", 14, Faint);
-            var hintLe = SoftUi.LayoutOf(hint.gameObject);
-            hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
-            hintLe.flexibleWidth = 1f;
-        }
-
-        static string Mark(bool proficient) => proficient ? "[×] " : "[ ] ";
-
         /// <summary>Знак у бонуса ставит чистый слой — тот же, что собирает строки Explain. Своя копия
         /// здесь означала бы «+0 ловкость» в объяснении и «0» в самом числе прямо над ним.</summary>
         static string Signed(int v) => SheetMath.Signed(v);
 
-        /// <summary>Строка «подпись — число — уточнение», где число ЖМЁТСЯ и раскрывает под собой
-        /// объяснение из чистого слоя. Раскрыта ровно одна строка на весь лист: второе нажатие
-        /// сворачивает, нажатие на другое число переносит раскрытие туда.
-        ///
-        /// key == null или explain == null — число не кнопка, а подпись: у кости хитов объяснять
-        /// нечего, она и есть справочное значение.</summary>
-        void AddNumberRow(Transform column, string key, string title, string value, string hint,
-            string explain, bool marked)
-        {
-            var row = AddRow(column, RowHeight);
-
-            var titleLabel = AddLabel(row, title, 17, marked ? Accent : (ThemeRole?)null);
-            var titleLe = SoftUi.LayoutOf(titleLabel.gameObject);
-            titleLe.minWidth = TitleWidth;              // ниже не сжимается ни при какой длине текста
-            titleLe.preferredWidth = TitleWidth;
-            titleLe.flexibleWidth = 0f;
-
-            bool clickable = !string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(explain);
-            if (clickable)
-            {
-                string target = key;
-                var btn = SoftUi.Button(row, value, () =>
-                {
-                    expanded = expanded == target ? null : target;
-                    Rebuild();
-                });
-                SoftUi.SetInk(btn, ThemeRole.Accent);   // число-ссылка: раскрывает объяснение
-                var btnLe = SoftUi.LayoutOf(btn.gameObject);
-                btnLe.minWidth = ValueWidth;
-                btnLe.preferredWidth = ValueWidth;
-                btnLe.flexibleWidth = 0f;
-                // Высота НЕ задаётся, и это не забывчивость: AddRow ставит строке
-                // childForceExpandHeight = true, а uGUI при нём поднимает flexible ребёнка до
-                // единицы — тот получает всю высоту строки, какой бы preferredHeight ему ни написали.
-                // Строчка «btnLe.preferredHeight = RowHeight - 4f» здесь стояла и не делала ничего.
-            }
-            else
-            {
-                var valueLabel = AddLabel(row, value, 18, Accent);
-                var valueLe = SoftUi.LayoutOf(valueLabel.gameObject);
-                valueLe.minWidth = ValueWidth;
-                valueLe.preferredWidth = ValueWidth;
-                valueLe.flexibleWidth = 0f;
-            }
-
-            var hintLabel = AddLabel(row, hint ?? "", 14, Faint);
-            var hintLe = SoftUi.LayoutOf(hintLabel.gameObject);
-            hintLe.preferredWidth = 0f;                 // остаток ширины, а не ширина текста
-            hintLe.flexibleWidth = 1f;
-
-            // Высота объяснения НЕ задаётся: её спрашивает у самого текста вертикальная раскладка,
-            // уже посчитавшая ширину. Пиши мы сюда 22 точки, объяснение длиннее одной строки (у хитов
-            // оно и сейчас под шестьдесят знаков, а справочник — данные, не фикстура) нарисовалось бы
-            // ПОВЕРХ следующей строки: у подписей проекта verticalOverflow = Overflow, они не режутся.
-            if (clickable && expanded == key) AddLabel(column, explain, 15, WarnText);
-        }
-
         // ── Нижние разделы ───────────────────────────────────────────────────────
 
-        void BuildFeatures(Transform content)
+        // ── Одноэкранный лист (макет p07) ─────────────────────────────────────────
+
+        const float LeftWidth = 420f;    // 320 в макете на 1440 ≈ 420 на холсте 1920
+        const float MiddleWidth = 380f;  // 290 в макете
+
+        /// <summary>Три колонки: характеристики со спасбросками и «Бой и защита» → навыки → атаки и
+        /// вкладки. Объяснение каждого числа — во всплывающей подсказке (раньше раскрывалось строкой
+        /// под числом; на листе в один экран раскрываться некуда).</summary>
+        void BuildMain(Transform content)
         {
-            AddCaption(content, "Умения");
+            var row = NewRect(content, "Main", typeof(HorizontalLayoutGroup));
+            SoftUi.LayoutOf(row.gameObject).flexibleHeight = 1f;
+            var h = row.GetComponent<HorizontalLayoutGroup>();
+            h.spacing = 12f;
+            h.childAlignment = TextAnchor.UpperLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = true;
+
+            var left = Column(row, "Left");
+            FixWidth(left, LeftWidth);
+            left.GetComponent<VerticalLayoutGroup>().spacing = 12f;
+            BuildAbilitiesCard(left);
+            BuildCombatCard(left);
+
+            var middle = Column(row, "Middle");
+            FixWidth(middle, MiddleWidth);
+            BuildSkillsCard(middle);
+
+            var right = Column(row, "Right");
+            var rightLe = SoftUi.LayoutOf(right.gameObject);
+            rightLe.preferredWidth = 0f;
+            rightLe.flexibleWidth = 1f;
+            right.GetComponent<VerticalLayoutGroup>().spacing = 12f;
+            BuildAttacksCard(right);
+            BuildTabs(right);
+        }
+
+        static void FixWidth(Transform column, float width)
+        {
+            var le = SoftUi.LayoutOf(column.gameObject);
+            le.minWidth = le.preferredWidth = width;
+            le.flexibleWidth = 0f;
+        }
+
+        /// <summary>Карточка листа (rw-card): заголовок 17 и приглушённая пометка справа.</summary>
+        static RectTransform SheetCard(Transform parent, string title, string note = null, float spacing = 6f)
+        {
+            var card = SoftUi.Card(parent);
+            var v = card.GetComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(16, 16, 14, 14);
+            v.spacing = spacing;
+            var head = GridRow(card, "Head", 0f, 8f);
+            head.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.LowerLeft;
+            SoftUi.Label(head, title, 17, ThemeRole.Txt, bold: true);
+            var gap = NewRect(head, "Gap");
+            SoftUi.LayoutOf(gap.gameObject).flexibleWidth = 1f;
+            if (!string.IsNullOrEmpty(note)) SoftUi.Label(head, note, SoftMetrics.CaptionSize, ThemeRole.Mut);
+            return card;
+        }
+
+        static RectTransform GridRow(Transform parent, string name, float height, float spacing = 8f)
+        {
+            var row = NewRect(parent, name, typeof(HorizontalLayoutGroup));
+            var h = row.GetComponent<HorizontalLayoutGroup>();
+            h.spacing = spacing;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            if (height > 0f)
+            {
+                var le = SoftUi.LayoutOf(row.gameObject);
+                le.minHeight = le.preferredHeight = height;
+            }
+            return row;
+        }
+
+        /// <summary>Ячейка строки: width &gt; 0 — фиксированная ширина, иначе — весь остаток.</summary>
+        static Text Cell(Transform row, string text, int size, ThemeRole role, float width, TextAnchor anchor,
+                         bool bold = false)
+        {
+            var t = SoftUi.Label(row, text, size, role, bold: bold, anchor: anchor);
+            var le = SoftUi.LayoutOf(t.gameObject);
+            if (width > 0f) { le.minWidth = le.preferredWidth = width; le.flexibleWidth = 0f; }
+            else { le.preferredWidth = 0f; le.flexibleWidth = 1f; }
+            return t;
+        }
+
+        static void HairRule(Transform parent)
+        {
+            var rule = NewRect(parent, "Rule", typeof(Image));
+            var img = rule.GetComponent<Image>();
+            img.raycastTarget = false;
+            ThemeService.Tag(img, ThemeRole.Border);
+            var le = SoftUi.LayoutOf(rule.gameObject);
+            le.minHeight = le.preferredHeight = 1f;
+            le.flexibleHeight = 0f;
+        }
+
+        /// <summary>Метка владения: пустой кружок — нет, золотой — владение, золотой в кольце —
+        /// компетентность.</summary>
+        static void Dot(Transform row, bool proficient, bool expertise)
+        {
+            var box = NewRect(row, "Dot");
+            var le = SoftUi.LayoutOf(box.gameObject);
+            le.minWidth = le.preferredWidth = 12f;
+            le.minHeight = le.preferredHeight = 12f;
+            le.flexibleWidth = 0f;
+            var dot = NewRect(box, "Mark", typeof(Image));
+            dot.anchorMin = dot.anchorMax = new Vector2(0.5f, 0.5f);
+            dot.sizeDelta = new Vector2(8f, 8f);
+            var img = dot.GetComponent<Image>();
+            img.raycastTarget = false;
+            img.type = Image.Type.Sliced;
+            img.sprite = proficient ? SoftSprites.Rounded(4) : SoftSprites.Ring(4, 1.5f);
+            ThemeService.Tag(img, proficient ? ThemeRole.Accent : ThemeRole.Disabled);
+            if (!expertise) return;
+            var ring = NewRect(box, "Ring", typeof(Image));
+            ring.anchorMin = ring.anchorMax = new Vector2(0.5f, 0.5f);
+            ring.sizeDelta = new Vector2(12f, 12f);
+            var ri = ring.GetComponent<Image>();
+            ri.sprite = SoftSprites.Ring(6, 1.5f);
+            ri.type = Image.Type.Sliced;
+            ri.raycastTarget = false;
+            ThemeService.Tag(ri, ThemeRole.Accent);
+        }
+
+        /// <summary>Подсказка-объяснение на строке или плитке. Подсказке нужна цель, ловящая луч, —
+        /// прозрачная заливка во всю строку, если своей нет.</summary>
+        static void Explain(RectTransform target, string title, string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (target.GetComponent<Graphic>() == null)
+                ThemeService.Tag(target.gameObject.AddComponent<Image>(), ThemeRole.Bg, 0f);
+            SoftUi.Hint(target, title, text);
+        }
+
+        /// <summary>«Характеристики»: МОД крупно · название и СОКР · значение · спасбросок с меткой.</summary>
+        void BuildAbilitiesCard(Transform column)
+        {
+            var card = SheetCard(column, "Характеристики");
+            var caps = GridRow(card, "Captions", 16f);
+            Cell(caps, "МОД", 11, ThemeRole.Mut, 44f, TextAnchor.MiddleCenter);
+            Cell(caps, "", 11, ThemeRole.Mut, 0f, TextAnchor.MiddleLeft);
+            Cell(caps, "ЗНАЧ", 11, ThemeRole.Mut, 52f, TextAnchor.MiddleCenter);
+            Cell(caps, "СПАСБР.", 11, ThemeRole.Mut, 70f, TextAnchor.MiddleRight);
+            foreach (var id in SheetMath.AbilityOrder())
+            {
+                HairRule(card);
+                var save = sheet.Saves.FirstOrDefault(x => x.AbilityId == id);
+                var row = GridRow(card, "Ability_" + id, 44f);
+                Cell(row, Signed(sheet.Modifiers.Get(id)), 26, ThemeRole.Txt, 44f, TextAnchor.MiddleCenter, bold: true);
+                var names = NewRect(row, "Names", typeof(VerticalLayoutGroup));
+                var nv = names.GetComponent<VerticalLayoutGroup>();
+                nv.childAlignment = TextAnchor.MiddleLeft;
+                nv.childControlWidth = true; nv.childControlHeight = true;
+                nv.childForceExpandWidth = true; nv.childForceExpandHeight = false;
+                var nle = SoftUi.LayoutOf(names.gameObject);
+                nle.preferredWidth = 0f; nle.flexibleWidth = 1f;
+                SoftUi.Label(names, SheetMath.AbilityName(id), SoftMetrics.BodySize, ThemeRole.Txt, bold: true);
+                SoftUi.Label(names, SheetMath.AbilityShort(id), SoftMetrics.CaptionSize, ThemeRole.Mut);
+                Cell(row, sheet.Total.Get(id).ToString(), 15, ThemeRole.Txt, 52f, TextAnchor.MiddleCenter);
+                var saveBox = GridRow(row, "Save", 0f, 6f);
+                saveBox.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleRight;
+                var sle = SoftUi.LayoutOf(saveBox.gameObject);
+                sle.minWidth = sle.preferredWidth = 70f;
+                sle.flexibleWidth = 0f;
+                if (save != null)
+                {
+                    Dot(saveBox, save.Proficient, false);
+                    SoftUi.Label(saveBox, Signed(save.Bonus), SoftMetrics.BodySize, ThemeRole.Txt, bold: true,
+                        anchor: TextAnchor.MiddleRight);
+                }
+                string explain = sheet.AbilityExplain.TryGetValue(id, out var ae) ? ae : null;
+                if (save != null && !string.IsNullOrEmpty(save.Explain))
+                    explain = string.IsNullOrEmpty(explain) ? "Спасбросок: " + save.Explain
+                                                            : explain + "\nСпасбросок: " + save.Explain;
+                Explain(row, SheetMath.AbilityName(id), explain);
+            }
+        }
+
+        /// <summary>«Бой и защита»: шесть плиток (хиты — тёмная), пассивная Внимательность и свои хиты.</summary>
+        void BuildCombatCard(Transform column)
+        {
+            var card = SheetCard(column, "Бой и защита", spacing: 10f);
+            var tiles = new (string Value, string Caption, string Explain, bool Dark)[]
+            {
+                (sheet.MaxHp.ToString(), file.MaxHpOverride.HasValue ? "Хиты (свои)" : "Хиты", sheet.MaxHpExplain, true),
+                (sheet.ArmorClass.ToString(), "КД", sheet.ArmorClassExplain, false),
+                (Signed(sheet.Initiative), "Инициатива", sheet.InitiativeExplain, false),
+                (sheet.Speed + " фт", "Скорость", sheet.SpeedExplain, false),
+                (string.IsNullOrEmpty(sheet.HitDie) ? "—" : sheet.HitDie, "Кость хитов", null, false),
+                (Signed(sheet.ProficiencyBonus), "Мастерство", sheet.ProficiencyExplain, false),
+            };
+            for (int r = 0; r < 2; r++)
+            {
+                var line = GridRow(card, "Tiles" + r, 0f, 6f);
+                line.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
+                for (int c = 0; c < 3; c++)
+                {
+                    var t = tiles[r * 3 + c];
+                    var tile = NewRect(line, "Tile_" + t.Caption, typeof(VerticalLayoutGroup));
+                    SoftUi.Plate(tile.gameObject, t.Dark ? ThemeRole.Selected : ThemeRole.Panel2, SoftMetrics.ControlRadius);
+                    var tv = tile.GetComponent<VerticalLayoutGroup>();
+                    tv.padding = new RectOffset(4, 4, 8, 8);
+                    tv.childAlignment = TextAnchor.MiddleCenter;
+                    tv.childControlWidth = true; tv.childControlHeight = true;
+                    tv.childForceExpandWidth = true; tv.childForceExpandHeight = false;
+                    var tle = SoftUi.LayoutOf(tile.gameObject);
+                    tle.preferredWidth = 0f; tle.flexibleWidth = 1f;
+                    var ink = t.Dark ? ThemeRole.OnSelected : ThemeRole.Txt;
+                    SoftUi.Label(tile, t.Value, 22, ink, bold: true, anchor: TextAnchor.MiddleCenter);
+                    var cap = SoftUi.Label(tile, t.Caption, SoftMetrics.CaptionSize, ink, anchor: TextAnchor.MiddleCenter);
+                    ThemeService.Tag(cap, ink, 0.8f);
+                    Explain(tile, t.Caption, t.Explain);
+                }
+            }
+
+            int? passive = SheetMath.PassivePerception(sheet);
+            if (passive.HasValue)
+            {
+                var pr = GridRow(card, "Passive", 20f);
+                Cell(pr, "Пассивная Внимательность", SoftMetrics.SmallSize, ThemeRole.Mut, 0f, TextAnchor.MiddleLeft);
+                Cell(pr, passive.Value.ToString(), SoftMetrics.SmallSize, ThemeRole.Txt, 40f, TextAnchor.MiddleRight, bold: true);
+                Explain(pr, "Пассивная Внимательность", "10 + бонус навыка Внимательность");
+            }
+
+            // Свои хиты (броски вместо среднего) — раньше отдельной строкой листа.
+            var hp = GridRow(card, "HpOverride", 30f);
+            Cell(hp, "Свои хиты", SoftMetrics.SmallSize, ThemeRole.Mut, 0f, TextAnchor.MiddleLeft);
+            var input = AddInput(hp, file.MaxHpOverride.HasValue ? file.MaxHpOverride.Value.ToString() : "",
+                "среднее", v => file.MaxHpOverride = SheetEdits.ParseMaxHpOverride(v),
+                multiline: false, height: 30f, fontSize: 15);
+            input.contentType = InputField.ContentType.IntegerNumber;
+            input.onEndEdit.AddListener(_ => RequestRefresh());
+            var ile = input.GetComponent<LayoutElement>();
+            ile.minWidth = ile.preferredWidth = 90f;
+            ile.flexibleWidth = 0f;
+            SoftUi.Hint(input, "Свои хиты", "Если хиты бросали кубами — впишите итог. Пусто — среднее по правилам.");
+            var avg = SoftUi.Button(hp, "Среднее", () => { file.MaxHpOverride = null; Refresh(); },
+                file.MaxHpOverride.HasValue);
+            var avgLe = SoftUi.LayoutOf(avg.gameObject);
+            avgLe.minHeight = avgLe.preferredHeight = 30f;
+        }
+
+        /// <summary>«Навыки»: метка · название · СОКР · бонус; без владения — приглушённо.</summary>
+        void BuildSkillsCard(Transform column)
+        {
+            var card = SheetCard(column, "Навыки", "● владение · ◉ компетентность", spacing: 0f);
+            SoftUi.LayoutOf(card.gameObject).flexibleHeight = 1f;
+            foreach (var skill in sheet.Skills)
+            {
+                var row = GridRow(card, "Skill_" + skill.SkillId, 24f);
+                Dot(row, skill.Proficient, skill.Expertise);
+                Cell(row, skill.Name, SoftMetrics.SmallSize, skill.Proficient ? ThemeRole.Txt : ThemeRole.Mut, 0f,
+                    TextAnchor.MiddleLeft);
+                Cell(row, SheetMath.AbilityShort(skill.AbilityId), 11, ThemeRole.Mut, 32f, TextAnchor.MiddleLeft);
+                Cell(row, Signed(skill.Bonus), SoftMetrics.SmallSize, ThemeRole.Txt, 28f, TextAnchor.MiddleRight, bold: true);
+                string text = skill.Explain;
+                if (!string.IsNullOrEmpty(skill.Hint))
+                    text = string.IsNullOrEmpty(text) ? skill.Hint : skill.Hint + "\n" + text;
+                Explain(row, skill.Name, text);
+            }
+            var filler = NewRect(card, "Filler");
+            SoftUi.LayoutOf(filler.gameObject).flexibleHeight = 1f;
+        }
+
+        /// <summary>«Атаки»: оружие из снаряжения. Попадания и урона у оружия в справочнике пока нет —
+        /// так и сказано, числа не выдумываются.</summary>
+        void BuildAttacksCard(Transform column)
+        {
+            var card = SheetCard(column, "Атаки", "попадание · урон", spacing: 2f);
+            var weapons = file.Equipment
+                .Select(id => rules?.Items.FirstOrDefault(i => i.Id == id))
+                .Where(i => i != null && i.Kind == "weapon")
+                .GroupBy(i => i.Id).Select(g => g.First())
+                .ToList();
+            if (weapons.Count == 0)
+            {
+                AddLabel(card, "Оружия в снаряжении нет.", 15, Muted);
+                return;
+            }
+            foreach (var w in weapons)
+            {
+                HairRule(card);
+                var row = GridRow(card, "Weapon_" + w.Id, 28f);
+                Cell(row, w.Name, SoftMetrics.SmallSize, ThemeRole.Txt, 0f, TextAnchor.MiddleLeft);
+                Cell(row, "—", SoftMetrics.SmallSize, ThemeRole.Mut, 50f, TextAnchor.MiddleLeft, bold: true);
+                Cell(row, "урона в справочнике нет", SoftMetrics.SmallSize, ThemeRole.Mut, 0f, TextAnchor.MiddleLeft);
+                Explain(row, w.Name, w.Text);
+            }
+        }
+
+        /// <summary>Вкладки (p07): полоса на surface-2, открытая — surface со скруглением; содержимое —
+        /// на surface в своей прокрутке, во всю оставшуюся высоту.</summary>
+        void BuildTabs(Transform column)
+        {
+            var box = NewRect(column, "Tabs", typeof(VerticalLayoutGroup));
+            SoftUi.Plate(box.gameObject, ThemeRole.Panel2, SoftMetrics.PanelRadius);
+            var v = box.GetComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(6, 6, 6, 6);
+            v.spacing = 6f;
+            v.childControlWidth = true; v.childControlHeight = true;
+            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            var ble = SoftUi.LayoutOf(box.gameObject);
+            ble.flexibleHeight = 1f;
+            ble.preferredHeight = 200f;
+
+            var strip = GridRow(box, "Strip", 32f, 2f);
+            for (int i = 0; i < TabNames.Length; i++)
+            {
+                int index = i;
+                bool on = i == activeTab;
+                int? count = i == 0 ? sheet.Features.Count : i == 1 ? file.Equipment.Count : (int?)null;
+                var tab = NewRect(strip, "Tab_" + TabNames[i], typeof(HorizontalLayoutGroup));
+                Image img;
+                if (on) img = SoftUi.Plate(tab.gameObject, ThemeRole.Panel, SoftMetrics.ControlRadius);
+                else
+                {
+                    img = tab.gameObject.AddComponent<Image>();
+                    ThemeService.Tag(img, ThemeRole.Panel, 0f);
+                }
+                var th = tab.GetComponent<HorizontalLayoutGroup>();
+                th.padding = new RectOffset(12, 12, 0, 0);
+                th.spacing = 6f;
+                th.childAlignment = TextAnchor.MiddleCenter;
+                th.childControlWidth = true; th.childControlHeight = true;
+                th.childForceExpandWidth = false; th.childForceExpandHeight = false;
+                var tle = SoftUi.LayoutOf(tab.gameObject);
+                tle.minHeight = tle.preferredHeight = 32f;
+                SoftUi.Label(tab, TabNames[i], SoftMetrics.BodySize, on ? ThemeRole.Txt : ThemeRole.Mut, bold: on);
+                if (count.HasValue && count.Value > 0)
+                    SoftUi.Chip(tab, count.Value.ToString(), ThemeRole.Panel2, ThemeRole.Mut);
+                var btn = tab.gameObject.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.transition = Selectable.Transition.None;
+                btn.onClick.AddListener(() =>
+                {
+                    if (activeTab == index) return;
+                    activeTab = index;
+                    tabScroll = null;          // новая вкладка — с начала
+                    pendingTabScroll = 1f;
+                    Rebuild();
+                });
+            }
+
+            var area = NewRect(box, "Area", typeof(ScrollRect));
+            SoftUi.Plate(area.gameObject, ThemeRole.Panel, SoftMetrics.ChoiceRadius);
+            var ale = SoftUi.LayoutOf(area.gameObject);
+            ale.flexibleHeight = 1f;
+            ale.preferredHeight = 120f;
+            var scroll = area.GetComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.scrollSensitivity = 30f;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            var viewport = NewRect(area, "Viewport", typeof(RectMask2D), typeof(Image));
+            viewport.anchorMin = Vector2.zero; viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = Vector2.zero; viewport.offsetMax = Vector2.zero;
+            ThemeService.Tag(viewport.GetComponent<Image>(), ThemeRole.Bg, 0f);   // ловит колесо
+            scroll.viewport = viewport;
+            var inner = NewRect(viewport, "Content", typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            inner.anchorMin = new Vector2(0f, 1f); inner.anchorMax = new Vector2(1f, 1f);
+            inner.pivot = new Vector2(0.5f, 1f);
+            inner.sizeDelta = Vector2.zero;
+            var iv = inner.GetComponent<VerticalLayoutGroup>();
+            iv.padding = new RectOffset(12, 12, 12, 12);
+            iv.spacing = 8f;
+            iv.childControlWidth = true; iv.childControlHeight = true;
+            iv.childForceExpandWidth = true; iv.childForceExpandHeight = false;
+            inner.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = inner;
+            tabScroll = scroll;
+
+            switch (activeTab)
+            {
+                case 0: BuildFeatureCards(inner); break;
+                case 1: BuildEquipment(inner); break;
+                case 2: BuildSpells(inner); break;
+                case 3: BuildProficiencies(inner); break;
+                case 4: BuildPersona(inner); break;
+                default: BuildBackstory(inner); break;
+            }
+        }
+
+        /// <summary>«Умения» — карточками по две в ряд на цвете фона: название и метка источника
+        /// («плут 1», «эльф», «черта»), под ними текст.</summary>
+        void BuildFeatureCards(Transform content)
+        {
             if (sheet.Features.Count == 0)
             {
                 AddLabel(content, "Пока ни одного — они приходят от вида, класса и предыстории.", 15, Muted);
                 return;
             }
-
-            foreach (var feature in sheet.Features)
+            RectTransform pair = null;
+            for (int i = 0; i < sheet.Features.Count; i++)
             {
-                string source = SourceName(feature.Source);
-                string suffix = feature.Level > 0 ? $" · {feature.Level} уровень" : "";
-                var title = AddLabel(content, $"{feature.Name} ({source}{suffix})", 17, Accent);
-                SoftUi.LayoutOf(title.gameObject).preferredHeight = 24f;
-                if (!string.IsNullOrEmpty(feature.Text)) AddLabel(content, feature.Text, 15, Muted);
+                var f = sheet.Features[i];
+                if (i % 2 == 0)
+                {
+                    pair = GridRow(content, "Pair" + i / 2, 0f, 8f);
+                    var ph = pair.GetComponent<HorizontalLayoutGroup>();
+                    ph.childAlignment = TextAnchor.UpperLeft;
+                    ph.childForceExpandWidth = true;
+                    ph.childForceExpandHeight = true;
+                }
+                var card = NewRect(pair, "Feature_" + f.Id, typeof(VerticalLayoutGroup));
+                SoftUi.Plate(card.gameObject, ThemeRole.Bg, SoftMetrics.ChoiceRadius);
+                var cv = card.GetComponent<VerticalLayoutGroup>();
+                cv.padding = new RectOffset(12, 12, 10, 10);
+                cv.spacing = 2f;
+                cv.childControlWidth = true; cv.childControlHeight = true;
+                cv.childForceExpandWidth = true; cv.childForceExpandHeight = false;
+                var cle = SoftUi.LayoutOf(card.gameObject);
+                cle.preferredWidth = 0f; cle.flexibleWidth = 1f;
+                var head = GridRow(card, "Head", 0f, 8f);
+                var name = SoftUi.Label(head, f.Name, SoftMetrics.BodySize, ThemeRole.Txt, bold: true);
+                name.horizontalOverflow = HorizontalWrapMode.Wrap;
+                var nle = SoftUi.LayoutOf(name.gameObject);
+                nle.preferredWidth = 0f; nle.flexibleWidth = 1f;
+                SoftUi.Chip(head, FeatureSource(f), ThemeRole.Panel2, ThemeRole.Mut);
+                if (!string.IsNullOrEmpty(f.Text))
+                {
+                    var text = SoftUi.Label(card, f.Text, SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.UpperLeft);
+                    text.horizontalOverflow = HorizontalWrapMode.Wrap;
+                }
+            }
+            if (sheet.Features.Count % 2 == 1)
+            {
+                var empty = NewRect(pair, "Empty");
+                var ele = SoftUi.LayoutOf(empty.gameObject);
+                ele.preferredWidth = 0f; ele.flexibleWidth = 1f;
+            }
+        }
+
+        /// <summary>Метка источника умения: «плут 1» (класс и уровень), «эльф», «мудрец», «черта».</summary>
+        string FeatureSource(FeatureLine f)
+        {
+            switch (f.Source)
+            {
+                case "class":
+                {
+                    string cls = ClassName();
+                    return string.IsNullOrEmpty(cls) ? "класс" : $"{cls.ToLowerInvariant()} {Mathf.Max(1, f.Level)}";
+                }
+                case "race": return (RaceName() ?? "вид").ToLowerInvariant();
+                case "background": return (BackgroundName() ?? "предыстория").ToLowerInvariant();
+                case "feat": return "черта";
+                default: return SourceName(f.Source);
             }
         }
 
@@ -1190,9 +1410,12 @@ namespace WorldGen.PlayerPrep.Rendering
                 rows.Add(("Привязанности", p.Bonds)); rows.Add(("Слабости", p.Flaws));
             }
             rows.RemoveAll(r => string.IsNullOrWhiteSpace(r.Value));
-            if (rows.Count == 0) return;
+            if (rows.Count == 0)
+            {
+                AddLabel(content, "Пока пусто — облик и характер заполняются в мастере, шаг «Биография» («Изменить» в шапке).", 15, Muted);
+                return;
+            }
 
-            AddCaption(content, "Облик и характер");
             foreach (var (key, value) in rows)
             {
                 var title = AddLabel(content, key, 15, Muted);
@@ -1203,7 +1426,6 @@ namespace WorldGen.PlayerPrep.Rendering
 
         void BuildEquipment(Transform content)
         {
-            AddCaption(content, "Снаряжение");
             if (file.Equipment.Count == 0)
             {
                 AddLabel(content, "Пусто.", 15, Muted);
@@ -1229,9 +1451,12 @@ namespace WorldGen.PlayerPrep.Rendering
 
         void BuildSpells(Transform content)
         {
-            if (sheet.SpellSlots == null) return;      // неколдующий — раздела нет вовсе
+            if (sheet.SpellSlots == null)
+            {
+                AddLabel(content, "Этот класс не колдует.", 15, Muted);
+                return;
+            }
 
-            AddCaption(content, "Заклинания");
             var slots = new List<string>();
             for (int i = 0; i < sheet.SpellSlots.Length; i++)
                 if (sheet.SpellSlots[i] > 0) slots.Add($"{i + 1} круг — {sheet.SpellSlots[i]}");
@@ -1267,7 +1492,6 @@ namespace WorldGen.PlayerPrep.Rendering
         /// (MeasureHeight), а не по тому, что видно на экране.</summary>
         void BuildBackstory(Transform content)
         {
-            AddCaption(content, "Предыстория");
 
             var box = NewRect(content, "Backstory", typeof(Image), typeof(InputField));
             backstoryElement = SoftUi.LayoutOf(box.gameObject);
@@ -1337,35 +1561,6 @@ namespace WorldGen.PlayerPrep.Rendering
 
         // ── Мелкие построители ───────────────────────────────────────────────────
 
-        /// <summary>Две колонки листа. Ширины заданы ОБЕИМ и все три — min, preferred и flexible.
-        /// Причина расписана в прежний мастер (AddTwoColumns): незаданный min превращает левую колонку в
-        /// столбик обрезков, как только справа окажется длинный текст, потому что Text.preferredWidth
-        /// меряется без переноса. Здесь тот же приём с той же оговоркой.</summary>
-        (Transform left, Transform right) AddTwoColumns(Transform content)
-        {
-            var row = NewRect(content, "Columns", typeof(HorizontalLayoutGroup));
-            SoftUi.LayoutOf(row.gameObject).preferredWidth = StretchWidth;
-            var hlg = row.GetComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 24f;
-            hlg.childAlignment = TextAnchor.UpperLeft;
-            hlg.childControlWidth = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandHeight = false;
-
-            var left = Column(row, "Abilities");
-            var leftLe = SoftUi.LayoutOf(left.gameObject);
-            leftLe.minWidth = LeftColumnWidth;
-            leftLe.preferredWidth = LeftColumnWidth;
-            leftLe.flexibleWidth = 0f;
-
-            var right = Column(row, "Numbers");
-            var rightLe = SoftUi.LayoutOf(right.gameObject);
-            rightLe.preferredWidth = 0f;               // «нуль плюс вся гибкость» и есть остаток
-            rightLe.flexibleWidth = 1f;
-            return (left, right);
-        }
-
         static Transform Column(Transform parent, string name)
         {
             var rt = NewRect(parent, name, typeof(VerticalLayoutGroup));
@@ -1377,41 +1572,6 @@ namespace WorldGen.PlayerPrep.Rendering
             vlg.childControlHeight = true;
             vlg.childForceExpandHeight = false;
             return rt;
-        }
-
-        /// <summary>Строка внутри колонки. preferredWidth ставится КОНСТАНТОЙ заведомо больше колонки,
-        /// а не суммой ширин детей: вертикальная раскладка отдаёт ребёнку Clamp(ширина колонки, min,
-        /// preferred), так что строка получает ровно ширину колонки и не зависит от того, какой длины
-        /// текст в неё положили.</summary>
-        static Transform AddRow(Transform parent, float height)
-        {
-            var rt = NewRect(parent, "Row", typeof(HorizontalLayoutGroup));
-            var le = SoftUi.LayoutOf(rt.gameObject);
-            le.preferredHeight = height;
-            le.preferredWidth = StretchWidth;
-            var hlg = rt.GetComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 10f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandHeight = true;
-            return rt;
-        }
-
-        static Button AddButton(Transform parent, string label, float width, Action onClick)
-        {
-            var btn = SoftUi.Button(parent, label, onClick);
-            var le = SoftUi.LayoutOf(btn.gameObject);
-            le.minWidth = width;
-            le.preferredWidth = width;
-            le.flexibleWidth = 0f;
-            // Высоту задаёт СТРОКА, а не кнопка — по той же причине, что расписана в AddNumberRow:
-            // при childForceExpandHeight = true preferredHeight ребёнка не значит ничего. Здесь тоже
-            // стояла такая строчка, тоже без всякого действия.
-            var text = btn.GetComponentInChildren<Text>();
-            if (text != null) text.fontSize = 17;
-            return btn;
         }
 
         static Text AddLabel(Transform parent, string text, int size, ThemeRole? role)

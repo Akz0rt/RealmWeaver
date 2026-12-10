@@ -22,6 +22,28 @@ namespace WorldGen.PlayerPrep.Data
             return i < 0 ? abilityId : AbilityNames[i];
         }
 
+        static readonly string[] AbilityShorts = { "СИЛ", "ЛОВ", "ТЕЛ", "ИНТ", "МДР", "ХАР" };
+
+        /// <summary>Короткое имя характеристики («ЛОВ») — подпись в строке навыка и под названием
+        /// характеристики на листе (макет p07). Неизвестный идентификатор — как есть, по той же
+        /// причине, что у AbilityName.</summary>
+        public static string AbilityShort(string abilityId)
+        {
+            int i = System.Array.IndexOf(AbilityIds, abilityId);
+            return i < 0 ? abilityId : AbilityShorts[i];
+        }
+
+        /// <summary>Пассивная Внимательность = 10 + бонус навыка Внимательность (с владением и
+        /// компетентностью — он уже посчитан в листе). Навыка в справочнике нет — null: показывать
+        /// нечего, выдумывать число нельзя.</summary>
+        public static int? PassivePerception(DerivedSheet sheet)
+        {
+            if (sheet?.Skills == null) return null;
+            foreach (var s in sheet.Skills)
+                if (s.SkillId == "perception") return 10 + s.Bonus;
+            return null;
+        }
+
         /// <summary>Шесть характеристик в каноническом порядке — том самом, в котором их показывают
         /// лист и мастер. Отдаётся КОПИЯ, а не сам массив: раскладка мастера полученный список
         /// переставляет, и общий на всех массив она перемешала бы всем сразу.</summary>
