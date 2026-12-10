@@ -75,7 +75,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
 
             SoftUi.FieldLabel(d, "Название");
             var name = SoftUi.Field(d, c.Name);
-            name.onEndEdit.AddListener(v => { c.Name = v.Trim(); ctx.Rebuild(); });
+            name.onValueChanged.AddListener(v => { c.Name = v.Trim(); ctx.RefreshFrame(); });
 
             SoftUi.FieldLabel(d, "Скорость, фт");
             SoftStepper stepper = null;

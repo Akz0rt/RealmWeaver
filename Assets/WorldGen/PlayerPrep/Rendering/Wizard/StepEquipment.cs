@@ -39,7 +39,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
                     string sub = kit ? $"{o.Items.Count} вещей + {o.Gold} зм" : $"{o.Gold} зм на покупки";
                     var card = SoftUi.ChoiceCard(row, name, sub, o.Id == chosen,
                         () => { WizardOps.SetEquipmentChoice(f, r, slot, o.Id); ctx.Rebuild(); },
-                        badge: o.Id == "A" ? "советуем" : null);
+                        badge: o.Id == "A" && options.Count > 1 ? "советуем" : null);
                     SoftUi.Hint(card, kit ? "Готовый набор вещей — проще для первой игры." : "Вместо вещей — золото: купишь всё сам.");
                 },
                 (detail, o) =>

@@ -49,6 +49,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             shell.ctx.Rebuild = shell.RebuildKeepScroll;
             shell.ctx.Confirm = shell.Confirm;
             shell.ctx.GoTo = shell.GoTo;
+            shell.ctx.RefreshFrame = shell.RefreshFrame;
             shell.steps[0] = new StepClass();
             shell.steps[1] = new StepRace();
             shell.steps[2] = new StepBackground();
@@ -231,12 +232,27 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
 
         // ── Низ: «Осталось выбрать…» и «← Назад / Далее · шаг →» ─────────────────────────────
 
+        void RefreshFrame()
+        {
+            if (ctx.Rules == null) return;
+            foreach (var name in new[] { "Header", "Bottom", "Missing" })
+            {
+                var old = transform.Find(name);
+                if (old == null) continue;
+                old.SetParent(null, false);
+                Destroy(old.gameObject);
+            }
+            BuildHeader();
+            BuildBottom(WizardFlow.Missing(ctx.File, ctx.Rules, step));
+        }
+
         void BuildBottom(List<string> missing)
         {
             if (missing.Count > 0)
             {
                 var line = SoftUi.Label(transform, "Осталось выбрать: " + string.Join(", ", missing),
                     SoftMetrics.SmallSize, ThemeRole.Mut, anchor: TextAnchor.MiddleCenter);
+                line.gameObject.name = "Missing";
                 var lrt = line.rectTransform;
                 lrt.anchorMin = new Vector2(0f, 0f); lrt.anchorMax = new Vector2(1f, 0f);
                 lrt.pivot = new Vector2(0.5f, 0f);

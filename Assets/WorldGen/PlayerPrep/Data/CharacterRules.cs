@@ -47,8 +47,9 @@ namespace WorldGen.PlayerPrep.Data
                     ToolIds = string.IsNullOrEmpty(c.ToolId) ? new List<string>() : new List<string> { c.ToolId },
                     EquipmentOptions = new List<EquipmentOptionDef>
                     {
-                        new EquipmentOptionDef { Id = "A", Gold = 0 },
-                        new EquipmentOptionDef { Id = "B", Gold = 50 },
+                        // Своей предыстории готового набора нет: единственный вариант — 50 зм на покупки.
+                        // Он под id «A», потому что «A» выбран по умолчанию (EquipmentChoiceOf).
+                        new EquipmentOptionDef { Id = "A", Gold = 50 },
                     }
                 };
             }

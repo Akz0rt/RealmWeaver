@@ -24,7 +24,7 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
             h.childControlWidth = true; h.childControlHeight = true;
             h.childForceExpandWidth = false; h.childForceExpandHeight = false;
             var name = SoftUi.Field(row, f.Name, placeholder: "Как зовут героя?");
-            name.onEndEdit.AddListener(v => { f.Name = v.Trim(); ctx.Rebuild(); });
+            name.onValueChanged.AddListener(v => { f.Name = v.Trim(); ctx.RefreshFrame(); });
             SoftUi.Hint(SoftUi.Button(row, "Случайное", () => { f.Name = NameOps.Random(r, f, ctx.Rng); ctx.Rebuild(); }),
                 "Имя из списка твоего вида. Жми, пока не понравится.");
 

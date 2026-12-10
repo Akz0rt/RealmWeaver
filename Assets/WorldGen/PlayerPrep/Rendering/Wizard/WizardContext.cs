@@ -17,6 +17,9 @@ namespace WorldGen.PlayerPrep.Rendering.Wizard
         public RulesData Rules;
         /// <summary>Перестроить текущий шаг и рамку (полоса, «Далее», «Осталось выбрать»).</summary>
         public Action Rebuild;
+        /// <summary>Перестроить только рамку (полосу шагов, «Осталось выбрать», «Далее»), не трогая тело.
+        /// Для полей ввода: пересборка тела при уходе фокуса съедала бы клик по «Далее».</summary>
+        public Action RefreshFrame;
         /// <summary>(заголовок, текст, onYes) — вопрос перед необратимым.</summary>
         public Action<string, string, Action> Confirm;
         /// <summary>Перейти на шаг (блоки «Обзора»).</summary>

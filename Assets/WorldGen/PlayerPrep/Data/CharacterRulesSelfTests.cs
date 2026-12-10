@@ -82,6 +82,19 @@ namespace WorldGen.PlayerPrep.Data
             Done(ok);
         }
 
+        [ContextMenu("Self-Test: своя предыстория по умолчанию даёт 50 зм")]
+        public void SelfTestCustomBackgroundDefaultGold()
+        {
+            var r = new RulesData { Id = "t", Title = "т", Attribution = "CC" };
+            var f = new CharacterFile { RulesId = "t", BackgroundId = CharacterRules.CustomId,
+                CustomBackground = new CustomBackground { Name = "Пастух" } };
+            int gold = WizardOps.StartingGold(f, r);
+            var options = ChoiceOps.EquipmentOptionsOf(CharacterRules.BackgroundOf(f, r));
+            bool ok = gold == 50 && options.All(o => o.Items.Count > 0 || o.Gold > 0);
+            if (!ok) Debug.LogError($"FAIL своя предыстория: золото {gold}, вариантов {options.Count}");
+            Done(ok);
+        }
+
         static void Done(bool ok, [System.Runtime.CompilerServices.CallerMemberName] string name = null)
         { if (ok) Debug.Log($"PASS {name}"); }
     }
