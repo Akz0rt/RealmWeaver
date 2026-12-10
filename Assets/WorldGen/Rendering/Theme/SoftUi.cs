@@ -306,6 +306,105 @@ namespace WorldGen.Rendering.Theme
             return stepper;
         }
 
+        // ── Выбор (мастер персонажа) ───────────────────────────────────────────────────────
+
+        /// <summary>Карточка варианта: заголовок + приглушённая строка под ним, справа сверху —
+        /// необязательный чип (кость хитов). Выбранная — заливка Selected (не золото). struck —
+        /// вариант, который дал бы дубль: строка цветом Disabled с припиской «пропадёт впустую»
+        /// (зачёркивания в LegacyRuntime нет). Ширину задаёт вызывающий.</summary>
+        public static Button ChoiceCard(Transform parent, string title, string subline, bool selected,
+                                        Action onClick, string badge = null, bool struck = false)
+        {
+            var rt = Node("Card_" + title, parent);
+            var fill = selected ? ThemeRole.Selected : ThemeRole.Panel2;
+            var img = Plate(rt.gameObject, fill, SoftMetrics.ControlRadius);
+            var btn = rt.gameObject.AddComponent<Button>();
+            btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            if (!selected) rt.gameObject.AddComponent<SoftHover>().Init(btn, img, ThemeRole.Panel2, ThemeRole.Elev);
+
+            var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(12, 12, 10, 10);
+            v.spacing = 2f;
+            v.childControlWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandWidth = true;
+            v.childForceExpandHeight = false;
+            var le = rt.gameObject.AddComponent<LayoutElement>();
+            le.minHeight = string.IsNullOrEmpty(subline) ? 40f : 58f;
+
+            var head = Node("Head", rt);
+            var h = head.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            h.spacing = 6f;
+            var t = Label(head, title, SoftMetrics.BodySize, ThemeRole.Txt, bold: true);
+            LayoutOf(t.gameObject).flexibleWidth = 1f;
+            if (!string.IsNullOrEmpty(badge)) Chip(head, badge);
+
+            if (!string.IsNullOrEmpty(subline))
+                Label(rt, struck ? subline + " · пропадёт впустую" : subline, SoftMetrics.SmallSize,
+                      struck ? ThemeRole.Disabled : ThemeRole.Mut);
+            return btn;
+        }
+
+        /// <summary>Маленькая метка: «советуем», «d10», «по согласованию с ДМ». Не золото.</summary>
+        public static RectTransform Chip(Transform parent, string text, ThemeRole fill = ThemeRole.Elev,
+                                         ThemeRole ink = ThemeRole.Mut)
+        {
+            var rt = Node("Chip_" + text, parent);
+            Plate(rt.gameObject, fill, SoftMetrics.CheckRadius);
+            var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(7, 7, 2, 2);
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            var le = rt.gameObject.AddComponent<LayoutElement>();
+            le.flexibleWidth = 0f;
+            Label(rt, text, SoftMetrics.LabelSize, ink, bold: true, anchor: TextAnchor.MiddleCenter)
+                .horizontalOverflow = HorizontalWrapMode.Overflow;
+            return rt;
+        }
+
+        /// <summary>Плашка «Уже получено…»: заголовок и перечень одной переносимой строкой
+        /// (в uGUI нет раскладки «потоком», а чипы рядами без неё обрезались бы).</summary>
+        public static RectTransform InfoPlate(Transform parent, string title, System.Collections.Generic.IEnumerable<string> items)
+        {
+            var rt = Node("Info", parent);
+            Plate(rt.gameObject, ThemeRole.Panel2, SoftMetrics.ControlRadius);
+            var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(12, 12, 10, 10);
+            v.spacing = 4f;
+            v.childControlWidth = true; v.childControlHeight = true;
+            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            Label(rt, title, SoftMetrics.SmallSize, ThemeRole.Txt, bold: true);
+            Label(rt, string.Join("   ·   ", items), SoftMetrics.SmallSize, ThemeRole.Mut);
+            return rt;
+        }
+
+        /// <summary>Пилюля-переключатель: навык, инструмент, характеристика. Выбранная — Selected.</summary>
+        public static Button Pill(Transform parent, string label, bool selected, Action onClick)
+        {
+            var rt = Node("Pill_" + label, parent);
+            var fill = selected ? ThemeRole.Selected : ThemeRole.Elev;
+            var img = Plate(rt.gameObject, fill, SoftMetrics.SegmentRadius);
+            var btn = rt.gameObject.AddComponent<Button>();
+            btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            if (!selected) rt.gameObject.AddComponent<SoftHover>().Init(btn, img, ThemeRole.Elev, ThemeRole.Selected);
+            var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(10, 10, 0, 0);
+            h.childAlignment = TextAnchor.MiddleCenter;
+            h.childControlWidth = true; h.childControlHeight = true;
+            h.childForceExpandWidth = false; h.childForceExpandHeight = true;
+            var le = rt.gameObject.AddComponent<LayoutElement>();
+            le.minHeight = le.preferredHeight = 28f;
+            Label(rt, label, SoftMetrics.SmallSize, selected ? ThemeRole.Txt : ThemeRole.Mut, bold: selected,
+                  anchor: TextAnchor.MiddleCenter).horizontalOverflow = HorizontalWrapMode.Overflow;
+            return btn;
+        }
+
         // ── Внутреннее ───────────────────────────────────────────────────────────────────────
 
         static void Square(Button b)
