@@ -119,10 +119,12 @@ namespace WorldGen.Rendering
             if (image == null) return;
             lastTheme = ThemeService.Current;
             colored = true;
-            // Light theme → dark shadow; dark theme → subtle light glow.
-            image.color = ThemeService.Current == ThemeMode.Light
-                ? new Color(0f, 0f, 0f, 0.5f)
-                : new Color(1f, 1f, 1f, 0.16f);
+            // Тень темы (shadow-float) во всех трёх темах, и в Ночном столе тоже: макет даёт там
+            // чёрную тень, а не прежнее светлое свечение. Прозрачность вдвое: спрайт тени мягко
+            // гаснет к краю, и токенная 0.25 на нём читалась бы едва-едва.
+            var c = ThemeService.Get(ThemeRole.ShadowFloat);
+            c.a = Mathf.Min(1f, c.a * 2f);
+            image.color = c;
         }
     }
 }

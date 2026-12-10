@@ -448,7 +448,7 @@ namespace WorldGen.Rendering
             switch (kind)
             {
                 case BarActionKind.Primary: back = ThemeRole.Accent; ink = ThemeRole.AccentInk; break;
-                case BarActionKind.Danger: back = ThemeRole.AccentSoft; ink = ThemeRole.DangerInk; break;
+                case BarActionKind.Danger: back = ThemeRole.Danger; ink = ThemeRole.DangerInk; break; // DangerInk = on-danger
                 default: back = ThemeRole.Elev; ink = ThemeRole.Txt; break;
             }
             ThemeService.Tag(img, back);

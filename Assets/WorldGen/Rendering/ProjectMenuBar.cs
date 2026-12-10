@@ -545,12 +545,18 @@ namespace WorldGen.Rendering
 
             if (kind == MenuKind.View)
             {
-                popupRect.sizeDelta = new Vector2(190f, 52f);
-                AddPopupAction(actionsPopupGO.transform, ThemeService.Current == ThemeMode.Dark ? "Светлая тема" : "Тёмная тема", () =>
+                // Три темы, как в макете d13: у текущей — галочка. Пункт высотой 26 (см. размер при двух).
+                popupRect.sizeDelta = new Vector2(190f, 26f * 4f);
+                foreach (ThemeMode theme in System.Enum.GetValues(typeof(ThemeMode)))
                 {
-                    CloseActionsPopup();
-                    ThemeService.ApplyTheme(ThemeService.Current == ThemeMode.Dark ? ThemeMode.Light : ThemeMode.Dark);
-                });
+                    var t = theme;
+                    string mark = ThemeService.Current == t ? "• " : "   ";  // ✓ в LegacyRuntime может не найтись
+                    AddPopupAction(actionsPopupGO.transform, "Тема: " + mark + ThemePalette.DisplayName(t), () =>
+                    {
+                        CloseActionsPopup();
+                        ThemeService.ApplyTheme(t);
+                    });
+                }
                 AddPopupAction(actionsPopupGO.transform, DisplayModeService.IsWindowed ? "Полноэкранный режим" : "Оконный режим", () =>
                 {
                     CloseActionsPopup();

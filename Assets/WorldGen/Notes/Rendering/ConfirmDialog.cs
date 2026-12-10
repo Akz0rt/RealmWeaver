@@ -240,9 +240,9 @@ namespace WorldGen.Notes.Rendering
             text.font = font;
             text.fontSize = 12;
             text.alignment = TextAnchor.MiddleCenter;
-            // Gold accent → theme ink; red danger → white (its red is theme-independent); else normal text.
+            // Accent → on-accent; danger → on-danger (в Ночном столе красный светлый, белое на нём не читается).
             if (role == ThemeRole.Accent) ThemeService.Tag(text, ThemeRole.AccentInk);
-            else if (role == ThemeRole.Danger) text.color = Color.white;
+            else if (role == ThemeRole.Danger) ThemeService.Tag(text, ThemeRole.DangerInk);
             else ThemeService.Tag(text, ThemeRole.Txt);
             var tr = textGO.GetComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
