@@ -421,6 +421,8 @@ namespace WorldGen.Workspace.Rendering
             wh.padding = new RectOffset(10, 10, 0, 6);
             wh.childControlWidth = true; wh.childControlHeight = true;
             wh.childForceExpandWidth = true; wh.childForceExpandHeight = true;
+            // гибкость 0: иначе обёртка (forceExpand) делила остаток высоты со списком и раздувалась
+            SoftUi.LayoutOf(wrap.gameObject).flexibleHeight = 0f;
             AddActionButton(wrap, "+ Группа", ActionBarHeight, SoftMetrics.BodySize,
                 TextAnchor.MiddleLeft, 10f, CreateGroupWithFirstPage);
             createGroupGO = wrap.gameObject;
@@ -483,7 +485,9 @@ namespace WorldGen.Workspace.Rendering
             var hover = go.AddComponent<SoftHover>();
             hover.Init(btn, img, ThemeRole.SpineRaised, ThemeRole.SpineRaised);
             hover.SetNormalAlpha(0f);
-            go.AddComponent<LayoutElement>().preferredHeight = height;
+            var ale = go.AddComponent<LayoutElement>();
+            ale.minHeight = ale.preferredHeight = height;
+            ale.flexibleHeight = 0f;
 
             var text = SoftUi.Label(go.transform, label, fontSize, ThemeRole.SpineLink, anchor: alignment);
             var textRect = text.rectTransform;
