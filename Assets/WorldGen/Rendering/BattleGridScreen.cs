@@ -180,11 +180,14 @@ namespace WorldGen.Rendering
         // Width/Height stepper readouts. Not covered by view.OnChanged's Persist/RefreshDoors pair (those
         // are model-level); wired in separately (Bind, and view.OnChanged below) since this is purely this
         // screen's own toolbar chrome reflecting view.Buffer's CURRENT dimensions.
+        Text gridPill;
+
         void RefreshSizeLabels()
         {
             if (view == null || view.Buffer == null) return;
             if (widthLabel != null) widthLabel.text = view.Buffer.Width.ToString();
             if (heightLabel != null) heightLabel.text = view.Buffer.Height.ToString();
+            if (gridPill != null) gridPill.text = $"1 клетка = 5 фт · сетка {view.Buffer.Width} × {view.Buffer.Height}";
         }
 
         void RequestResize(int newWidth, int newHeight)
@@ -290,23 +293,30 @@ namespace WorldGen.Rendering
             sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
             sr.pivot = new Vector2(0.5f, 1f); sr.sizeDelta = new Vector2(0f, StripHeight); sr.anchoredPosition = Vector2.zero;
             var stripBg = strip.AddComponent<Image>();
-            ThemeService.Tag(stripBg, ThemeRole.Panel2);
+            ThemeService.Tag(stripBg, ThemeRole.Panel);
+            var line = new GameObject("BottomLine", typeof(RectTransform), typeof(Image));
+            line.transform.SetParent(strip.transform, false);
+            var lr = (RectTransform)line.transform;
+            lr.anchorMin = new Vector2(0f, 0f); lr.anchorMax = new Vector2(1f, 0f); lr.pivot = new Vector2(0.5f, 0f);
+            lr.sizeDelta = new Vector2(0f, 1f); lr.anchoredPosition = Vector2.zero;
+            line.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(line.GetComponent<Image>(), ThemeRole.Border);
 
             var backGO = new GameObject("Back");
             backGO.transform.SetParent(strip.transform, false);
             var backImg = backGO.AddComponent<Image>();
-            ThemeService.Tag(backImg, ThemeRole.Elev);
+            ThemeService.Tag(backImg, ThemeRole.Panel, 0f);   // тихая кнопка (e23)
             var backBtn = backGO.AddComponent<Button>();
             backBtn.targetGraphic = backImg;
             backBtn.onClick.AddListener(() => OnCloseRequested?.Invoke());
             var backRect = backGO.GetComponent<RectTransform>();
             backRect.anchorMin = new Vector2(0f, 0.5f); backRect.anchorMax = new Vector2(0f, 0.5f);
             backRect.pivot = new Vector2(0f, 0.5f); backRect.sizeDelta = new Vector2(110f, 28f); backRect.anchoredPosition = new Vector2(12f, 0f);
-            var backLbl = MakeText(backGO.transform, "← Назад", 12, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var backLbl = MakeText(backGO.transform, "← Назад", SoftMetrics.BodySize, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleLeft);
             Stretch(backLbl.rectTransform); backLbl.raycastTarget = false;
 
             // Placeholder text only — RefreshTitle replaces it once Bind gives us a room to name.
-            titleLabel = MakeText(strip.transform, "", 14, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleLeft);
+            titleLabel = MakeText(strip.transform, "", 18, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleLeft);
             var tr = titleLabel.rectTransform;
             tr.anchorMin = new Vector2(0f, 0.5f); tr.anchorMax = new Vector2(0f, 0.5f);
             tr.pivot = new Vector2(0f, 0.5f); tr.anchoredPosition = new Vector2(134f, 0f); tr.sizeDelta = new Vector2(420f, 28f);
@@ -314,7 +324,7 @@ namespace WorldGen.Rendering
 
         void BuildBody(Transform parent)
         {
-            const float sidebarWidth = 260f;
+            const float sidebarWidth = 300f;   // e23
 
             var body = new GameObject("Body", typeof(RectTransform));
             body.transform.SetParent(parent, false);
@@ -326,9 +336,9 @@ namespace WorldGen.Rendering
             mapGO.transform.SetParent(body.transform, false);
             var mapArea = mapGO.GetComponent<RectTransform>();
             mapArea.anchorMin = new Vector2(0f, 0f); mapArea.anchorMax = new Vector2(1f, 1f);
-            mapArea.offsetMin = new Vector2(12f, 12f); mapArea.offsetMax = new Vector2(-(sidebarWidth + 18f), -12f);
+            mapArea.offsetMin = Vector2.zero; mapArea.offsetMax = new Vector2(-sidebarWidth, 0f);
             var mapBg = mapGO.AddComponent<Image>();
-            ThemeService.Tag(mapBg, ThemeRole.Panel2); mapBg.raycastTarget = true;
+            ThemeService.Tag(mapBg, ThemeRole.Bg); mapBg.raycastTarget = true;
             mapGO.AddComponent<RectMask2D>();   // clip the grid texture/overlay to its own panel
 
             // One interaction host stretched over MapArea, carrying BOTH the controller and the renderer:
@@ -354,9 +364,31 @@ namespace WorldGen.Rendering
             sidebarGO.transform.SetParent(body.transform, false);
             var sidebar = sidebarGO.GetComponent<RectTransform>();
             sidebar.anchorMin = new Vector2(1f, 0f); sidebar.anchorMax = new Vector2(1f, 1f);
-            sidebar.offsetMin = new Vector2(-(sidebarWidth + 12f), 12f); sidebar.offsetMax = new Vector2(-12f, -12f);
+            sidebar.offsetMin = new Vector2(-sidebarWidth, 0f); sidebar.offsetMax = Vector2.zero;
             var sidebarBg = sidebarGO.AddComponent<Image>();
-            ThemeService.Tag(sidebarBg, ThemeRole.Elev); sidebarBg.raycastTarget = false;
+            ThemeService.Tag(sidebarBg, ThemeRole.Panel); sidebarBg.raycastTarget = false;
+            var edge = new GameObject("LeftLine", typeof(RectTransform), typeof(Image));
+            edge.transform.SetParent(sidebarGO.transform, false);
+            var er = (RectTransform)edge.transform;
+            er.anchorMin = new Vector2(0f, 0f); er.anchorMax = new Vector2(0f, 1f); er.pivot = new Vector2(0f, 0.5f);
+            er.sizeDelta = new Vector2(1f, 0f); er.anchoredPosition = Vector2.zero;
+            edge.GetComponent<Image>().raycastTarget = false;
+            ThemeService.Tag(edge.GetComponent<Image>(), ThemeRole.Border);
+
+            // Плашка внизу слева (e23): масштаб клетки и размер сетки.
+            var pillGO = new GameObject("GridPill", typeof(RectTransform));
+            pillGO.transform.SetParent(mapGO.transform, false);
+            var pr = (RectTransform)pillGO.transform;
+            pr.anchorMin = pr.anchorMax = new Vector2(0f, 0f); pr.pivot = new Vector2(0f, 0f);
+            pr.anchoredPosition = new Vector2(16f, 14f);
+            SoftUi.Plate(pillGO, ThemeRole.Panel, 13).raycastTarget = false;
+            var ph = pillGO.AddComponent<HorizontalLayoutGroup>();
+            ph.padding = new RectOffset(12, 12, 5, 5);
+            ph.childControlWidth = true; ph.childControlHeight = true;
+            pillGO.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            pillGO.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            gridPill = MakeText(pillGO.transform, "", SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Normal, TextAnchor.MiddleLeft);
+            gridPill.raycastTarget = false;
 
             BuildToolbar(sidebar);
         }
@@ -388,8 +420,8 @@ namespace WorldGen.Rendering
             var contentGO = new GameObject("Content", typeof(RectTransform));
             contentGO.transform.SetParent(viewportGO.transform, false);
             var vlg = contentGO.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f;
-            vlg.padding = new RectOffset(10, 10, 10, 10);
+            vlg.spacing = 16f;
+            vlg.padding = new RectOffset(16, 16, 16, 16);
             vlg.childControlWidth = true; vlg.childForceExpandWidth = true;
             vlg.childControlHeight = true; vlg.childForceExpandHeight = false;
             contentGO.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -415,10 +447,10 @@ namespace WorldGen.Rendering
         void BuildMaterialsSection(Transform parent)
         {
             var sec = AddSection(parent, "MaterialsSection");
-            AddCaption(sec.transform, "МАТЕРИАЛ");
+            AddCaption(sec.transform, "Материал");
             foreach (var opt in MaterialOptions)
             {
-                var row = AddRow(sec.transform, $"Mat_{opt.cell}", 24f, 0f);
+                var row = AddRow(sec.transform, $"Mat_{opt.cell}", 32f, 0f);
                 AddMaterialButton(row.transform, opt);
             }
         }
@@ -440,10 +472,10 @@ namespace WorldGen.Rendering
         void BuildToolsSection(Transform parent)
         {
             var sec = AddSection(parent, "ToolsSection");
-            AddCaption(sec.transform, "ИНСТРУМЕНТ");
+            AddCaption(sec.transform, "Инструмент");
             foreach (var opt in ToolOptions)
             {
-                var row = AddRow(sec.transform, $"Tool_{opt.tool}", 24f, 0f);
+                var row = AddRow(sec.transform, $"Tool_{opt.tool}", 32f, 0f);
                 bool active = view.Tool == opt.tool;
                 var (img, lbl) = AddSelectableButton(row.transform, opt.label, active, () => SetTool(opt.tool));
                 toolButtons.Add((opt.tool, img, lbl));
@@ -460,8 +492,8 @@ namespace WorldGen.Rendering
         void BuildBrushSizeSection(Transform parent)
         {
             brushSizeSection = AddSection(parent, "BrushSizeSection");
-            AddCaption(brushSizeSection.transform, "РАЗМЕР КИСТИ");
-            var row = AddRow(brushSizeSection.transform, "BrushSizeRow", 26f, 4f);
+            AddCaption(brushSizeSection.transform, "Размер кисти");
+            var row = AddRow(brushSizeSection.transform, "BrushSizeRow", 32f, 4f);
             foreach (int size in new[] { 1, 3, 5 })
             {
                 bool active = view.BrushSize == size;
@@ -480,7 +512,7 @@ namespace WorldGen.Rendering
         void BuildSizeSection(Transform parent)
         {
             var sec = AddSection(parent, "SizeSection");
-            AddCaption(sec.transform, "РАЗМЕР СЕТКИ");
+            AddCaption(sec.transform, "Размер сетки");
             widthLabel = BuildSizeStepper(sec.transform, "Ширина",
                 delta => RequestResize(view.Buffer.Width + delta, view.Buffer.Height));
             heightLabel = BuildSizeStepper(sec.transform, "Высота",
@@ -490,7 +522,8 @@ namespace WorldGen.Rendering
         void BuildRegenSection(Transform parent)
         {
             var sec = AddSection(parent, "RegenSection");
-            AddFullWidthButton(sec.transform, "Пересобрать", ThemeRole.Accent, RequestRegenerate);
+            AddInfo(sec.transform, "Уменьшение сетки спросит, сколько клеток пропадёт.");
+            AddFullWidthButton(sec.transform, "Пересобрать…", ThemeRole.Panel2, RequestRegenerate);
         }
 
         // ── Small builder primitives (self-contained, mirrors DungeonEditorScreen/DungeonInspectorPanel) ──
@@ -521,9 +554,16 @@ namespace WorldGen.Rendering
 
         Text AddCaption(Transform parent, string text)
         {
-            var t = MakeText(parent, text, 10, ThemeRole.Mut, FontStyle.Bold, TextAnchor.UpperLeft);
+            var t = MakeText(parent, text, SoftMetrics.SmallSize, ThemeRole.Mut, FontStyle.Bold, TextAnchor.UpperLeft);
             t.raycastTarget = false;
             return t;
+        }
+
+        void AddInfo(Transform parent, string text)
+        {
+            var t = MakeText(parent, text, SoftMetrics.CaptionSize, ThemeRole.Mut, FontStyle.Normal, TextAnchor.UpperLeft);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.raycastTarget = false;
         }
 
         // Shares row width equally with sibling buttons (flexibleWidth=1) — used for material/tool/brush
@@ -532,21 +572,26 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject($"Sel_{label}");
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
+            // rw-row (e23): подпись слева, выбранная строка — Selected
+            var img = SoftUi.Plate(go, ThemeRole.Panel2, SoftMetrics.SegmentRadius);
             go.AddComponent<LayoutElement>().flexibleWidth = 1f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick());
-            var lbl = MakeText(go.transform, label, 11, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            bool numeric = label.Length <= 2;
+            var lbl = MakeText(go.transform, label, SoftMetrics.BodySize, ThemeRole.Txt, FontStyle.Normal,
+                               numeric ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft);
             Stretch(lbl.rectTransform); lbl.raycastTarget = false;
+            if (!numeric) lbl.rectTransform.offsetMin = new Vector2(12f, 0f);
             Retint(img, lbl, active);
             return (img, lbl);
         }
 
         void Retint(Image img, Text lbl, bool active)
         {
-            ThemeService.Tag(img, active ? ThemeRole.AccentSoft : ThemeRole.Elev);
-            ThemeService.Tag(lbl, active ? ThemeRole.AccentInk : ThemeRole.Txt);
+            if (active) ThemeService.Tag(img, ThemeRole.Selected);
+            else ThemeService.Tag(img, ThemeRole.Panel2, 0f);
+            ThemeService.Tag(lbl, active ? ThemeRole.OnSelected : ThemeRole.Txt);
         }
 
         // ◄ value ► stepper for the grid's width/height; returns the value Text so the caller can refresh
@@ -577,9 +622,8 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject($"Step_{label}");
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, ThemeRole.Elev);
-            go.AddComponent<LayoutElement>().preferredWidth = 24f;
+            var img = SoftUi.Plate(go, ThemeRole.Panel2, 6);
+            go.AddComponent<LayoutElement>().preferredWidth = 26f;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick());
@@ -591,13 +635,13 @@ namespace WorldGen.Rendering
         {
             var go = new GameObject($"Btn_{label}");
             go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            ThemeService.Tag(img, bgRole);
-            go.AddComponent<LayoutElement>().preferredHeight = 30f;
+            var img = SoftUi.Plate(go, bgRole, SoftMetrics.ControlRadius);
+            go.AddComponent<LayoutElement>().preferredHeight = SoftMetrics.ControlHeight;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(() => onClick());
-            var lbl = MakeText(go.transform, label, 12, ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var lbl = MakeText(go.transform, label, SoftMetrics.BodySize,
+                               bgRole == ThemeRole.Accent ? ThemeRole.AccentInk : ThemeRole.Txt, FontStyle.Bold, TextAnchor.MiddleCenter);
             Stretch(lbl.rectTransform); lbl.raycastTarget = false;
         }
 
