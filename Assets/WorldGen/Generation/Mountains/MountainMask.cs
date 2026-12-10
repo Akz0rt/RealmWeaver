@@ -128,6 +128,59 @@ namespace WorldGen.Generation.Mountains
             return mask;
         }
 
+        /// <summary>
+        /// То же, что FromPolygons, но сетка выровнена по НАЧАЛУ МИРА: ячейка k покрывает
+        /// [k·cell, (k+1)·cell], и рамка лишь выбирает, какие ячейки хранить. Поэтому поле D в точке
+        /// мира не зависит от того, где рамка началась, — а на этом стоит детерминизм расстановки
+        /// v2 (тот же рельеф → те же горы) и локальность пересчёта.
+        ///
+        /// Потолок на число ячеек только УДВАИВАЕТ шаг: при ×1,5, как у FromPolygons, сетка
+        /// перестала бы совпадать с мировой.
+        /// </summary>
+        public static MountainMask FromPolygonsAligned(IReadOnlyList<IReadOnlyList<Vector2>> polygons,
+                                                       float cell, int padCells, int maxCells = 4_000_000)
+        {
+            if (polygons == null || polygons.Count == 0) return null;
+
+            float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+            foreach (var poly in polygons)
+            {
+                if (poly == null) continue;
+                foreach (var p in poly)
+                {
+                    if (p.X < minX) minX = p.X;
+                    if (p.Y < minY) minY = p.Y;
+                    if (p.X > maxX) maxX = p.X;
+                    if (p.Y > maxY) maxY = p.Y;
+                }
+            }
+            if (float.IsInfinity(minX)) return null;
+
+            cell = Math.Max(1e-4f, cell);
+            int ix0, iy0, w, h;
+            while (true)
+            {
+                ix0 = (int)Math.Floor(minX / cell) - padCells;
+                iy0 = (int)Math.Floor(minY / cell) - padCells;
+                w = (int)Math.Ceiling(maxX / cell) + padCells - ix0 + 1;
+                h = (int)Math.Ceiling(maxY / cell) + padCells - iy0 + 1;
+                if ((long)w * h <= maxCells || w <= 4 || h <= 4) break;
+                cell *= 2f;
+            }
+            var mask = new MountainMask
+            {
+                W = w,
+                H = h,
+                Cell = cell,
+                Ox = ix0 * cell,
+                Oy = iy0 * cell,
+                Cells = new byte[w * h],
+            };
+            foreach (var poly in polygons) mask.FillPolygon(poly);
+            return mask;
+        }
+
         /// <summary>Сетка по габаритам с полем и потолком на число ячеек. Общая для обоих входов —
         /// мазка и клеток карты.</summary>
         static MountainMask Allocate(float minX, float minY, float maxX, float maxY,
