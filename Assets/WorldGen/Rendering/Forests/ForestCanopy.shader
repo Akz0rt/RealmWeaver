@@ -140,7 +140,7 @@ Shader "WorldGen/ForestCanopy"
             float ClipDepth(float4 c)
             {
                 float d = c.z / c.w;
-                #if UNITY_NEAR_CLIP_VALUE < 0
+                #if defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES) || defined(SHADER_API_GLES3)
                 d = d * 0.5 + 0.5;
                 #endif
                 return d;
