@@ -20,6 +20,75 @@ namespace MountainHarness
             PacerHoldsEachStageMinimum();
             PacerWaitsForSlowStage();
             PacerNotDoneWithoutFinish();
+            Console.WriteLine("Показ создания мира — кадры и растр:");
+            LandRevealFollowsT();
+            BiomesEndOnMapColors();
+            LakeDiffersFromSea();
+            RasterAndCoast();
+        }
+
+        static ShowcasePalette TestPalette()
+        {
+            var p = new ShowcasePalette
+            {
+                Sea = 0x3060A0FF, SeaDeep = 0x102040FF, Lake = 0x40A0C0FF, Land = 0xD0C8A6FF, Grid = 0x202020FF,
+                Ink = 0x101010FF, Cold = 0x8090C0FF, Warm = 0xC09060FF, Dry = 0xC0B070FF, Wet = 0x507050FF,
+                Biome = new uint[32]
+            };
+            for (int i = 0; i < p.Biome.Length; i++) p.Biome[i] = 0x10203000u + (uint)(i * 0x050301) * 0x100u | 0xFFu;
+            return p;
+        }
+
+        /// <summary>Этап «суша»: t=0 — всё море, t=1 — вся суша проявлена, вода — море.
+        /// Мутант: «сравнение Reveal >= t».</summary>
+        static void LandRevealFollowsT()
+        {
+            var pal = TestPalette();
+            var s = new ShowcaseSnapshot { Stage = ShowcaseStage.Land, Water = new byte[] { 0, 0, 1 }, Reveal = new float[] { 0.2f, 1f, 1f } };
+            var a = new uint[3]; var b = new uint[3]; var m = new uint[3];
+            ShowcaseFrames.CellColors(s, null, 0f, false, 0f, pal, a);
+            ShowcaseFrames.CellColors(s, null, 1f, false, 0f, pal, b);
+            ShowcaseFrames.CellColors(s, null, 0.5f, false, 0f, pal, m);
+            Check("показ: на этапе «суша» клетки проявляются по порядку",
+                  a.All(c => c == pal.Sea) && b[0] == pal.Land && b[1] == pal.Land && b[2] == pal.Sea && m[0] == pal.Land && m[1] == pal.Sea,
+                  $"t0 {string.Join(",", a.Select(c => c.ToString("X8")))} t1 {string.Join(",", b.Select(c => c.ToString("X8")))}");
+        }
+
+        /// <summary>Конец этапа «биомы» — ровно цвета карты: суша с фактурой 0,25 = цвет биома, озеро = Lake.
+        /// Мутант: «рельеф не обнулён при 0,25».</summary>
+        static void BiomesEndOnMapColors()
+        {
+            var pal = TestPalette();
+            var prev = new ShowcaseSnapshot { Stage = ShowcaseStage.Climate, Water = new byte[] { 0, 2 }, Warmth = new[] { 0.8f, 0.5f }, Moisture = new[] { 0.3f, 0.5f } };
+            var s = new ShowcaseSnapshot { Stage = ShowcaseStage.Biomes, Water = new byte[] { 0, 2 }, Reveal = new[] { 0f, 1f },
+                Biome = new[] { Biome.Savanna, Biome.Lake }, Relief = new[] { 0.25f, 0f }, Warmth = new[] { 0.8f, 0.5f } };
+            var o = new uint[2];
+            ShowcaseFrames.CellColors(s, prev, 1f, false, 0f, pal, o);
+            Check("показ: конец этапа «биомы» — цвета как на карте",
+                  o[0] == pal.Biome[(int)Biome.Savanna] && o[1] == pal.Lake, $"{o[0]:X8} vs {pal.Biome[(int)Biome.Savanna]:X8}, озеро {o[1]:X8}");
+        }
+
+        /// <summary>Этап «вода», t=1: озеро другого цвета, чем море. Мутант: «озеро красится как море».</summary>
+        static void LakeDiffersFromSea()
+        {
+            var pal = TestPalette();
+            var s = new ShowcaseSnapshot { Stage = ShowcaseStage.Water, Water = new byte[] { 1, 2, 0 }, Reveal = new[] { 1f, 1f, 0f } };
+            var o = new uint[3];
+            ShowcaseFrames.CellColors(s, null, 1f, false, 0f, pal, o);
+            Check("показ: озеро отличается от моря", o[1] == pal.Lake && o[0] != o[1] && o[2] == pal.Land, $"{o[0]:X8} {o[1]:X8} {o[2]:X8}");
+        }
+
+        /// <summary>Два квадрата: суша слева, вода справа, растр 20×10. Берег — последний столбец суши.
+        /// Мутант: «берег со стороны воды».</summary>
+        static void RasterAndCoast()
+        {
+            var land = new VoronoiCell(0, new Vector2(5, 5)) { Polygon = new List<Vector2> { new(0, 0), new(10, 0), new(10, 10), new(0, 10) } };
+            var sea = new VoronoiCell(1, new Vector2(15, 5)) { Polygon = new List<Vector2> { new(10, 0), new(20, 0), new(20, 10), new(10, 10) } };
+            var ids = ShowcaseFrames.RasterCellIds(new[] { land, sea }, 20f, 10f, 20, 10);
+            var coast = ShowcaseFrames.CoastPixels(ids, 20, 10, new byte[] { 0, 1 });
+            bool rasterOk = Enumerable.Range(0, 200).All(p => ids[p] == ((p % 20) < 10 ? 0 : 1));
+            bool coastOk = Enumerable.Range(0, 200).All(p => coast[p] == ((p % 20) == 9));
+            Check("показ: растр клеток и береговые пиксели со стороны суши", rasterOk && coastOk, $"растр {rasterOk}, берег {coastOk}");
         }
 
         static ShowcaseSnapshot Snap(ShowcaseStage st) => new ShowcaseSnapshot { Stage = st };
