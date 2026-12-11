@@ -90,8 +90,9 @@ namespace WorldGen.Generation.Mountains
             float invW = 1f / L.WidthPx, invH = 1f / L.HeightPx;
             int tiers = MountainSettings.Tiers;
 
-            foreach (var m in placed)
+            for (int q = 0; q < placed.Count; q++)   // не foreach: перечислитель интерфейса — мусор
             {
+                var m = placed[q];
                 float baseZ = -m.BaseY;
                 float mx = 2f * m.HalfWidth * k, mz = m.Height * k;
                 float x0 = m.X - m.HalfWidth - mx, x1 = m.X + m.HalfWidth + mx;

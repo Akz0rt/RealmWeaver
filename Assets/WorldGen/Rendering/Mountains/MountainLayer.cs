@@ -77,12 +77,8 @@ namespace WorldGen.Rendering.Mountains
         const string AtlasShader = "WorldGen/MountainAtlas";
         const string AtlasResource = "Mountains/mountain-atlas";
 
-        // Горы v2: меш на массив. Ключ — набор клеток массива; правка пересчитывает и заливает
-        // заново только свой массив, остальные меши не трогаются.
-        readonly Dictionary<ulong, MeshFilter> pieces = new Dictionary<ulong, MeshFilter>();
         Material atlasMaterial;
         Texture2D atlasTexture;
-        int v2Mountains;
 
         Transform container;
         Material material;
@@ -102,10 +98,9 @@ namespace WorldGen.Rendering.Mountains
         /// <summary>Итог одного пересчёта: и геометрия, и готовые массивы меша.</summary>
         sealed class Batch
         {
-            // Горы v2: только посчитанные заново массивы + полный список живых ключей.
+            // Горы v2: сам ответ лежит в движке (MountainWorld.DirtyTiles); Reset — новая карта.
             public bool V2;
-            public Dictionary<ulong, MountainQuadData> Fresh;
-            public HashSet<ulong> Live;
+            public bool Reset;
 
             public List<MountainShape> Shapes;
             public MountainMeshData Data;
@@ -288,6 +283,12 @@ namespace WorldGen.Rendering.Mountains
                 Rebuild();
             }
 
+            if (fullAt > 0f && pending == null && !queued && !LegacyPath && Time.realtimeSinceStartup >= fullAt)
+            {
+                fullAt = -1f;
+                StartComputeV2(forceFull: true);
+            }
+
             if (pending == null || !pending.IsCompleted) return;
 
             var finished = pending;
@@ -425,7 +426,8 @@ namespace WorldGen.Rendering.Mountains
         /// он обошёлся, и заметить, что крошка упёрлась в потолок.</summary>
         public string LastCost()
         {
-            if (!LegacyPath) return $"горы v2: гор {v2Mountains}, массивов {pieces.Count}";
+            if (!LegacyPath) return world == null ? "горы v2: ещё не считались"
+                : $"горы v2: гор {world.MountainCount}, тайлов {world.TileCount}, последний пересчёт {(world.LastWasLocal ? "под кистью" : "полный")}";
             var data = meshData;
             return $"гор {data.Mountains}, вершин {data.Verts.Count}, треугольников {data.Tris.Count / 3}, "
                  + $"крошки {data.GritMarks}{(data.GritCapped ? " (упёрлась в потолок)" : "")}";
@@ -475,7 +477,7 @@ namespace WorldGen.Rendering.Mountains
         public void LandSnapshotChanged() => landStamp++;
         int LandStamp() => landStamp;
 
-        // ── горы v2 (шаг 3): расстановка по полю расстояний + атлас ────────────────────────────
+        // ── горы v2: весь мир сразу, пересчёт под кистью (MountainWorld) ───────────────────────
 
         /// <summary>Переключатель «старые / новые горы» сменился: сносим слой целиком и считаем
         /// заново. Зовёт пункт меню редактора.</summary>
@@ -483,57 +485,87 @@ namespace WorldGen.Rendering.Mountains
         {
             if (container != null) KillContainer(container);
             container = null; body = null;
-            pieces.Clear();
+            tileFilters = null;
             cache.Clear(); cacheSignature = null; lastShapes = null;
-            v2Signature = null;
+            worldCells = null; worldLandSignature = null;
             Rebuild();
         }
 
-        string v2Signature;
+        // Движок трогает только фоновый счёт, а между счётами — Apply на главном потоке: счёт всегда
+        // один за раз (pending), поэтому делить его не с кем.
+        MountainWorld world;
+        object worldCells;          // список клеток, по которому построен растр: другой — новая карта
+        int worldCellCount;
+        object worldFirstPolygon, worldLastPolygon;
+        float worldMapHeight;
+        string worldLandSignature;
+        bool[] inputSnapshot;       // флаги «клетка — гора»: пишет главный поток, копирует фон
+        MeshFilter[] tileFilters;
+        readonly Batch worldBatch = new Batch { V2 = true };
+        float fullAt = -1f;         // когда рука замерла — полный пересчёт и тихая замена
 
-        void StartComputeV2()
+        /// <summary>Сколько ждать после последнего мазка до полного пересчёта.</summary>
+        const float SettleDelay = 0.4f;
+
+        void StartComputeV2(bool forceFull = false)
         {
-            var snapshot = SnapshotMassifs();
-            var isLand = onlyOnLand ? Renderer()?.BuildLandProbe() : null;
             var renderer = Renderer();
-            float maxZ = renderer != null ? renderer.mapHeight : 500f;
+            var cells = renderer != null ? renderer.Cells : null;
+            if (cells == null || cells.Count == 0) return;
 
-            // Глубина гор считается от границ карты, суша — от снимка: сменилось одно из двух —
-            // прежние меши не годятся, считаются все массивы.
-            string signature = $"{GeometrySignature()}|{maxZ}";
-            // Уже залитые массивы не считаем — но только живые: меш, снесённый вместе со слоем
-            // (пересборка кода в редакторе), иначе так и остался бы дырой.
-            var known = new HashSet<ulong>();
-            if (signature == v2Signature)
-                foreach (var pair in pieces) if (pair.Value != null) known.Add(pair.Key);
-            v2Signature = signature;
+            // Новая карта — новый растр клеток. Многоугольники собираются только тут: при мазке
+            // главный поток отдаёт одни флаги (раньше — многоугольники всех горных клеток).
+            // Список клеток рендер может и переиспользовать (очистил и заполнил заново) — поэтому
+            // сверяются ещё и сами многоугольники по краям списка.
+            bool reset = !ReferenceEquals(cells, worldCells) || cells.Count != worldCellCount
+                         || !ReferenceEquals(cells[0].Polygon, worldFirstPolygon)
+                         || !ReferenceEquals(cells[cells.Count - 1].Polygon, worldLastPolygon)
+                         || renderer.mapHeight != worldMapHeight || world == null;
+            List<IReadOnlyList<Vec2>> polygons = null;
+            if (reset)
+            {
+                polygons = new List<IReadOnlyList<Vec2>>(cells.Count);
+                for (int i = 0; i < cells.Count; i++) polygons.Add(cells[i].Polygon);
+                worldCells = cells; worldCellCount = cells.Count; worldMapHeight = renderer.mapHeight;
+                worldFirstPolygon = cells[0].Polygon; worldLastPolygon = cells[cells.Count - 1].Polygon;
+                world = world ?? new MountainWorld(PlacementParams.Default);
+                inputSnapshot = new bool[cells.Count];
+            }
 
+            string landSignature = GeometrySignature();
+            bool landChanged = reset || landSignature != worldLandSignature;
+            worldLandSignature = landSignature;
+            var isLand = landChanged && onlyOnLand ? renderer.BuildLandProbe() : null;
+
+            for (int i = 0; i < cells.Count; i++)
+            {
+                var cell = cells[i];
+                inputSnapshot[i] = !cell.EffectiveIsOcean && !cell.EffectiveIsLake
+                                   && cell.EffectiveElevation >= MountainElevation
+                                   && cell.Polygon != null && cell.Polygon.Count >= 3;
+            }
+
+            float mapHeight = worldMapHeight;
+            bool full = forceFull || landChanged || !Application.isPlaying;
+            worldBatch.Reset = reset;
             if (!Application.isPlaying)
             {
                 pending = null;
-                Apply(ComputeV2(snapshot, isLand, maxZ, known));
+                Apply(ComputeWorld(reset, polygons, mapHeight, landChanged, isLand, full));
                 return;
             }
-            pending = Task.Run(() => ComputeV2(snapshot, isLand, maxZ, known));
+            pending = Task.Run(() => ComputeWorld(reset, polygons, mapHeight, landChanged, isLand, full));
         }
 
-        /// <summary>Чистый счёт, можно из фона: маска v2 → расстановка → прямоугольники. Считаются
-        /// только массивы, которых ещё нет на карте.</summary>
-        static Batch ComputeV2(List<Massif> massifs, System.Func<Vec2, bool> isLand, float maxZ, HashSet<ulong> known)
+        /// <summary>Фон: без обращений к движку Unity и (кроме новой карты) без выделения памяти.</summary>
+        Batch ComputeWorld(bool reset, List<IReadOnlyList<Vec2>> polygons, float mapHeight,
+                           bool landChanged, System.Func<Vec2, bool> isLand, bool full)
         {
-            var fresh = new Dictionary<ulong, MountainQuadData>();
-            var live = new HashSet<ulong>();
-            var land = MountainQuads.LandInPlacementSpace(isLand);
-            foreach (var massif in massifs)
-            {
-                if (!live.Add(massif.Key) || known.Contains(massif.Key)) continue;
-                var data = new MountainQuadData();
-                var mask = MountainPlacement.BuildMask(MountainQuads.ToPlacementSpace(massif.Polygons), land);
-                if (mask != null)
-                    MountainQuads.Build(MountainPlacement.Place(mask, PlacementParams.Default), 0f, maxZ, data);
-                fresh[massif.Key] = data;
-            }
-            return new Batch { V2 = true, Fresh = fresh, Live = live };
+            if (reset) world.Reset(polygons, mapHeight);
+            if (landChanged) world.SetLand(isLand);
+            System.Array.Copy(inputSnapshot, world.Input, inputSnapshot.Length);
+            world.Update(full);
+            return worldBatch;
         }
 
         void ApplyV2(Batch batch)
@@ -542,25 +574,28 @@ namespace WorldGen.Rendering.Mountains
             EnsureContainer();
             if (container == null || !EnsureAtlasMaterial()) return;
 
-            var dead = new List<ulong>();
-            foreach (var key in pieces.Keys) if (!batch.Live.Contains(key)) dead.Add(key);
-            foreach (var key in dead) { KillPiece(pieces[key]); pieces.Remove(key); }
-
-            foreach (var pair in batch.Fresh)
+            if (batch.Reset || tileFilters == null || tileFilters.Length != world.TileCount)
             {
-                if (!pieces.TryGetValue(pair.Key, out var filter) || filter == null)
-                {
-                    filter = Part($"Массив {pair.Key:x16}", atlasMaterial);
-                    pieces[pair.Key] = filter;
-                }
-                UploadQuads(filter.sharedMesh, pair.Value);
-                filter.gameObject.SetActive(pair.Value.Count > 0);
+                if (tileFilters != null) foreach (var old in tileFilters) KillPiece(old);
+                tileFilters = new MeshFilter[world.TileCount];
             }
-
-            v2Mountains = 0;
-            foreach (var filter in pieces.Values)
-                if (filter != null && filter.sharedMesh != null) v2Mountains += filter.sharedMesh.vertexCount / 4;
+            foreach (int t in world.DirtyTiles)
+            {
+                var data = world.Tile(t);
+                var filter = tileFilters[t];
+                if (filter == null)
+                {
+                    if (data.Count == 0) continue;
+                    filter = tileFilters[t] = Part("Тайл " + t, atlasMaterial);
+                }
+                UploadQuads(filter.sharedMesh, data);
+                filter.gameObject.SetActive(data.Count > 0);
+            }
             PaintAtlasMaterial();
+
+            // Под кистью считалось локально — когда рука замрёт, пересчитать целиком (то, что
+            // локальный счёт приближает, — T в глубине и каскад отбора у кромки зоны).
+            if (world.LastWasLocal && Application.isPlaying) fullAt = Time.realtimeSinceStartup + SettleDelay;
         }
 
         static readonly VertexAttributeDescriptor[] QuadLayout =
@@ -664,7 +699,7 @@ namespace WorldGen.Rendering.Mountains
                 go.transform.SetParent(parent, false);
                 go.SetActive(visible);
                 container = go.transform;
-                pieces.Clear();   // меши массивов жили в прежнем слое
+                tileFilters = null;   // меши тайлов жили в прежнем слое
             }
 
             if (LegacyPath) body = body != null ? body : Part("Горы");
