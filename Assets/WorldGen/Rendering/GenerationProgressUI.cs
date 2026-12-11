@@ -14,6 +14,9 @@ namespace WorldGen.Rendering
     {
         public event Action OnCancelRequested;
 
+        /// <summary>Лист справа: показ стадий создания мира (заполняет MapScreenController.RunGeneration).</summary>
+        public GenerationSheetView Sheet { get; private set; }
+
         static readonly string[] StepLabels =
         {
             "Генерация высот", "Океаны и озёра", "Температура и влажность",
@@ -131,6 +134,7 @@ namespace WorldGen.Rendering
             SoftUi.Plate(sheet.gameObject, ThemeRole.MapOcean, 18).raycastTarget = false;
             InsetRing(sheet, 14f, 8, 1.5f, 0.55f);
             InsetRing(sheet, 20f, 6, 1f, 0.35f);
+            Sheet = new GenerationSheetView(sheet);   // живая картинка стадий создания мира
 
             SetStep(StepLabels[0], 0f);
         }
