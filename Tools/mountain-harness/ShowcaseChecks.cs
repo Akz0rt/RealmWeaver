@@ -16,6 +16,49 @@ namespace MountainHarness
             RevealNeverShowsWaterAsLand();
             ClimateDoesNotTouchCells();
             BiomesSnapshotIsCopy();
+            Console.WriteLine("Показ создания мира — темп:");
+            PacerHoldsEachStageMinimum();
+            PacerWaitsForSlowStage();
+            PacerNotDoneWithoutFinish();
+        }
+
+        static ShowcaseSnapshot Snap(ShowcaseStage st) => new ShowcaseSnapshot { Stage = st };
+
+        /// <summary>Все снимки пришли разом — этапы всё равно идут по секунде, экран ждёт доигрыша.
+        /// Мутант: «показываем последний пришедший».</summary>
+        static void PacerHoldsEachStageMinimum()
+        {
+            var p = new ShowcasePacer();
+            for (int k = 0; k < 5; k++) p.Arrive(Snap((ShowcaseStage)k), 0f);
+            p.MarkFinished(0f);
+            var a = p.Sample(0.5f); var b = p.Sample(1.5f); var c = p.Sample(4.5f);
+            Check("показ: каждый этап держится секунду, даже если все пришли разом",
+                  ShowcasePacer.MinStageSeconds == 1f && a.stage == ShowcaseStage.Land && b.stage == ShowcaseStage.Water
+                  && c.stage == ShowcaseStage.Coast && !p.Done(4.9f) && p.Done(5.0f) && p.Current.Stage == ShowcaseStage.Coast,
+                  $"0,5→{a.stage} 1,5→{b.stage} 4,5→{c.stage} done(4,9)={p.Done(4.9f)} done(5)={p.Done(5f)}");
+        }
+
+        /// <summary>Медленный этап: показ доигрывает текущий и ждёт («рябь»), потом идёт дальше.
+        /// Мутант: «waiting никогда не true».</summary>
+        static void PacerWaitsForSlowStage()
+        {
+            var p = new ShowcasePacer();
+            p.Arrive(Snap(ShowcaseStage.Land), 0f);
+            var a = p.Sample(2.0f);
+            p.Arrive(Snap(ShowcaseStage.Water), 3.0f);
+            var b = p.Sample(3.5f);
+            Check("показ: медленный этап — ждём с рябью, затем следующий с начала",
+                  a.stage == ShowcaseStage.Land && a.t == 1f && a.waiting
+                  && b.stage == ShowcaseStage.Water && Math.Abs(b.t - 0.5f) < 1e-4f && !b.waiting,
+                  $"2,0→{a.stage}/{a.t:F2}/{a.waiting} 3,5→{b.stage}/{b.t:F2}/{b.waiting}");
+        }
+
+        /// <summary>Без MarkFinished показ не кончается. Мутант: «Done без MarkFinished».</summary>
+        static void PacerNotDoneWithoutFinish()
+        {
+            var p = new ShowcasePacer();
+            for (int k = 0; k < 5; k++) p.Arrive(Snap((ShowcaseStage)k), 0f);
+            Check("показ: без конца отрисовки экран не закрывается", !p.Done(100f), "Done без MarkFinished");
         }
 
         /// <summary>Сетка 20×20 квадратных клеток (центры (i+0,5; j+0,5)), соседи по сторонам, углы общие.
