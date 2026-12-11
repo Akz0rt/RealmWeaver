@@ -21,6 +21,8 @@ namespace MountainHarness
             LocalMatchesFull();
             StrokeTouchesOnlyNearbyTiles();
             StrokeIsFastAndClean();
+            MountainsGrowOnReclaimedSea();
+            CoastRetreatUncoversMountains();
         }
 
         /// <summary>Полный пересчёт мира = эталон MountainPlacement на маске прототипа.
@@ -192,6 +194,79 @@ namespace MountainHarness
             Check("мир: мазок перезаливает ровно тайлы с изменившимися горами, и они рядом",
                   world.LastWasLocal && want.Count > 0 && got.SetEquals(want) && far == 0,
                   $"помечено {got.Count}, поменялось {want.Count} из {world.TileCount}, дальних гор {far}, локально {world.LastWasLocal}");
+        }
+
+        /// <summary>Кисть гор по морю: вода под ней становится сушей, и горы на новой суше обязаны
+        /// встать — сразу, под кистью (ошибка ДМ 2026-12-11: выходила голая суша). Сигнала «суша
+        /// поменялась» приложение не шлёт — движок замечает смену воды у клеток сам.
+        /// Мутанты: снимок суши не обновляется; обновляется, но без пересчёта маски там.</summary>
+        static void MountainsGrowOnReclaimedSea()
+        {
+            var map = SquareMap();
+            var water = new bool[map.Count];
+            for (int k = 0; k < map.Count; k++) water[k] = (k % CellsPerSide) * CellSide >= 240;   // восточная половина — море
+            Func<Vector2, bool> land = q => !water[(int)(Math.Clamp(q.Y, 0, MapSide - 1) / CellSide) * CellsPerSide
+                                                  + (int)(Math.Clamp(q.X, 0, MapSide - 1) / CellSide)];
+            var input = new bool[map.Count];
+            Paint(input, new Vector2(150, 240), 60, true);
+            var world = new MountainWorld(PlacementParams.Default);
+            world.Reset(map, MapSide);
+            world.SetLand(land);
+            Array.Copy(input, world.Input, input.Length);
+            Array.Copy(water, world.WaterInput, water.Length);
+            world.Update(true, land);
+            int before = world.MountainCount;
+
+            // Мазок в море: вода → суша → гора.
+            var at = new Vector2(330, 240);
+            for (int cy = 0; cy < CellsPerSide; cy++)
+                for (int cx = 0; cx < CellsPerSide; cx++)
+                    if (Vector2.Distance(new Vector2((cx + 0.5f) * CellSide, (cy + 0.5f) * CellSide), at) <= 50)
+                    { water[cy * CellsPerSide + cx] = false; input[cy * CellsPerSide + cx] = true; }
+            Array.Copy(input, world.Input, input.Length);
+            Array.Copy(water, world.WaterInput, water.Length);
+            world.Update(false, land);
+            int nearNew = world.Snapshot().Count(m => Math.Abs(m.X - at.X) < 40 && Math.Abs(-m.Y - at.Y) < 40);
+            Check("мир: горы встают на суше, отвоёванной у моря, прямо под кистью",
+                  world.LastWasLocal && nearNew > 10 && world.MountainCount > before,
+                  $"гор у мазка {nearNew}, всего {before} → {world.MountainCount}, локально {world.LastWasLocal}");
+        }
+
+        /// <summary>Берег сглажен и срезает край гор у самой воды. Море рядом засыпали сушей (кистью
+        /// равнины, горы не трогая) — срез обязан уйти сразу, хотя ни одна клетка гор не менялась.
+        /// Мутант: снимок суши обновлён, а маска там не пересчитана.</summary>
+        static void CoastRetreatUncoversMountains()
+        {
+            var map = SquareMap();
+            var water = new bool[map.Count];
+            for (int k = 0; k < map.Count; k++) water[k] = (k % CellsPerSide) * CellSide >= 240;
+            // Сглаженный берег: суша — дальше 8 ед. от центра любой водяной клетки по x.
+            Func<Vector2, bool> land = q =>
+            {
+                int cy = (int)(Math.Clamp(q.Y, 0, MapSide - 1) / CellSide);
+                for (int cx = 0; cx < CellsPerSide; cx++)
+                    if (water[cy * CellsPerSide + cx] && Math.Abs(q.X - Math.Clamp(q.X, cx * CellSide, (cx + 1) * CellSide)) < 8) return false;
+                return true;
+            };
+            var input = new bool[map.Count];
+            for (int cy = 10; cy < 22; cy++)
+                for (int cx = 8; cx < 16; cx++) input[cy * CellsPerSide + cx] = true;   // гряда x 120…240 вплотную к морю
+            var world = new MountainWorld(PlacementParams.Default);
+            world.Reset(map, MapSide);
+            world.SetLand(land);
+            Array.Copy(input, world.Input, input.Length);
+            Array.Copy(water, world.WaterInput, water.Length);
+            world.Update(true, land);
+            // Восточная кромка гряды посередине (z = 240 → ячейка y = −120): ячейки x 116…119, центры 233…239 ед.
+            int Strip() { int n = 0; for (int x = 116; x <= 119; x++) n += world.MaskAt(x, -120); return n; }
+            int before = Strip();
+
+            for (int cy = 0; cy < CellsPerSide; cy++) water[cy * CellsPerSide + 16] = false;   // засыпали полосу моря у гряды
+            Array.Copy(water, world.WaterInput, water.Length);
+            world.Update(false, land);
+            int after = Strip();
+            Check("мир: берег отступил — срез гор у воды уходит сразу",
+                  before == 0 && after == 4 && world.LastWasLocal, $"кромка гряды в маске: было {before}, стало {after}, локально {world.LastWasLocal}");
         }
 
         /// <summary>«Страна» почти целиком в горах: мазок у края — не дольше 4 мс и без мусора.

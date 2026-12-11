@@ -593,6 +593,9 @@ namespace WorldGen.Rendering
             // FinalizeLabels ДО FinalizeCoast: поле дистанции берега сеется из сглаженной маски
             // (isLandMask), поэтому маску надо сначала пере-печь из угловатой заплатки в гладкую.
             if (useGpuRenderer && gpuRenderer != null) { gpuRenderer.FinalizeLabels(); gpuRenderer.FinalizeCoast(); }
+            // Горы под кистью подрезались по угловатой заплатке суши; теперь берег сглажен —
+            // пересчитать их целиком по нему, не дожидаясь паузы.
+            MountainLayer?.StrokeEnded();
             OnDisplayChanged?.Invoke();
         }
 

@@ -500,12 +500,22 @@ namespace WorldGen.Rendering.Mountains
         float worldMapHeight;
         string worldLandSignature;
         bool[] inputSnapshot;       // флаги «клетка — гора»: пишет главный поток, копирует фон
+        bool[] waterSnapshot;       // флаги «клетка — вода»: по ним движок замечает отвоёванную сушу
         MeshFilter[] tileFilters;
         readonly Batch worldBatch = new Batch { V2 = true };
         float fullAt = -1f;         // когда рука замерла — полный пересчёт и тихая замена
 
         /// <summary>Сколько ждать после последнего мазка до полного пересчёта.</summary>
         const float SettleDelay = 0.4f;
+
+        /// <summary>Кисть отпущена (WorldMapRenderer.EndBrushStroke): берег допечён сглаженным —
+        /// полный пересчёт гор сразу, с перечитанной сушей, вместо ожидания паузы.</summary>
+        public void StrokeEnded()
+        {
+            if (LegacyPath) return;
+            if (!Application.isPlaying) { Rebuild(); return; }
+            fullAt = Time.realtimeSinceStartup;
+        }
 
         void StartComputeV2(bool forceFull = false)
         {
@@ -530,16 +540,23 @@ namespace WorldGen.Rendering.Mountains
                 worldFirstPolygon = cells[0].Polygon; worldLastPolygon = cells[cells.Count - 1].Polygon;
                 world = world ?? new MountainWorld(PlacementParams.Default);
                 inputSnapshot = new bool[cells.Count];
+                waterSnapshot = new bool[cells.Count];
             }
 
             string landSignature = GeometrySignature();
             bool landChanged = reset || landSignature != worldLandSignature;
             worldLandSignature = landSignature;
-            var isLand = landChanged && onlyOnLand ? renderer.BuildLandProbe() : null;
+            // Проверка суши — на КАЖДЫЙ пересчёт, а не только по сигналу «суша поменялась»: такого
+            // сигнала приложение не шлёт, а кисть гор сама засыпает море сушей. Со снимком,
+            // взятым раз навсегда, горы на новой суше срезались как «в воде» (ошибка ДМ
+            // 2026-12-11: «рисую горы в океане — выходит голая суша»). Движок перечитывает сушу
+            // только вокруг клеток, у которых сменилась вода.
+            var isLand = onlyOnLand ? renderer.BuildLandProbe() : null;
 
             for (int i = 0; i < cells.Count; i++)
             {
                 var cell = cells[i];
+                waterSnapshot[i] = cell.EffectiveIsOcean || cell.EffectiveIsLake;
                 inputSnapshot[i] = !cell.EffectiveIsOcean && !cell.EffectiveIsLake
                                    && cell.EffectiveElevation >= MountainElevation
                                    && cell.Polygon != null && cell.Polygon.Count >= 3;
@@ -564,7 +581,8 @@ namespace WorldGen.Rendering.Mountains
             if (reset) world.Reset(polygons, mapHeight);
             if (landChanged) world.SetLand(isLand);
             System.Array.Copy(inputSnapshot, world.Input, inputSnapshot.Length);
-            world.Update(full);
+            System.Array.Copy(waterSnapshot, world.WaterInput, waterSnapshot.Length);
+            world.Update(full, isLand);
             return worldBatch;
         }
 

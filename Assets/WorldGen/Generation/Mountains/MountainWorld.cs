@@ -36,7 +36,7 @@ namespace WorldGen.Generation.Mountains
         int[] cellOf2;         // второй хозяин: точка ровно на вертикальном шве принадлежит обеим клеткам (как в FillPolygon)
         int[] cellRect;        // по клетке: x0, y0, x1, y1 в растре
         int cellCount;
-        bool[] prevInput;
+        bool[] prevInput, prevWater;
         byte[] raw, mask;
         bool[] land;
         float[] D, T;
@@ -72,6 +72,10 @@ namespace WorldGen.Generation.Mountains
 
         /// <summary>Флаг «клетка — гора» по номеру клетки. Пишет главный поток перед Update.</summary>
         public bool[] Input { get; private set; }
+        /// <summary>Флаг «клетка — вода» по номеру клетки. Сигнала «суша поменялась» приложение не
+        /// шлёт (кисть гор сама отвоёвывает сушу у моря), поэтому смену воды движок замечает по
+        /// этим флагам и обновляет снимок суши вокруг таких клеток.</summary>
+        public bool[] WaterInput { get; private set; }
         /// <summary>Тайлы, поменявшиеся за последний Update.</summary>
         public readonly List<int> DirtyTiles = new List<int>();
         public bool LastWasLocal { get; private set; }
@@ -123,6 +127,8 @@ namespace WorldGen.Generation.Mountains
             cellRect = new int[cellCount * 4];
             Input = new bool[cellCount];
             prevInput = new bool[cellCount];
+            WaterInput = new bool[cellCount];
+            prevWater = new bool[cellCount];
             var xs = new List<float>(16);
             var flipped = new List<Vector2>(16);
             for (int c = 0; c < cellCount; c++)
@@ -155,15 +161,24 @@ namespace WorldGen.Generation.Mountains
         public void SetLand(Func<Vector2, bool> worldIsLand)
         {
             if (land == null) return;
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
+            LandIn(0, 0, W - 1, H - 1, worldIsLand);
+            needFull = true;
+        }
+
+        void LandIn(int x0, int y0, int x1, int y1, Func<Vector2, bool> worldIsLand)
+        {
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
                 {
                     float px = (float)(ox * cell) + (x + 0.5f) * (float)cell;
                     float py = (float)(oy * cell) + (y + 0.5f) * (float)cell;
                     land[y * W + x] = worldIsLand == null || worldIsLand(new Vector2(px, -py));
                 }
-            needFull = true;
         }
+
+        /// <summary>Сколько ячеек растра вокруг клетки со сменившейся водой перечитывать сушу:
+        /// маска берега сглажена и заходит за край клетки.</summary>
+        const int LandMargin = 6;
 
         void Allocate(int w, int h, int ix0, int iy0, float zLo, float zHi)
         {
@@ -255,15 +270,32 @@ namespace WorldGen.Generation.Mountains
         /// Пересчёт по Input. forceFull — полный (после правки суши, по отпусканию кисти). Итог —
         /// DirtyTiles и данные этих тайлов.
         /// </summary>
-        public void Update(bool forceFull)
+        public void Update(bool forceFull, Func<Vector2, bool> worldIsLand = null)
         {
             DirtyTiles.Clear();
             if (cellOf == null || Input == null) return;
+            // Полный пересчёт перечитывает сушу целиком: локальные заплатки снимка (ниже) берут
+            // только окрестность клетки, а сглаженный берег мог сдвинуться и чуть дальше.
+            if (forceFull && worldIsLand != null) SetLand(worldIsLand);
 
             // Изменившиеся клетки и их рамка в растре.
             int rx0 = int.MaxValue, ry0 = int.MaxValue, rx1 = -1, ry1 = -1, changed = 0;
             for (int c = 0; c < cellCount; c++)
             {
+                if (WaterInput[c] != prevWater[c])
+                {
+                    prevWater[c] = WaterInput[c];
+                    int q = c * 4;
+                    if (worldIsLand != null && cellRect[q + 2] >= 0)
+                    {
+                        int lx0 = Math.Max(0, cellRect[q] - LandMargin), ly0 = Math.Max(0, cellRect[q + 1] - LandMargin);
+                        int lx1 = Math.Min(W - 1, cellRect[q + 2] + LandMargin), ly1 = Math.Min(H - 1, cellRect[q + 3] + LandMargin);
+                        LandIn(lx0, ly0, lx1, ly1, worldIsLand);
+                        changed++;
+                        rx0 = Math.Min(rx0, lx0); ry0 = Math.Min(ry0, ly0);
+                        rx1 = Math.Max(rx1, lx1); ry1 = Math.Max(ry1, ly1);
+                    }
+                }
                 if (Input[c] == prevInput[c]) continue;
                 prevInput[c] = Input[c];
                 changed++;
