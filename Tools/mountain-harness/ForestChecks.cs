@@ -22,6 +22,7 @@ namespace MountainHarness
             Console.WriteLine("Леса, шаг 1 — тип леса из биома:");
             ForestTableMatchesDecision();
             ForestNeverOnWater();
+            TreesClearedWhenNewMapHasNone();
             ForestKindsKeepSpecNumbers();
 
             Console.WriteLine("Леса, шаг 2а — поля и текстура:");
@@ -480,6 +481,22 @@ namespace MountainHarness
             string path = HarnessFile("forest-trees-input.json");
             File.WriteAllText(path, sb.ToString());
             Console.WriteLine($"маска леса → {path}; дальше: node Tools/mountain-harness/forest-golden.mjs");
+        }
+
+        /// <summary>Новая карта без единого дерева после карты с деревьями: Place обязан сказать «поменялось»,
+        /// иначе слой не перерисует деревья и на новой карте останутся деревья прошлой — «деревья в море»,
+        /// которые ДМ увидел на крупных «Островах». Мутант — прежний код (Reset обнуляет Count молча).</summary>
+        static void TreesClearedWhenNewMapHasNone()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            var t = PlacedTrees(w);
+            int before = t.Count;
+            var w2 = FreshForest(map, new byte[kind.Length], water, land);
+            t.Reset(MapSide, MapSide);
+            bool changed = t.Place(w2);
+            Check("лес: новая карта без деревьев стирает деревья прошлой", before > 0 && changed && t.Count == 0,
+                  $"было {before}, поменялось {changed}, стало {t.Count}");
         }
 
         static ForestTrees PlacedTrees(ForestWorld w)

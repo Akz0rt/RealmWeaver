@@ -74,7 +74,13 @@ namespace WorldGen.Generation.Forests
             head = new int[bw * bh];
             next = new int[n];
             Count = 0;
+            // Новая карта: прежние деревья ещё нарисованы. Следующий Place обязан сказать «поменялось»,
+            // даже если на новой карте деревьев нет (0 = 0) — иначе слой оставит деревья прошлой карты
+            // («деревья в море» на крупных «Островах», где лесу не хватает места под деревья).
+            resetPending = true;
         }
+
+        bool resetPending;
 
         /// <summary>Хэш леса из прототипа (hash, не hashM гор): до бита, деление на 2³²−1.</summary>
         public static double Hash(int i, int j, int s) => HashU(i, j, s) / 4294967295.0;
@@ -163,7 +169,8 @@ namespace WorldGen.Generation.Forests
                 next[placed] = head[cell]; head[cell] = placed;
                 placed++;
             }
-            if (placed != Count) changed = true;
+            if (placed != Count || resetPending) changed = true;
+            resetPending = false;
             Count = placed;
             return changed;
         }
