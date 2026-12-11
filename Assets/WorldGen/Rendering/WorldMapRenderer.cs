@@ -1114,8 +1114,12 @@ namespace WorldGen.Rendering
         /// изменился: мазок дорисован, река стёрта, отмена, открытие проекта.</summary>
         void RefreshPaintedRivers()
         {
-            if (useGpuRenderer && gpuRenderer != null) { gpuRenderer.SetPaintedRivers(paintedRivers); return; }
-            if (rasterTexture != null) RebakeAll();   // CPU-фолбэк: реки входят в конфиг запека
+            if (useGpuRenderer && gpuRenderer != null) gpuRenderer.SetPaintedRivers(paintedRivers);
+            else if (rasterTexture != null) RebakeAll();   // CPU-фолбэк: реки входят в конфиг запека
+            // Для леса река — вода, а маска рек сменилась без смены воды клеток: только полный
+            // пересчёт её заметит. Без этого при открытии проекта лес считался ДО загрузки рек
+            // (LoadFromCells → ReliefChanged, потом LoadPaintedRivers) и ложился на русла.
+            ForestLayer?.RebuildFull();
         }
 
         /// <summary>Перерисовывает предпросмотр ОТКРЫТОГО мазка — ленту под курсором, пока кнопка

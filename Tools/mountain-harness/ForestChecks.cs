@@ -54,6 +54,7 @@ namespace MountainHarness
             ForestMtnMatchesPrototype();
             ForestMtnFollowsRules();
             ForestMtnStrokeLocalEqualsFull();
+            ForestMtnStrokeIsFast();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -852,6 +853,47 @@ namespace MountainHarness
                     if (a != 0) on++;
                 }
             Check("лес с хребтом: маска гор у леса = маска слоя гор", bad == 0 && on > 500, $"не совпало точек {bad}, гор {on}");
+        }
+    
+        /// <summary>Кисть гор по сплошному лесу карты 480×480: мазок ≤ 4 мс (медиана) без мусора;
+        /// полный пересчёт (открытие, отпускание кисти) — для сведения. Мутант: «каждый мазок —
+        /// полный пересчёт».</summary>
+        static void ForestMtnStrokeIsFast()
+        {
+            var map = SquareMap();
+            var kind = new byte[map.Count];
+            var water = new bool[map.Count];
+            for (int c = 0; c < kind.Length; c++) kind[c] = (byte)ForestKind.Pine;
+            var mtn = RidgeMountains();
+            var w = FreshForest(map, kind, water, null, mtn);
+            var sw = new Stopwatch();
+            var times = new List<double>(64);
+            long bytes = 0; int local = 0;
+            for (int pass = 0; pass < 3; pass++)
+                for (int k = 0; k < 12; k++)
+                {
+                    var at = new Vector2(60 + 8 * k, 200);
+                    bool on = (k + pass) % 2 == 0;
+                    for (int c = 0; c < mtn.Length; c++)
+                    {
+                        var center = new Vector2((c % CellsPerSide + 0.5f) * CellSide, (c / CellsPerSide + 0.5f) * CellSide);
+                        if (Vector2.Distance(center, at) <= 12) w.MountainInput[c] = on;
+                    }
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    sw.Restart(); w.Update(false); sw.Stop();
+                    long a1 = GC.GetAllocatedBytesForCurrentThread();
+                    if (pass < 2) continue;
+                    times.Add(sw.Elapsed.TotalMilliseconds); bytes += a1 - a0;
+                    if (w.LastWasLocal) local++;
+                }
+            times.Sort();
+            sw.Restart();
+            for (int k = 0; k < 5; k++) w.Update(true);
+            double fullMs = sw.Elapsed.TotalMilliseconds / 5;
+            Check("лес с хребтом: мазок кисти гор ≤ 4 мс и без мусора",
+                  times[times.Count / 2] <= 4 && bytes == 0 && local == times.Count,
+                  $"медиана {times[times.Count / 2]:0.00} мс, макс {times[^1]:0.00}, мусор {bytes} Б, локальных {local}/{times.Count}; полный пересчёт {fullMs:0.0} мс");
+            Console.WriteLine($"    (мазок: медиана {times[times.Count / 2]:0.00} мс, макс {times[^1]:0.00}; полный пересчёт {fullMs:0.0} мс)");
         }
     }
 }
