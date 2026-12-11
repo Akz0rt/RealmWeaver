@@ -325,6 +325,13 @@ namespace MountainHarness
                 int diff = 0;
                 for (int k = 0; k < full.Tex.Length; k++) if (full.Tex[k] != w.Tex[k]) diff++;
                 for (int t = 0; t < full.TileActive.Length; t++) if (full.TileActive[t] != w.TileActive[t]) diff++;
+                // Деревья читают ТОЧНЫЕ поля (D против отступа, доля перехода против хэша) — байты
+                // текстуры их округляют, поэтому сравниваем и сами поля, и расстановку.
+                for (int k = 0; k < full.D.Length; k++)
+                    if (full.D[k] != w.D[k] || full.BlendM[k] != w.BlendM[k] || full.Forest[k] != w.Forest[k]) diff++;
+                var tf = PlacedTrees(full); var tw = PlacedTrees(w);
+                if (tf.Count != tw.Count) diff++;
+                else for (int k = 0; k < tf.Count; k++) if (tf[k].Id != tw[k].Id || tf[k].Kind != tw[k].Kind) diff++;
                 worst = Math.Max(worst, diff);
             }
             Stroke(new Vector2(230, 200), 40, ForestKind.Pine); Step();     // лиственный → хвойный у стыка
@@ -344,7 +351,7 @@ namespace MountainHarness
                 if (!land(center)) { water[c] = true; kind[c] = 0; }
             }
             Step();
-            Check("лес: мазок под кистью = полный пересчёт (и текстура, и тайлы), изменения — в рамке Dirty",
+            Check("лес: мазок под кистью = полный пересчёт (текстура, тайлы, точные поля, деревья), изменения — в рамке Dirty",
                   worst == 0 && outside == 0 && notLocal == 0, $"байт расходится {worst}, вне рамки {outside}, не локальных {notLocal}");
         }
 

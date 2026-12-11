@@ -67,6 +67,8 @@ namespace WorldGen.Rendering.Forests
         static readonly Vector4[] Shade = new Vector4[ForestWorld.KindSlots];
         static readonly float[] Crown = new float[ForestWorld.KindSlots];
 
+        static readonly ForestParams Params = ForestParams.Default;
+
         public void Bind(WorldMapRenderer renderer) => mapRenderer = renderer;
 
         public void SetVisible(bool value)
@@ -205,7 +207,7 @@ namespace WorldGen.Rendering.Forests
             System.Array.Sort(treeKeys, treeOrder, 0, n);
 
             verts.Clear(); tris.Clear(); treeUv.Clear(); treeCut.Clear(); treeBase.Clear();
-            var p = ForestParams.Default;
+            var p = Params;
             float mapH = worldMapHeight, y = LayerY + 0.002f;
             for (int k = 0; k < n; k++)
             {

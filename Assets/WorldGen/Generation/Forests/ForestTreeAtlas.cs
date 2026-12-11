@@ -20,7 +20,11 @@ namespace WorldGen.Generation.Forests
         public const double HeightPx = 0.86 * CellPx;
         public const double BasePx = 0.96 * CellPx;
 
-        public static int Cells => ForestParams.Default.Looks.Length;
+        /// <summary>Свой экземпляр: ForestParams.Default — новый объект на каждое обращение, а клетку
+        /// спрашивают на каждое дерево при пересборке под кистью.</summary>
+        static readonly ForestLook[] Looks = ForestParams.Default.Looks;
+
+        public static int Cells => Looks.Length;
         public static int WidthPx => CellPx * Cells;
         public static int HeightPxAtlas => CellPx;
 
@@ -30,8 +34,7 @@ namespace WorldGen.Generation.Forests
         /// <summary>Клетка атласа типа леса; −1 — у типа нет дерева.</summary>
         public static int CellOf(ForestKind kind)
         {
-            var looks = ForestParams.Default.Looks;
-            for (int i = 0; i < looks.Length; i++) if (looks[i].Kind == kind) return i;
+            for (int i = 0; i < Looks.Length; i++) if (Looks[i].Kind == kind) return i;
             return -1;
         }
 
