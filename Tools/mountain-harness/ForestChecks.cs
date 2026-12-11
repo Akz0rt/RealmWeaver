@@ -34,6 +34,9 @@ namespace MountainHarness
             Console.WriteLine("Леса, шаг 2б — тайлы полога:");
             ForestTilesCoverReach();
 
+            Console.WriteLine("Биомы — кисть рисует по любой суше:");
+            LowlandTakesPaintedBiome();
+
             Console.WriteLine("Леса, шаг 3а — деревья над пологом:");
             ForestTreesMatchPrototype();
             ForestTreesFollowRules();
@@ -557,6 +560,23 @@ namespace MountainHarness
             times.Sort();
             Check("лес: расстановка деревьев ≤ 1 мс (медиана) и без мусора",
                   times[times.Count / 2] <= 1.0 && bytes < 1024, $"медиана {times[times.Count / 2]:0.000} мс, макс {times[^1]:0.000}, мусор {bytes} Б");
+        }
+    
+        /// <summary>Жалоба ДМ 2026-12-11: на части суши кисть биома оставляла «Побережье». Причина —
+        /// порог пляжа по высоте (0,1): после перераспределения высот ниже него ~19% суши. Теперь
+        /// биом суши — только климат, на любой высоте. Мутант: вернуть «высота &lt; 0,1 → пляж».</summary>
+        static void LowlandTakesPaintedBiome()
+        {
+            int bad = 0;
+            for (int t = 0; t < 5; t++)
+                for (int m = 0; m < 5; m++)
+                    foreach (float e in new[] { 0f, 0.05f, 0.099f, 0.5f, 1f })
+                    {
+                        var want = BiomeMatrix.Get(t, m);
+                        var got = BiomeClassifier.Classify(BiomeMatrix.LevelCenter(t), BiomeMatrix.LevelCenter(m), e, false, false);
+                        if (got != want) bad++;
+                    }
+            Check("биом: суша любой высоты (и низина у моря) берёт климат кисти, а не «Побережье»", bad == 0, $"не тот биом в {bad} случаях");
         }
     }
 }

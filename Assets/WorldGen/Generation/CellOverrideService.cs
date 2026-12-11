@@ -173,7 +173,7 @@ namespace WorldGen.Generation
         {
             cell.Biome = BiomeClassifier.Classify(
                 cell.EffectiveTemperature, cell.EffectiveMoisture, cell.EffectiveElevation,
-                cell.EffectiveIsOcean, cell.EffectiveIsLake, beachElevationThreshold);
+                cell.EffectiveIsOcean, cell.EffectiveIsLake);
         }
 
         /// <summary>Классифицирует биом для каждой клетки. Используется

@@ -24,18 +24,18 @@ namespace WorldGen.Generation
     /// температуры клетки (см. TemperatureField.ApplyTemperature). Так снежные пики генерируются
     /// как раньше, а нарисованное кистью остаётся нарисованным.
     ///
-    /// Единственная оставшаяся связь с высотой — пляж: клетка ниже beachElevationThreshold остаётся
-    /// берегом (машинерия побережья, см. BeachClassifier). Вода/пляж определяются до матрицы.
+    /// С высотой биом не связан совсем. Раньше клетка ниже порога пляжа (0,1) оставалась
+    /// «Побережьем» при ЛЮБОМ климате — а после перераспределения высот это ~19% суши
+    /// (1 − 0,9²), и кисть биома там «не рисовала» (жалоба ДМ 2026-12-11). Песчаный кант вдоль
+    /// моря ставит BeachClassifier по соседству с водой, а не по высоте.
     /// Чистая функция.</summary>
     public static class BiomeClassifier
     {
         public static Biome Classify(float temperature, float moisture, float elevation,
-                                     bool isOcean, bool isLake,
-                                     float beachElevationThreshold = 0.1f)
+                                     bool isOcean, bool isLake)
         {
             if (isOcean) return Biome.Ocean;
             if (isLake) return Biome.Lake;
-            if (elevation < beachElevationThreshold) return Biome.Beach;
 
             float temp = Math.Clamp(temperature, 0f, 1f);
             return BiomeMatrix.Get(BiomeMatrix.Level5(temp), BiomeMatrix.Level5(moisture));

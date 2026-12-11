@@ -43,16 +43,17 @@ namespace WorldGen.Generation
             // Water / beach short-circuits.
             ok &= BiomeClassifier.Classify(0.9f, 0.5f, 0.5f, isOcean: true,  isLake: false) == Biome.Ocean;
             ok &= BiomeClassifier.Classify(0.9f, 0.5f, 0.5f, isOcean: false, isLake: true)  == Biome.Lake;
-            ok &= BiomeClassifier.Classify(0.9f, 0.5f, 0.05f, false, false, beachElevationThreshold: 0.1f) == Biome.Beach;
+            // Низина у моря — не «Побережье»: высота биом не решает (иначе кисть там не рисует).
+            ok &= BiomeClassifier.Classify(0.9f, 0.5f, 0.05f, false, false) == Biome.Savanna;
             // Hot climate (t=4, m=2) → Savanna at sea level...
-            ok &= BiomeClassifier.Classify(0.9f, 0.5f, 0.0f, false, false, 0f) == Biome.Savanna;
+            ok &= BiomeClassifier.Classify(0.9f, 0.5f, 0.0f, false, false) == Biome.Savanna;
             // ...and the SAME Savanna at the peak: height no longer cools the biome.
-            ok &= BiomeClassifier.Classify(0.9f, 0.5f, 1.0f, false, false, 0f) == Biome.Savanna;
+            ok &= BiomeClassifier.Classify(0.9f, 0.5f, 1.0f, false, false) == Biome.Savanna;
             // The same holds all the way up the elevation range, for a cold climate too.
             for (float e = 0f; e <= 1.0001f; e += 0.1f)
             {
-                ok &= BiomeClassifier.Classify(0.9f, 0.5f, e, false, false, 0f) == Biome.Savanna;
-                ok &= BiomeClassifier.Classify(0.1f, 0.5f, e, false, false, 0f) == Biome.Tundra;
+                ok &= BiomeClassifier.Classify(0.9f, 0.5f, e, false, false) == Biome.Savanna;
+                ok &= BiomeClassifier.Classify(0.1f, 0.5f, e, false, false) == Biome.Tundra;
             }
             Debug.Log(ok ? "Self-Test Biome Classifier: PASS" : "Self-Test Biome Classifier: FAIL");
         }
