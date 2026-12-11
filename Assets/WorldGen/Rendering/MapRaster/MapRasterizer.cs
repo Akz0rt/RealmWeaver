@@ -246,7 +246,7 @@ namespace WorldGen.Rendering.MapRaster
                     // falloff'ом, так что петля берега всегда есть. См. финальное ревью фичи, находка #1.
                     bool anyLand = false;
                     foreach (var c in cells)
-                        if (!(c.EffectiveIsOcean || c.EffectiveIsLake)) { anyLand = true; break; }
+                        if (!c.IsWater) { anyLand = true; break; }
 
                     for (int y = rectY; y < rectY + rectH; y++)
                         for (int x = rectX; x < rectX + rectW; x++)
@@ -420,7 +420,7 @@ namespace WorldGen.Rendering.MapRaster
         /// <summary>Проход 1.5 (только суша, только painted-режим): блендированные elevation/
         /// temperature/базовый цвет семейства среди соседей в радиусе smoothRadius, вес
         /// 1/(distance²+1). Категория суша/вода берётся из уже растеризованной buffers.IsLand
-        /// (сглаженный контур - см. BakeFieldsRect), НЕ из cell.EffectiveIsOcean/IsLake напрямую -
+        /// (сглаженный контур - см. BakeFieldsRect), НЕ из рельефа клетки (Terrain) напрямую -
         /// иначе пиксель, который сглаженный контур относит к суше, но чья ближайшая клетка
         /// технически вода, никогда не получил бы своего FamilyColor (оставался бы чёрным).</summary>
         static void BakePaintedFields(
@@ -449,7 +449,7 @@ namespace WorldGen.Rendering.MapRaster
 
                     foreach (var (neighbor, distance) in lookup.FindWithinRadius(point, config.SmoothRadius))
                     {
-                        if (neighbor.EffectiveIsOcean || neighbor.EffectiveIsLake) continue;
+                        if (neighbor.IsWater) continue;
                         float weight = 1f / (distance * distance + 1f);
                         sumW += weight;
                         elev += weight * neighbor.EffectiveElevation;
@@ -517,8 +517,8 @@ namespace WorldGen.Rendering.MapRaster
             VoronoiCell cell, MapRasterBuffers buffers,
             int x, int y, int w, int h, MapRasterConfig config, ResolvedPalette palette, float coldAmt)
         {
-            Color32 shallowOrLakeS = cell.EffectiveIsLake ? palette.LakeS : palette.Shallow;
-            Color32 deep = cell.EffectiveIsLake ? palette.LakeD : palette.Abyss;
+            Color32 shallowOrLakeS = cell.Terrain == CellTerrain.Lake ? palette.LakeS : palette.Shallow;
+            Color32 deep = cell.Terrain == CellTerrain.Lake ? palette.LakeD : palette.Abyss;
 
             // Слой рельефа выключен (тумблер MapLayersPanel) - плоский цвет мелководья без
             // градиента глубины, как "рельеф выключен" для суши ниже отключает hillshade.
@@ -529,7 +529,7 @@ namespace WorldGen.Rendering.MapRaster
             // (см. RiverMask). Глубину у клетки брать нельзя — там «1 минус высота суши», и русло
             // темнело бы от рельефа под собой, до черноты на низине. Берём её, как GPU-шейдер, из
             // поля дистанции до берега: узкое русло всегда мелкое, широкое — глубже к середине.
-            bool paintedRiver = !(cell.EffectiveIsOcean || cell.EffectiveIsLake);
+            bool paintedRiver = !cell.IsWater;
             float depth = paintedRiver
                 ? Mathf.Clamp01(buffers.CoastDistance[y * w + x] / WaterDepthRangePixels)
                 : Mathf.Clamp01(config.WaterDepth01(cell));
@@ -538,7 +538,7 @@ namespace WorldGen.Rendering.MapRaster
             float g = Mathf.Lerp(shallowOrLakeS.g, deep.g, depth);
             float b = Mathf.Lerp(shallowOrLakeS.b, deep.b, depth);
 
-            if (!cell.EffectiveIsLake)
+            if (cell.Terrain != CellTerrain.Lake)
             {
                 float ripple = (Noise.Fbm(x / 40f, y / 26f, config.Seed + 401, 2) - 0.5f) * 10f;
                 r += ripple; g += ripple; b += ripple;

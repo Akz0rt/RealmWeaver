@@ -42,7 +42,7 @@ namespace WorldGen.Rendering.GpuMap
         {
             int id = cell.Id;
             int x = id % Width, y = id / Width;
-            float waterType = cell.EffectiveIsLake ? 2f : (cell.EffectiveIsOcean ? 1f : 0f);
+            float waterType = cell.Terrain == CellTerrain.Lake ? 2f : (cell.Terrain == CellTerrain.Sea ? 1f : 0f);
             pixels[y * Width + x] = new Color(
                 (float)cell.Biome,
                 cell.EffectiveElevation,

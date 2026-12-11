@@ -70,8 +70,8 @@ namespace WorldGen.Rendering
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"Клетка #{c.Id}  @ ({site.x:F0}, {site.y:F0})");
             sb.AppendLine($"Биом: {c.Biome}   семейство: {family}");
-            if (c.EffectiveIsOcean) sb.AppendLine("Вода: океан");
-            else if (c.EffectiveIsLake) sb.AppendLine("Вода: озеро");
+            if (c.Terrain == CellTerrain.Sea) sb.AppendLine("Вода: океан");
+            else if (c.Terrain == CellTerrain.Lake) sb.AppendLine("Вода: озеро");
             sb.AppendLine($"Температура: {c.EffectiveTemperature:F2}  →  ур. {tL + 1}/5 ({TempNames[tL]})");
             sb.AppendLine($"Влажность: {c.EffectiveMoisture:F2}  →  ур. {mL + 1}/5 ({MoistNames[mL]})");
             sb.AppendLine($"Высота: {c.EffectiveElevation:F2}  →  {LandformNames[(int)landform]}");

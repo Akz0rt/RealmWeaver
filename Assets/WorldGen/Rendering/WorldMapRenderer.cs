@@ -698,7 +698,7 @@ namespace WorldGen.Rendering
                 // высота дотянула до MountainElevation, а прежняя формула давала до 0.73 — рисуя
                 // берег, ДМ получал бы вдоль него горную гряду, которую не просил.
                 cell.ElevationOverride = Mathf.Clamp(beachElevationThreshold + 0.08f + n * 0.55f,
-                                                     0f, Mountains.MountainLayer.MountainElevation - 0.05f);
+                                                     0f, VoronoiCell.MountainElevation - 0.05f);
             }
             else
             {
@@ -708,7 +708,7 @@ namespace WorldGen.Rendering
                 foreach (int nid in cell.NeighborIds)
                 {
                     var n = GetCellById(nid);
-                    if (n != null && n.EffectiveIsOcean) { touchesOcean = true; break; }
+                    if (n != null && n.Terrain == CellTerrain.Sea) { touchesOcean = true; break; }
                 }
                 cell.WaterOverride = touchesOcean ? WaterOverrideType.ForceOcean : WaterOverrideType.ForceLake;
                 cell.ElevationOverride = 0f; // топим клетку под уровень моря в обоих случаях
@@ -760,7 +760,7 @@ namespace WorldGen.Rendering
             var ring = new HashSet<VoronoiCell>();
             foreach (var cell in changed)
                 foreach (int nid in cell.NeighborIds)
-                    if (byId.TryGetValue(nid, out var n) && !n.EffectiveIsOcean && !n.EffectiveIsLake)
+                    if (byId.TryGetValue(nid, out var n) && !n.IsWater)
                         ring.Add(n);
             foreach (var landCell in ring) brushUndo.RecordBeforeChange(landCell);
             WorldGen.Generation.BeachClassifier.ReclassifyCoastalBeachesEffective(ring, byId, beachElevationThreshold);
@@ -806,8 +806,8 @@ namespace WorldGen.Rendering
             if (cell == null || riverStrokeSites == null) return;
             if (!RiverPaintOps.AppendAnchor(riverStrokeSites, cell.Site)) return;
 
-            var kind = cell.EffectiveIsOcean ? RiverMouth.Sea
-                     : cell.EffectiveIsLake ? RiverMouth.Lake
+            var kind = cell.Terrain == CellTerrain.Sea ? RiverMouth.Sea
+                     : cell.Terrain == CellTerrain.Lake ? RiverMouth.Lake
                      : RiverMouth.None;
             riverStrokeWater.Add(kind);
             RebuildPaintedRivers();
@@ -1005,7 +1005,7 @@ namespace WorldGen.Rendering
         public bool BrushSetMountain(VoronoiCell cell, bool make)
         {
             if (cells == null || cell == null) return false;
-            if (cell.EffectiveIsOcean || cell.EffectiveIsLake) return false;   // горы идут только по суше
+            if (cell.IsWater) return false;   // горы идут только по суше
 
             float current = cell.EffectiveElevation;
             float target = make
@@ -1013,12 +1013,12 @@ namespace WorldGen.Rendering
                 : Mathf.Min(current, mountainErasedElevation);
             if (Mathf.Approximately(target, current)) return false;
 
-            bool wasMountain = current >= Mountains.MountainLayer.MountainElevation;
+            bool wasMountain = cell.Terrain == CellTerrain.Mountain;
             brushUndo.RecordBeforeChange(cell);
             CellOverrideService.ApplyElevationOverride(new[] { cell }, target, beachElevationThreshold);
             // Спрашиваем клетку ПОСЛЕ правки, а не сравниваем с target: высоту кладёт чужой код, и
             // он вправе её подровнять. Что там вышло на самом деле, знает только сама клетка.
-            return (cell.EffectiveElevation >= Mountains.MountainLayer.MountainElevation) != wasMountain;
+            return (cell.Terrain == CellTerrain.Mountain) != wasMountain;
         }
 
         /// <summary>
@@ -1083,7 +1083,7 @@ namespace WorldGen.Rendering
                     for (int x = 0; x < Side; x++)
                     {
                         var cell = lookup.FindNearest(new System.Numerics.Vector2((x + 0.5f) * cw, (y + 0.5f) * ch));
-                        grid[y * Side + x] = cell != null && !cell.EffectiveIsOcean && !cell.EffectiveIsLake;
+                        grid[y * Side + x] = cell != null && !cell.IsWater;
                     }
                 }
                 landProbeGrid = grid;
@@ -2505,7 +2505,7 @@ namespace WorldGen.Rendering
                     float px = (x + 0.5f) / 30f * 3f;
                     float pz = (y + 0.5f) / 30f * 3f;
                     var nearest = lookup.FindNearest(new System.Numerics.Vector2(px, pz));
-                    bool expectedIsLand = !(nearest.EffectiveIsOcean || nearest.EffectiveIsLake);
+                    bool expectedIsLand = !nearest.IsWater;
                     bool actualIsLand = buffers.IsLand[y * 30 + x];
                     if (expectedIsLand != actualIsLand) mismatchFound = true;
                 }
@@ -3520,12 +3520,12 @@ namespace WorldGen.Rendering
 
             foreach (var cell in cells)
             {
-                if (cell.EffectiveIsOcean) continue;
+                if (cell.Terrain == CellTerrain.Sea) continue;
                 distance[cell.Id] = 0;
                 foreach (int nId in cell.NeighborIds)
                 {
                     if (!cellById.TryGetValue(nId, out var n)) continue;
-                    if (n.EffectiveIsOcean && !distance.ContainsKey(n.Id))
+                    if (n.Terrain == CellTerrain.Sea && !distance.ContainsKey(n.Id))
                     {
                         distance[n.Id] = 1;
                         queue.Enqueue(n.Id);
@@ -3542,7 +3542,7 @@ namespace WorldGen.Rendering
                 foreach (int nId in current.NeighborIds)
                 {
                     if (distance.ContainsKey(nId)) continue;
-                    if (!cellById.TryGetValue(nId, out var n) || !n.EffectiveIsOcean) continue;
+                    if (!cellById.TryGetValue(nId, out var n) || n.Terrain != CellTerrain.Sea) continue;
                     distance[nId] = currentDist + 1;
                     queue.Enqueue(nId);
                 }
@@ -3550,7 +3550,7 @@ namespace WorldGen.Rendering
 
             maxOceanDistanceFromLand = 1;
             foreach (var cell in cells)
-                if (cell.EffectiveIsOcean && distance.TryGetValue(cell.Id, out var d) && d > maxOceanDistanceFromLand)
+                if (cell.Terrain == CellTerrain.Sea && distance.TryGetValue(cell.Id, out var d) && d > maxOceanDistanceFromLand)
                     maxOceanDistanceFromLand = d;
 
             return distance;
@@ -3567,7 +3567,7 @@ namespace WorldGen.Rendering
         /// <summary>[0,1] "глубина" любой водной клетки для окраски рельефа: океан - по расстоянию от берега, озеро - по elevation (ниже elevation = глубже, т.к. озёра малы и BFS-расстояние там не даёт полезного градиента).</summary>
         float GetWaterDepth01(VoronoiCell cell)
         {
-            if (cell.EffectiveIsOcean) return GetOceanDepth01(cell);
+            if (cell.Terrain == CellTerrain.Sea) return GetOceanDepth01(cell);
             return 1f - Mathf.Clamp01(cell.EffectiveElevation);
         }
 
@@ -3578,8 +3578,8 @@ namespace WorldGen.Rendering
                 case MapDisplayMode.Height:
                     // Используем EffectiveElevation - учитывает ElevationOverride.
                     // Для воды передаём соответствующий биом, чтобы GetHeightColor знал, океан это или озеро.
-                    Biome heightBiome = cell.EffectiveIsOcean ? Biome.Ocean
-                                      : cell.EffectiveIsLake ? Biome.Lake
+                    Biome heightBiome = cell.Terrain == CellTerrain.Sea ? Biome.Ocean
+                                      : cell.Terrain == CellTerrain.Lake ? Biome.Lake
                                       : cell.Biome;
                     return RegionColorPalette.GetHeightColor(cell.EffectiveElevation, heightBiome, GetWaterDepth01(cell));
 
@@ -3589,10 +3589,10 @@ namespace WorldGen.Rendering
 
                 case MapDisplayMode.Combined:
                 {
-                    Biome effBiome = cell.EffectiveIsOcean ? Biome.Ocean
-                                   : cell.EffectiveIsLake ? Biome.Lake
+                    Biome effBiome = cell.Terrain == CellTerrain.Sea ? Biome.Ocean
+                                   : cell.Terrain == CellTerrain.Lake ? Biome.Lake
                                    : cell.Biome;
-                    bool isWater = cell.EffectiveIsOcean || cell.EffectiveIsLake;
+                    bool isWater = cell.IsWater;
 
                     Color baseColor;
                     if (isWater && showReliefLayer)
@@ -3600,7 +3600,7 @@ namespace WorldGen.Rendering
                         // Подводный рельеф: цвет по глубине, а не плоская заливка - имитирует
                         // видимый сквозь воду шельф материка (для океана - расстояние от берега,
                         // чем дальше - тем глубже; для озера - по elevation).
-                        baseColor = RegionColorPalette.GetWaterColor(GetWaterDepth01(cell), cell.EffectiveIsOcean);
+                        baseColor = RegionColorPalette.GetWaterColor(GetWaterDepth01(cell), cell.Terrain == CellTerrain.Sea);
                     }
                     else
                     {
@@ -3624,7 +3624,7 @@ namespace WorldGen.Rendering
                 default:
                     // Сюда попадают только режимы, у которых нет своей ветки выше. Вода - по глубине,
                     // суша - ровным пергаментным тоном.
-                    if (cell.EffectiveIsOcean)
+                    if (cell.Terrain == CellTerrain.Sea)
                         return RegionColorPalette.GetWaterColor(GetOceanDepth01(cell), isOcean: true);
                     return new Color(0.82f, 0.78f, 0.65f);
             }

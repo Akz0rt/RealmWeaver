@@ -266,7 +266,7 @@ namespace WorldGen.Rendering
             var flattened = new List<VoronoiCell>();
             foreach (var cell in cells)
             {
-                if (cell.EffectiveElevation < Mountains.MountainLayer.MountainElevation) continue;
+                if (cell.Terrain != CellTerrain.Mountain) continue;
                 if (mapRenderer.BrushSetMountain(cell, make: false)) flattened.Add(cell);
             }
             if (flattened.Count == 0) return;
@@ -291,7 +291,7 @@ namespace WorldGen.Rendering
 
             foreach (var cell in affected)
             {
-                bool isWater = cell.EffectiveIsOcean || cell.EffectiveIsLake;
+                bool isWater = cell.IsWater;
 
                 if (reliefLevel == ReliefLevel.Water)
                 {
@@ -311,7 +311,7 @@ namespace WorldGen.Rendering
                 // как только первая сказала «поменялось».
                 if (reliefLevel == ReliefLevel.Mountain)
                     drawingChanged |= mapRenderer.BrushSetMountain(cell, make: true);
-                else if (cell.EffectiveElevation >= Mountains.MountainLayer.MountainElevation)
+                else if (cell.Terrain == CellTerrain.Mountain)
                     drawingChanged |= mapRenderer.BrushSetMountain(cell, make: false);
             }
 

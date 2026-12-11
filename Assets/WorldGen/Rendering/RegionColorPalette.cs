@@ -91,8 +91,8 @@ namespace WorldGen.Rendering
         /// суша - песочный, чтобы рельеф оставался читаемым без биомной раскраски.</summary>
         public static Color GetNeutralBaseColor(VoronoiCell cell)
         {
-            if (cell.EffectiveIsOcean) return new Color(0.10f, 0.25f, 0.50f);
-            if (cell.EffectiveIsLake) return new Color(0.30f, 0.55f, 0.65f);
+            if (cell.Terrain == CellTerrain.Sea) return new Color(0.10f, 0.25f, 0.50f);
+            if (cell.Terrain == CellTerrain.Lake) return new Color(0.30f, 0.55f, 0.65f);
             return new Color(0.82f, 0.78f, 0.65f); // нейтральная суша (tan)
         }
 

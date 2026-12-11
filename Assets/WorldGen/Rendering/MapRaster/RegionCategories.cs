@@ -8,7 +8,7 @@ namespace WorldGen.Rendering.MapRaster
     /// дублировали логику.</summary>
     public static class RegionCategories
     {
-        public static bool IsLandCell(VoronoiCell c) => !(c.EffectiveIsOcean || c.EffectiveIsLake);
+        public static bool IsLandCell(VoronoiCell c) => !c.IsWater;
 
         /// <summary>Индекс BiomeFamily суши, -1 для воды (регионы семейств ограничены сушей).</summary>
         public static int FamilyCategoryOf(VoronoiCell c) => IsLandCell(c) ? (int)MapPalette.GetFamily(c.Biome) : -1;

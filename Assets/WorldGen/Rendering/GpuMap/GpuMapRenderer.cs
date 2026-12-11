@@ -142,7 +142,7 @@ namespace WorldGen.Rendering.GpuMap
 
             waterIds.Clear();
             foreach (var c in cells)
-                if (c.EffectiveIsOcean || c.EffectiveIsLake) waterIds.Add(c.Id);
+                if (c.IsWater) waterIds.Add(c.Id);
             coastDirty = false;
             coastDistTex = CoastDistanceTexture.BuildFromMask(isLandMask, false, texW, texH, CoastDownscale, 96f);
 
@@ -259,7 +259,7 @@ namespace WorldGen.Rendering.GpuMap
                 attr.UpdateCell(c);
                 PatchCellLabelFaceted(c);
                 // Смена статуса суша/вода → берег устарел (пересчёт отложен до FinalizeCoast).
-                bool nowWater = c.EffectiveIsOcean || c.EffectiveIsLake;
+                bool nowWater = c.IsWater;
                 bool wasWater = waterIds.Contains(c.Id);
                 if (nowWater != wasWater)
                 {

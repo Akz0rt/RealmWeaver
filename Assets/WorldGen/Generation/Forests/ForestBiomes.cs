@@ -43,7 +43,7 @@ namespace WorldGen.Generation.Forests
         /// например, когда море пересчитывается по связности; ТЗ требует «не вода» отдельно.</summary>
         public static ForestKind Of(VoronoiCell cell)
         {
-            if (cell == null || cell.EffectiveIsOcean || cell.EffectiveIsLake) return ForestKind.None;
+            if (cell == null || cell.IsWater) return ForestKind.None;
             return Of(cell.Biome);
         }
     }

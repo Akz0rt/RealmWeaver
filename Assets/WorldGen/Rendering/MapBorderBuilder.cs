@@ -76,8 +76,8 @@ namespace WorldGen.Rendering
 
                 var ca = idToCell[ids[0]];
                 var cb = idToCell[ids[1]];
-                bool aOcean = ca.EffectiveIsOcean;
-                bool bOcean = cb.EffectiveIsOcean;
+                bool aOcean = ca.Terrain == CellTerrain.Sea;
+                bool bOcean = cb.Terrain == CellTerrain.Sea;
 
                 if (aOcean != bOcean)
                 {

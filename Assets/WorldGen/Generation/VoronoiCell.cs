@@ -13,6 +13,13 @@ namespace WorldGen.Generation
     }
 
     /// <summary>
+    /// Рельеф клетки — то, ЧТО она такое на карте (арка «упрощение свойств клеток», 2026-12-11).
+    /// Море и Озеро — оба «водоём»: какое из двух, решает программа (связь с краем карты), а не ДМ.
+    /// Бездна — место оставлено, сама ещё не сделана (ни одна клетка её пока не получает).
+    /// </summary>
+    public enum CellTerrain : byte { Land, Mountain, Abyss, Sea, Lake }
+
+    /// <summary>
     /// Базовая единица карты - одна ячейка Voronoi-диаграммы.
     /// Чистый C# класс без зависимостей от UnityEngine, чтобы его можно было
     /// тестировать и пересчитывать вне Play Mode (например, в фоновом потоке).
@@ -77,6 +84,24 @@ namespace WorldGen.Generation
 
         /// <summary>Эффективный elevation с учётом override - используется для биом-классификации и рендера Height-mode.</summary>
         public float EffectiveElevation => ElevationOverride ?? Height;
+
+        /// <summary>С какой высоты клетка суши — гора. Единственное место этого числа: слой гор, лес,
+        /// кисти и подсказки спрашивают Terrain, а не сравнивают высоту сами.</summary>
+        public const float MountainElevation = 0.5f;
+
+        /// <summary>
+        /// Рельеф клетки. ШАГ 1 арки: выводится из старых полей ровно по прежним правилам (вода —
+        /// по правке воды и признаку океана, гора — высота ≥ MountainElevation на суше), чтобы все
+        /// читатели перешли на одно свойство без смены поведения. Хранимым оно станет на шаге 3.
+        /// </summary>
+        public CellTerrain Terrain =>
+            EffectiveIsOcean ? CellTerrain.Sea
+            : EffectiveIsLake ? CellTerrain.Lake
+            : EffectiveElevation >= MountainElevation ? CellTerrain.Mountain
+            : CellTerrain.Land;
+
+        /// <summary>Водоём: море или озеро.</summary>
+        public bool IsWater { get { var t = Terrain; return t == CellTerrain.Sea || t == CellTerrain.Lake; } }
 
         /// <summary>Форма рельефа (равнина/холмы/горы/вершины), производная от EffectiveElevation.
         /// Не сериализуется — вычисляется на лету. См. spec §5 (пока «только хранить»).</summary>

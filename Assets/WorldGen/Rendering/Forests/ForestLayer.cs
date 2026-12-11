@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unity.Collections;
 using UnityEngine;
+using WorldGen.Generation;
 using WorldGen.Generation.Forests;
 using Vec2 = System.Numerics.Vector2;
 
@@ -140,10 +141,9 @@ namespace WorldGen.Rendering.Forests
             {
                 var cell = cells[i];
                 world.KindInput[i] = (byte)ForestBiomes.Of(cell);
-                world.WaterInput[i] = cell.EffectiveIsOcean || cell.EffectiveIsLake;
+                world.WaterInput[i] = cell.IsWater;
                 // Гора — тем же правилом, что у слоя гор (MountainLayer): по ней граница леса.
-                world.MountainInput[i] = !world.WaterInput[i]
-                                         && cell.EffectiveElevation >= Mountains.MountainLayer.MountainElevation
+                world.MountainInput[i] = cell.Terrain == CellTerrain.Mountain
                                          && cell.Polygon != null && cell.Polygon.Count >= 3;
             }
             bool full = reset || wantFull || !Application.isPlaying;

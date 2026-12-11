@@ -186,7 +186,7 @@ namespace WorldGen.Rendering.RegionLabels
             {
                 var pos = new System.Numerics.Vector2(cands[i].nx * mapW, cands[i].ny * mapH);
                 var cell = nearest.FindNearest(pos);
-                if (cell != null && cell.EffectiveIsOcean)
+                if (cell != null && cell.Terrain == CellTerrain.Sea)
                 {
                     string name = RegionLabelNames.NameFor(BiomeFamily.Sea, seed, 1000 + i, usedSea);
                     result.Add(new RegionLabelData

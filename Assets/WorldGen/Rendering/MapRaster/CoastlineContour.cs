@@ -14,7 +14,7 @@ namespace WorldGen.Rendering.MapRaster
     /// </summary>
     public static class CoastlineContour
     {
-        static bool IsWaterCell(VoronoiCell cell) => cell.EffectiveIsOcean || cell.EffectiveIsLake;
+        static bool IsWaterCell(VoronoiCell cell) => cell.IsWater;
 
         /// <summary>Трассирует все замкнутые петли границы категории (клетки, где inRegion различается
         /// по разные стороны ребра) и сглаживает каждую smoothingIterations итерациями Chaikin, с

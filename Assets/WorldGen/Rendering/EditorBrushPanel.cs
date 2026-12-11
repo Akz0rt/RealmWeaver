@@ -307,7 +307,7 @@ namespace WorldGen.Rendering
         {
             foreach (var cell in cells)
             {
-                bool isWater = cell.EffectiveIsOcean || cell.EffectiveIsLake;
+                bool isWater = cell.IsWater;
 
                 if (level == ReliefLevel.Water)
                 {
@@ -318,7 +318,7 @@ namespace WorldGen.Rendering
                 if (isWater) mapRenderer.BrushSetWater(cell, makeLand: true);
 
                 if (level == ReliefLevel.Mountain) mapRenderer.BrushSetMountain(cell, make: true);
-                else if (cell.EffectiveElevation >= Mountains.MountainLayer.MountainElevation)
+                else if (cell.Terrain == CellTerrain.Mountain)
                     mapRenderer.BrushSetMountain(cell, make: false);
             }
             mapRenderer.RebakeAffectedCells(cells);

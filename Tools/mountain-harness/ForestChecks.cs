@@ -34,6 +34,9 @@ namespace MountainHarness
             Console.WriteLine("Леса, шаг 2б — тайлы полога:");
             ForestTilesCoverReach();
 
+            Console.WriteLine("Клетка — рельеф (упрощение свойств, шаг 1):");
+            CellTerrainMatchesOldRules();
+
             Console.WriteLine("Биомы — кисть рисует по любой суше:");
             LowlandTakesPaintedBiome();
 
@@ -894,6 +897,31 @@ namespace MountainHarness
                   times[times.Count / 2] <= 4 && bytes == 0 && local == times.Count,
                   $"медиана {times[times.Count / 2]:0.00} мс, макс {times[^1]:0.00}, мусор {bytes} Б, локальных {local}/{times.Count}; полный пересчёт {fullMs:0.0} мс");
             Console.WriteLine($"    (мазок: медиана {times[times.Count / 2]:0.00} мс, макс {times[^1]:0.00}; полный пересчёт {fullMs:0.0} мс)");
+        }
+    
+        /// <summary>Рельеф клетки = прежние разбросанные правила: вода — «океан или озеро» с учётом
+        /// правки воды, гора — суша с высотой ≥ 0,5 (с учётом правки высоты), иначе суша; бездны
+        /// пока нет. Перебор всех сочетаний. Мутанты: «озеро как море», «гора с &gt; 0,5»,
+        /// «гора важнее воды».</summary>
+        static void CellTerrainMatchesOldRules()
+        {
+            int bad = 0, n = 0;
+            var seen = new HashSet<CellTerrain>();
+            foreach (WaterOverrideType wo in Enum.GetValues(typeof(WaterOverrideType)))
+                foreach (bool ocean in new[] { false, true })
+                    foreach (var biome in new[] { Biome.Lake, Biome.Grassland, Biome.Ocean })
+                        foreach (float? eo in new float?[] { null, 0.2f, 0.5f, 0.8f })
+                            foreach (float h in new[] { 0f, 0.49f, 0.5f, 0.9f })
+                            {
+                                var c = new VoronoiCell(0, new Vector2(0, 0)) { WaterOverride = wo, IsOcean = ocean, Biome = biome, ElevationOverride = eo, Height = h };
+                                bool water = c.EffectiveIsOcean || c.EffectiveIsLake;
+                                var want = c.EffectiveIsOcean ? CellTerrain.Sea : c.EffectiveIsLake ? CellTerrain.Lake
+                                         : c.EffectiveElevation >= 0.5f ? CellTerrain.Mountain : CellTerrain.Land;
+                                if (c.Terrain != want || c.IsWater != water) bad++;
+                                seen.Add(c.Terrain); n++;
+                            }
+            Check("клетка: рельеф = прежние правила (вода, гора ≥ 0,5 на суше, суша); бездны нет",
+                  bad == 0 && seen.Count == 4 && !seen.Contains(CellTerrain.Abyss), $"не так в {bad} из {n}, видов {seen.Count}");
         }
     }
 }

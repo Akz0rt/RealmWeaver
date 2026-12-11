@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
+using WorldGen.Generation;
 using UnityEngine.Rendering;
 using WorldGen.Generation.Mountains;
 using WorldGen.Rendering.MapRaster;
@@ -12,7 +13,7 @@ namespace WorldGen.Rendering.Mountains
     /// Слой гор: показывает то, что выросло из рельефа.
     ///
     /// Устройство простое: слой не хранит НИЧЕГО. Источник гор — рельеф (решение ДМ 2026-08-14):
-    /// горами считаются клетки карты, у которых высота дотянула до MountainElevation, а рисунок —
+    /// горами считаются клетки карты с рельефом «Горы» (VoronoiCell.Terrain), а рисунок —
     /// их декорация. Отсюда даром достаются слияние и разрезание массивов (это соседство клеток),
     /// подрезка по воде, отмена (обычная отмена правки клеток) и открытие проекта (клетки и так в
     /// файле).
@@ -58,10 +59,6 @@ namespace WorldGen.Rendering.Mountains
 
         const string ContainerName = "СлойГор";
 
-        /// <summary>Высота, с которой клетка считается ГОРОЙ. То же число, по которому
-        /// LandformClassifier отделяет Mountains от Hills, — специально одно, чтобы «группа рельефа»
-        /// и «что нарисовано» не разъехались.</summary>
-        public const float MountainElevation = 0.5f;
 
         const string AtlasShader = "WorldGen/MountainAtlas";
         const string AtlasResource = "Mountains/mountain-atlas";
@@ -271,9 +268,8 @@ namespace WorldGen.Rendering.Mountains
             for (int i = 0; i < cells.Count; i++)
             {
                 var cell = cells[i];
-                waterSnapshot[i] = cell.EffectiveIsOcean || cell.EffectiveIsLake;
-                inputSnapshot[i] = !cell.EffectiveIsOcean && !cell.EffectiveIsLake
-                                   && cell.EffectiveElevation >= MountainElevation
+                waterSnapshot[i] = cell.IsWater;
+                inputSnapshot[i] = cell.Terrain == CellTerrain.Mountain
                                    && cell.Polygon != null && cell.Polygon.Count >= 3;
             }
 
