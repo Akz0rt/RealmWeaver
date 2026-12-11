@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
 using System.Numerics;
 using WorldGen.Generation;
 using WorldGen.Generation.Forests;
@@ -31,6 +33,11 @@ namespace MountainHarness
 
             Console.WriteLine("Леса, шаг 2б — тайлы полога:");
             ForestTilesCoverReach();
+
+            Console.WriteLine("Леса, шаг 3а — деревья над пологом:");
+            ForestTreesMatchPrototype();
+            ForestTreesFollowRules();
+            ForestTreesAreFastAndClean();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -396,6 +403,160 @@ namespace MountainHarness
             bool reachOk = m * w.Cell >= ForestParams.Default.CanopyHeight + ForestParams.Default.CrownSize;
             Check("лес: тайл рисуется, если лес в нём или ближе досягаемости шейдера",
                   bad == 0 && on > 0 && off > 0 && reachOk, $"не тех тайлов {bad}, рисуется {on}, пустых {off}, досягаемость {m * w.Cell} ед.");
+        }
+    
+        // ---------- шаг 3а: деревья ----------
+
+        /// <summary>Маска леса из прототипной раскладки: индекс j·N + i, где i = x/2, j = (480 − z)/2.</summary>
+        static byte[] ProtoForest(ForestWorld w)
+        {
+            int n = (int)(MapSide / w.Cell);
+            var f = new byte[n * n];
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int x = i - w.Ox, y = j - n - w.Oy;
+                    if (x >= 0 && y >= 0 && x < w.W && y < w.H) f[j * n + i] = w.Forest[y * w.W + x];
+                }
+            return f;
+        }
+
+        static string HarnessFile(string name)
+        {
+            string dir = Path.Combine(Directory.GetCurrentDirectory(), "Tools", "mountain-harness");
+            return Directory.Exists(dir) ? Path.Combine(dir, name) : name;
+        }
+
+        /// <summary>Выгрузка маски леса тестовой карты для forest-golden.mjs.</summary>
+        static void ForestTreesDump()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            var f = ProtoForest(w);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("{\"N\":").Append((int)(MapSide / w.Cell)).Append(",\"forest\":[");
+            for (int k = 0; k < f.Length; k++) { if (k > 0) sb.Append(','); sb.Append(f[k]); }
+            sb.Append("]}");
+            string path = HarnessFile("forest-trees-input.json");
+            File.WriteAllText(path, sb.ToString());
+            Console.WriteLine($"маска леса → {path}; дальше: node Tools/mountain-harness/forest-golden.mjs");
+        }
+
+        static ForestTrees PlacedTrees(ForestWorld w)
+        {
+            var t = new ForestTrees(ForestParams.Default);
+            t.Reset(MapSide, MapSide);
+            t.Place(w);
+            return t;
+        }
+
+        /// <summary>Дерево в дерево с прототипом (placeTrees на той же маске; эталон снят
+        /// forest-golden.mjs). Мутанты: «без поправки на наклон» (an = 1), «опушка с юга» (gy со
+        /// знаком минус), «переход без деревьев чужого типа», «приоритет по возрастанию», «высота
+        /// без разброса», «ширина ели как у круглой», «густота без множителя типа».</summary>
+        static void ForestTreesMatchPrototype()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            var t = PlacedTrees(w);
+            var g = JsonDocument.Parse(File.ReadAllText(HarnessFile("forest-trees-golden.json"))).RootElement.GetProperty("trees");
+            int n = g.GetArrayLength(), bad = 0, kinds = 0;
+            string first = "";
+            var seen = new HashSet<int>();
+            for (int k = 0; k < Math.Min(n, t.Count); k++)
+            {
+                var e = g[k]; var c = t[k];
+                bool ok = e.GetProperty("id").GetInt32() == c.Id && e.GetProperty("t").GetInt32() == (int)c.Kind
+                          && Math.Abs(e.GetProperty("x").GetDouble() - c.X) < 1e-9 && Math.Abs(e.GetProperty("y").GetDouble() - c.Y) < 1e-9
+                          && Math.Abs(e.GetProperty("H").GetDouble() - c.H) < 1e-4 && Math.Abs(e.GetProperty("W").GetDouble() - c.W) < 1e-4;
+                if (!ok) { bad++; if (first == "") first = $" первое расхождение #{k}: прототип {e}, C# id {c.Id} t {(int)c.Kind} ({c.X:0.###},{c.Y:0.###}) H {c.H:0.###} W {c.W:0.###}"; }
+                seen.Add((int)c.Kind);
+            }
+            kinds = seen.Count;
+            Check("лес: деревья — как в прототипе, дерево в дерево (место, тип, высота, ширина)",
+                  n == t.Count && bad == 0 && n > 20 && kinds == 3, $"прототип {n}, C# {t.Count}, не совпало {bad}, типов {kinds}{first}");
+        }
+
+        /// <summary>Правила ТЗ: дерево только на лесе и не у опушки (D ≥ отступ + 0,8 кроны), не
+        /// ближе minSpacing (по вертикали ×1,6), высота/ширина по виду; тот же лес — те же
+        /// деревья; у северной опушки деревьев гуще, чем в глубине. Мутанты: «без проверки
+        /// опушки», «без отбора по расстоянию», «вес опушки = 0».</summary>
+        static void ForestTreesFollowRules()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            var t = PlacedTrees(w);
+            var p = ForestParams.Default;
+            int off = 0, close = 0, size = 0, edgeN = 0, deepN = 0;
+            for (int a = 0; a < t.Count; a++)
+            {
+                var c = t[a];
+                int i = (int)Math.Floor(c.X / w.Cell) - w.Ox, j = (int)Math.Floor((c.Y - MapSide) / w.Cell) - w.Oy;
+                int k = j * w.W + i;
+                if (w.Forest[k] == 0 || w.D[k] < p.EdgeInset + p.CrownSize * 0.8 - w.Cell) off++;
+                var look = p.Look(c.Kind);
+                double ratio = look.Tree == TreeShape.Fir ? 0.3 : look.Tree == TreeShape.Round ? 0.36 : 0.45;
+                double hc = p.CanopyHeight * p.TreeHeightPerCanopy;
+                if (c.H < hc * p.TreeHeightJitterMin - 1e-4 || c.H > hc * p.TreeHeightJitterMax + 1e-4 || Math.Abs(c.W - c.H * ratio) > 1e-4) size++;
+                for (int b = a + 1; b < t.Count; b++)
+                {
+                    double dx = t[b].X - c.X, dy = (t[b].Y - c.Y) * 1.6;
+                    if (dx * dx + dy * dy < p.TreeMinSpacing * p.TreeMinSpacing) close++;
+                }
+                int band = Band(w, k, p);
+                if (band == 1) edgeN++; else if (band == 2) deepN++;
+            }
+            // Площади полос: точек леса у СЕВЕРНОЙ опушки (D растёт на юг) и в глубине (D > 30).
+            int edgeA = 0, deepA = 0;
+            for (int k = 0; k < w.Forest.Length; k++)
+            {
+                int band = Band(w, k, p);
+                if (band == 1) edgeA++; else if (band == 2) deepA++;
+            }
+            double edgeDen = edgeN / (double)Math.Max(1, edgeA), deepDen = deepN / (double)Math.Max(1, deepA);
+            var again = PlacedTrees(FreshForest(map, kind, water, land));
+            bool same = again.Count == t.Count;
+            for (int a = 0; same && a < t.Count; a++) same = again[a].Id == t[a].Id && again[a].Kind == t[a].Kind;
+            Check("лес: деревья только в лесу, не у опушки, не теснее 18, размер по виду; повтор — те же",
+                  off == 0 && close == 0 && size == 0 && same && t.Count > 0,
+                  $"вне леса/у опушки {off}, тесно {close}, размер {size}, повтор {(same ? "тот же" : "другой")}");
+            Check("лес: у северной опушки деревьев гуще, чем в глубине",
+                  edgeDen > deepDen * 1.15, $"у опушки {edgeDen * 1000:0.00}, в глубине {deepDen * 1000:0.00} на 1000 точек");
+        }
+
+        /// <summary>1 — полоса у северной опушки (дерево там вообще может встать, D &lt; 12, D растёт к
+        /// югу), 2 — глубина (D &gt; 30), 0 — прочее.</summary>
+        static int Band(ForestWorld w, int k, ForestParams p)
+        {
+            if (w.Forest[k] == 0) return 0;
+            double d = w.D[k];
+            if (d > 30) return 2;
+            int x = k % w.W, y = k / w.W;
+            if (d < p.EdgeInset + p.CrownSize * 0.8 || d >= 12 || y < 1 || y >= w.H - 1 || x < 1 || x >= w.W - 1) return 0;
+            double gy = w.D[k + w.W] - w.D[k - w.W], gx = w.D[k + 1] - w.D[k - 1];
+            return gy > 0.5 * Math.Sqrt(gx * gx + gy * gy) ? 1 : 0;
+        }
+
+        /// <summary>Расстановка целиком по «стране» — быстро и без мусора (считается на каждый
+        /// пересчёт леса). Мутант: «массивы на каждый вызов».</summary>
+        static void ForestTreesAreFastAndClean()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            var t = new ForestTrees(ForestParams.Default);
+            t.Reset(MapSide, MapSide);
+            for (int k = 0; k < 20; k++) t.Place(w);
+            var sw = new Stopwatch();
+            var times = new List<double>(64);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = 0; k < 50; k++)
+            {
+                sw.Restart(); t.Place(w); times.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            times.Sort();
+            Check("лес: расстановка деревьев ≤ 1 мс (медиана) и без мусора",
+                  times[times.Count / 2] <= 1.0 && bytes < 1024, $"медиана {times[times.Count / 2]:0.000} мс, макс {times[^1]:0.000}, мусор {bytes} Б");
         }
     }
 }

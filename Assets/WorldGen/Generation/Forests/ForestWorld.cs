@@ -60,6 +60,7 @@ namespace WorldGen.Generation.Forests
 
         bool[] land;
         byte[] kindPt, water, forest, blend, inside;
+        float[] blendM;                     // доля перехода без округления: по ней бросает деревья
         float[] dw, d;
         readonly float[][] dt = new float[KindSlots][];
         DistanceField.Scratch scratch;
@@ -100,6 +101,7 @@ namespace WorldGen.Generation.Forests
         public float[] D => d;
         public float[] Dw => dw;
         public byte[] Blend => blend;
+        public float[] BlendM => blendM;
         public bool[] Land => land;
 
         public ForestWorld(ForestParams p)
@@ -134,6 +136,7 @@ namespace WorldGen.Generation.Forests
             land = new bool[n];
             for (int k = 0; k < n; k++) land[k] = true;
             kindPt = new byte[n]; water = new byte[n]; forest = new byte[n]; blend = new byte[n]; inside = new byte[n];
+            blendM = new float[n];
             dw = new float[n]; d = new float[n];
             for (int t = 1; t < KindSlots; t++) dt[t] = new float[n];
             scratch = new DistanceField.Scratch(W, H);
@@ -260,7 +263,7 @@ namespace WorldGen.Generation.Forests
                     Field(dt[t], bx0, by0, bx1, by1, wx0, wy0, wx1, wy1, blendWidth);
                 }
                 for (int y = by0; y <= by1; y++)
-                    for (int x = bx0; x <= bx1; x++) blend[y * W + x] = BlendAt(y * W + x);
+                    for (int x = bx0; x <= bx1; x++) blend[y * W + x] = BlendAt(y * W + x, out blendM[y * W + x]);
                 Union(ref ux0, ref uy0, ref ux1, ref uy1, bx0, by0, bx1, by1);
             }
 
@@ -308,8 +311,9 @@ namespace WorldGen.Generation.Forests
 
         /// <summary>Переход биомов в точке (прототип, computeFields): ближайший чужой тип ob; если
         /// он ближе ширины перехода — m = 0,5·(1 − d/ширина). При равенстве берётся меньший номер.</summary>
-        byte BlendAt(int k)
+        byte BlendAt(int k, out float mExact)
         {
+            mExact = 0f;
             int a = forest[k];
             if (a == 0) return 0;
             int bt = 0; float bd = float.MaxValue;
@@ -321,6 +325,7 @@ namespace WorldGen.Generation.Forests
             }
             if (bt == 0 || !(bd < blendWidth)) return 0;
             double m = 0.5 * (1 - bd / blendWidth);
+            mExact = (float)m;
             int q = (int)Math.Floor(m / 0.5 * 31 + 0.5);
             return (byte)(bt | (q << 3));
         }

@@ -35,6 +35,7 @@ namespace MountainHarness
             if (mode == "atlas") return AtlasBaker.Run(args.Length > 1 && args[1] == "--force");
             if (mode == "cost-layer") { Cost.ReportLayer(); return 0; }
             if (mode == "world") { WorldChecks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
+            if (mode == "forest-dump") { ForestTreesDump(); return 0; }
             if (mode == "forest") { ForestChecks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
             if (mode == "quads") { QuadChecks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
             if (mode == "atlas-checks") { AtlasChecks(); Console.WriteLine(failures == 0 ? "NO ERRORS" : $"{failures} ERROR(S)"); return failures == 0 ? 0 : 1; }
