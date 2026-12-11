@@ -5,8 +5,8 @@ using WorldGen.Generation;
 namespace WorldGen.Rendering.GpuMap
 {
     /// <summary>RGBAFloat текстура атрибутов клеток, индекс = cellId. Крошечная (тексел на клетку),
-    /// перезаливается целиком при правке (&lt;0.1мс). В текселе: biome index, 0 (бывшая высота — слой
-    /// «Рельеф» убран, шаг 3 арки клеток), теплота биома (BiomeMatrix.Warmth), waterType. Point-фильтр. Соответствие раскладки — с MapTerrain.shader (см. attr() в шейдере).
+    /// перезаливается целиком при правке (&lt;0.1мс). В текселе: biome index, «высота только для рисунка»
+    /// (ReliefDecor — фактура суши, не хранится), теплота биома (BiomeMatrix.Warmth), waterType. Point-фильтр. Соответствие раскладки — с MapTerrain.shader (см. attr() в шейдере).
     ///
     /// Раньше текстура была вдвое выше: во втором слоте лежал номер политического региона. Регионы
     /// убраны 21 августа 2026, слот опустел и снят вместе с ними.</summary>
@@ -22,6 +22,8 @@ namespace WorldGen.Rendering.GpuMap
 
         public CellAttributeTexture(IReadOnlyList<VoronoiCell> cells) => Rebuild(cells);
 
+        int decorSalt;
+
         public void Rebuild(IReadOnlyList<VoronoiCell> cells)
         {
             cellCount = cells.Count;
@@ -34,6 +36,7 @@ namespace WorldGen.Rendering.GpuMap
                 wrapMode = TextureWrapMode.Clamp
             };
             pixels = new Color[Width * cellRows];
+            decorSalt = ReliefDecor.SaltOf(cells);
             foreach (var cell in cells) Write(cell);
             Apply();
         }
@@ -45,7 +48,7 @@ namespace WorldGen.Rendering.GpuMap
             float waterType = cell.Terrain == CellTerrain.Lake ? 2f : (cell.Terrain == CellTerrain.Sea ? 1f : 0f);
             pixels[y * Width + x] = new Color(
                 (float)cell.Biome,
-                0f,
+                ReliefDecor.HeightOf(cell, decorSalt),   // высота только для рисунка (фактура суши)
                 BiomeMatrix.Warmth(cell.Biome),
                 waterType);
         }

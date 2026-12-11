@@ -46,6 +46,7 @@ namespace MountainHarness
             CellEditNewLandTakesNeighbors();
             CellEditMountain();
             BiomeWarmthOrdered();
+            ReliefDecorTexture();
 
             Console.WriteLine("Биомы — кисть рисует по любой суше:");
             LowlandTakesPaintedBiome();
@@ -1128,6 +1129,39 @@ namespace MountainHarness
                   $"полог {top}/{topHatch}, ели {fir}/{firHatch}");
         }
     
+        /// <summary>Фактура суши (ReliefDecor): у воды 0; суша — нижние ступени, горы выше; соседние
+        /// клетки похожи (пологие холмы), далёкие — разные (по карте есть и низины, и холмы); одно место —
+        /// одно число. Мутанты: «плоско» (без шума), «шахматка» (только разброс клетки), «горы не выше».</summary>
+        static void ReliefDecorTexture()
+        {
+            var rnd = new Random(5);
+            var cells = new List<VoronoiCell>();
+            for (int i = 0; i < 4000; i++)
+                cells.Add(new VoronoiCell(i, new Vector2((float)rnd.NextDouble() * 750f, (float)rnd.NextDouble() * 750f)) { Terrain = CellTerrain.Land });
+            int salt = ReliefDecor.SaltOf(cells);
+            var h = cells.Select(c => ReliefDecor.HeightOf(c, salt)).ToArray();
+            // соседи: пары ближе 8 единиц; далёкие: пары на расстоянии > 200
+            double near = 0, far = 0; int nn = 0, nf = 0;
+            for (int i = 0; i < cells.Count; i++)
+                for (int j = i + 1; j < cells.Count && (nn < 3000 || nf < 3000); j += 7)
+                {
+                    float d = Vector2.Distance(cells[i].Site, cells[j].Site);
+                    if (d < 8f && nn < 3000) { near += Math.Abs(h[i] - h[j]); nn++; }
+                    else if (d > 200f && nf < 3000) { far += Math.Abs(h[i] - h[j]); nf++; }
+                }
+            near /= Math.Max(1, nn); far /= Math.Max(1, nf);
+            int lowBand = h.Count(x => x < 0.2f), highBand = h.Count(x => x >= 0.3f);
+            bool landRange = h.All(x => x >= 0f && x < 0.5f);
+            var m = new VoronoiCell(1, cells[1].Site) { Terrain = CellTerrain.Mountain };
+            var w = new VoronoiCell(2, cells[2].Site) { Terrain = CellTerrain.Sea };
+            bool mountain = ReliefDecor.HeightOf(m, salt) >= 0.5f;
+            bool water = ReliefDecor.HeightOf(w, salt) == 0f;
+            bool stable = ReliefDecor.HeightOf(cells[3], salt) == h[3] && ReliefDecor.SaltOf(cells) == salt;
+            Check("карта: фактура суши — пологие холмы (соседи похожи, по карте разное), горы выше, вода 0",
+                  nn > 100 && near < far * 0.5 && lowBand > 200 && highBand > 200 && landRange && mountain && water && stable,
+                  $"соседи {near:F3} / далёкие {far:F3} (пар {nn}/{nf}), низин {lowBand}, холмов {highBand}, суша<0,5 {landRange}, гора {mountain}, вода {water}, стабильно {stable}");
+        }
+
         /// <summary>Теплота биома (оттенок карты, шаг 3): есть у каждого рисуемого биома, в [0,1],
         /// холодные (ледники, тундра) холоднее умеренных (луга, лес), те — жарких (пустыня,
         /// тропический лес); вода нейтральна (0,5). Мутанты: «теплоты нет у биома» (0,5 всем),

@@ -32,6 +32,7 @@
     <Compile Include="..\..\Assets\WorldGen\Generation\CellTerrainRules.cs" />
     <Compile Include="..\..\Assets\WorldGen\Generation\CellEdit.cs" />
     <Compile Include="..\..\Assets\WorldGen\Generation\CellSnapshot.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\ReliefDecor.cs" />
     <Compile Include="Legacy\**\*.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Preview.cs" />

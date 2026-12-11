@@ -175,6 +175,16 @@ namespace WorldGen.Rendering.GpuMap
             Material.SetFloat("_GrainScale", 700f);
             Material.SetFloat("_TintStrength", 0.1f);
 
+            // Фактура суши (ступени + тени склонов) по «высоте для рисунка» — значения прежнего слоя «Рельеф».
+            Material.SetFloat("_ElevBands", 5f);
+            Material.SetFloat("_BandContrast", 40f);
+            Material.SetFloat("_ReliefStrength", 3f);
+            Material.SetFloat("_ReliefStep", 0.012f);
+            Material.SetFloat("_LightAzimuth", 315f);
+            Material.SetFloat("_ReliefAmbient", 0.5f);
+            Material.SetFloat("_ColdLight", 0.12f);
+            SetSlot("_LightColor", theme, PaletteSlot.Light);
+
             // Берег: плавная глубина воды + свечение (Task 8).
             Material.SetTexture("_CoastTex", coastDistTex);
             Material.SetFloat("_WaterDepthRange", 70f);
