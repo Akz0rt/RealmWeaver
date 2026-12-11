@@ -46,6 +46,7 @@
     <Compile Include="QuadChecks.cs" />
     <Compile Include="WorldChecks.cs" />
     <Compile Include="ForestChecks.cs" />
+    <Compile Include="ForestAtlasBaker.cs" />
     <None Include="golden-v2.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

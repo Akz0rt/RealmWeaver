@@ -24,6 +24,8 @@ namespace WorldGen.Rendering.Forests
     {
         const string ContainerName = "СлойЛеса";
         const string ShaderName = "WorldGen/ForestCanopy";
+        const string TreeShaderName = "WorldGen/ForestTree";
+        const string TreeAtlasResource = "Forests/forest-trees";
 
         /// <summary>Высота слоя над картой: над берегом (0,3), под горами (0,32…0,44).</summary>
         const float LayerY = 0.31f;
@@ -37,6 +39,16 @@ namespace WorldGen.Rendering.Forests
         Texture2D mapTex;
 
         ForestWorld world;
+        ForestTrees trees;
+        volatile bool treesChanged;
+        MeshFilter treeFilter;
+        Material treeMaterial;
+        Texture2D treeAtlas;
+        int[] treeOrder = new int[0];
+        float[] treeKeys = new float[0];
+        readonly List<Vector2> treeUv = new List<Vector2>();
+        readonly List<Vector4> treeCut = new List<Vector4>();
+        readonly List<Vector3> treeBase = new List<Vector3>();
         Task pending;
         bool queued, wantFull;
         bool[] tilesShown;
@@ -114,6 +126,8 @@ namespace WorldGen.Rendering.Forests
                 worldFirstPolygon = cells[0].Polygon; worldLastPolygon = cells[cells.Count - 1].Polygon;
                 world = world ?? new ForestWorld(ForestParams.Default);
                 world.Reset(polygons, renderer.mapHeight);
+                trees = trees ?? new ForestTrees(ForestParams.Default);
+                trees.Reset(renderer.mapWidth, renderer.mapHeight);
             }
 
             // Проба суши — на каждый счёт (у гор урок: сигнала «суша поменялась» никто не шлёт).
@@ -130,12 +144,19 @@ namespace WorldGen.Rendering.Forests
 
             if (sync || !Application.isPlaying)
             {
-                world.Update(full, isLand);
+                Compute(full, isLand);
                 Apply();
                 return;
             }
             var probe = isLand;
-            pending = Task.Run(() => world.Update(full, probe));
+            pending = Task.Run(() => Compute(full, probe));
+        }
+
+        /// <summary>Поля леса, потом деревья — целиком (0,2 мс на «стране», ForestTrees).</summary>
+        void Compute(bool full, System.Func<Vec2, bool> probe)
+        {
+            world.Update(full, probe);
+            if (trees.Place(world)) treesChanged = true;
         }
 
         void Apply()
@@ -171,6 +192,70 @@ namespace WorldGen.Rendering.Forests
             }
             material.SetVector("_MapOrigin", new Vector4(world.Ox, world.Oy, world.W, world.H));
             if (fresh || world.TilesChanged || tilesShown == null || tilesShown.Length != world.TileActive.Length) RebuildMesh();
+            if (treesChanged && EnsureTreeMaterial()) { treesChanged = false; RebuildTrees(); }
+        }
+
+        /// <summary>Все деревья — один меш, в порядке с севера на юг: глубину они пока не пишут,
+        /// и южное (ближнее) дерево должно лечь поверх северного. Оси прототипа: z = mapHeight − y.</summary>
+        void RebuildTrees()
+        {
+            int n = trees.Count;
+            if (treeOrder.Length < n) { treeOrder = new int[n]; treeKeys = new float[n]; }
+            for (int k = 0; k < n; k++) { treeOrder[k] = k; treeKeys[k] = (float)trees[k].Y; }
+            System.Array.Sort(treeKeys, treeOrder, 0, n);
+
+            verts.Clear(); tris.Clear(); treeUv.Clear(); treeCut.Clear(); treeBase.Clear();
+            var p = ForestParams.Default;
+            float mapH = worldMapHeight, y = LayerY + 0.002f;
+            for (int k = 0; k < n; k++)
+            {
+                var t = trees[treeOrder[k]];
+                if (ForestTreeAtlas.CellOf(t.Kind) < 0) continue;
+                var q = ForestTreeAtlas.QuadOf(t, p);
+                float zTop = mapH - (float)q.Y0, zBot = mapH - (float)q.Y1;
+                int b = verts.Count;
+                verts.Add(new Vector3((float)q.X0, y, zBot)); verts.Add(new Vector3((float)q.X1, y, zBot));
+                verts.Add(new Vector3((float)q.X1, y, zTop)); verts.Add(new Vector3((float)q.X0, y, zTop));
+                treeUv.Add(new Vector2((float)q.U0, 0)); treeUv.Add(new Vector2((float)q.U1, 0));
+                treeUv.Add(new Vector2((float)q.U1, 1)); treeUv.Add(new Vector2((float)q.U0, 1));
+                var cut = new Vector4((float)q.Cut, (float)q.CutR, (float)t.X, (float)q.Visible);
+                var bs = new Vector3((float)t.X, mapH - (float)t.Y, (float)t.H);
+                for (int v = 0; v < 4; v++) { treeCut.Add(cut); treeBase.Add(bs); }
+                tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+                tris.Add(b); tris.Add(b + 3); tris.Add(b + 2);
+            }
+            treeMaterial.SetFloat("_MapH", mapH);
+            var mesh = treeFilter.sharedMesh;
+            mesh.Clear();
+            mesh.indexFormat = verts.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, treeUv);
+            mesh.SetUVs(1, treeCut);
+            mesh.SetUVs(2, treeBase);
+            mesh.SetTriangles(tris, 0, true);
+        }
+
+        bool EnsureTreeMaterial()
+        {
+            if (treeMaterial != null) return true;
+            var shader = Shader.Find(TreeShaderName);
+            if (shader == null)
+            {
+                Debug.LogError($"[Лес] Шейдер '{TreeShaderName}' не найден — проверь Project Settings → Graphics → Always Included Shaders.");
+                return false;
+            }
+            if (treeAtlas == null) treeAtlas = Resources.Load<Texture2D>(TreeAtlasResource);
+            if (treeAtlas == null)
+            {
+                Debug.LogError($"[Лес] Атлас деревьев 'Resources/{TreeAtlasResource}' не найден — его выпекает Tools/mountain-harness (режим forest-atlas).");
+                return false;
+            }
+            treeMaterial = new Material(shader) { hideFlags = HideFlags.DontSave, mainTexture = treeAtlas };
+            treeMaterial.SetFloat("_MapH", worldMapHeight);
+            treeMaterial.SetFloat("_MinVisiblePx", 2f);
+            treeMaterial.SetFloat("_MinScreenPx", 3f);
+            if (treeFilter != null) treeFilter.GetComponent<MeshRenderer>().sharedMaterial = treeMaterial;
+            return true;
         }
 
         /// <summary>По прямоугольнику на тайл с лесом. Растр — в осях расстановки (y = −Z мира):
@@ -262,12 +347,26 @@ namespace WorldGen.Rendering.Forests
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             tilesShown = null;
+
+            // Деревья — отдельный ребёнок: свой материал и свой меш, прячутся вместе с пологом.
+            var tg = new GameObject("Деревья") { hideFlags = HideFlags.DontSave };
+            tg.transform.SetParent(go.transform, false);
+            treeFilter = tg.AddComponent<MeshFilter>();
+            var tm = new Mesh { name = "Деревья", hideFlags = HideFlags.DontSave };
+            tm.MarkDynamic();
+            treeFilter.sharedMesh = tm;
+            var tr = tg.AddComponent<MeshRenderer>();
+            tr.sharedMaterial = treeMaterial;
+            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            tr.receiveShadows = false;
+            treesChanged = true;
         }
 
         void OnDestroy()
         {
             if (container != null) KillContainer(container);
             if (material != null) Kill(material);
+            if (treeMaterial != null) Kill(treeMaterial);
             if (mapTex != null) Kill(mapTex);
         }
 

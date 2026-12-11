@@ -41,6 +41,10 @@ namespace MountainHarness
             ForestTreesMatchPrototype();
             ForestTreesFollowRules();
             ForestTreesAreFastAndClean();
+
+            Console.WriteLine("Леса, шаг 3б — атлас и прямоугольники деревьев:");
+            ForestAtlasIsBaked();
+            ForestTreeQuadsFitAtlas();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -577,6 +581,58 @@ namespace MountainHarness
                         if (got != want) bad++;
                     }
             Check("биом: суша любой высоты (и низина у моря) берёт климат кисти, а не «Побережье»", bad == 0, $"не тот биом в {bad} случаях");
+        }
+    
+        /// <summary>Атлас в проекте — ровно выпечка (или его перерисовали руками — тогда стенд
+        /// скажет об этом, а не молча проглотит).</summary>
+        static void ForestAtlasIsBaked()
+        {
+            var png = Png.Encode(ForestAtlasBaker.Bake(), ForestTreeAtlas.WidthPx, ForestTreeAtlas.HeightPxAtlas);
+            bool same = File.Exists(ForestAtlasBaker.AtlasPath) && File.ReadAllBytes(ForestAtlasBaker.AtlasPath).AsSpan().SequenceEqual(png);
+            Check("лес: атлас деревьев в проекте = выпечка (forest-atlas)", same, "файл отличается или его нет");
+        }
+
+        /// <summary>Атлас и прямоугольник дерева сходятся: картинка дерева в клетке (непрозрачные
+        /// точки) на карте встаёт основанием на место дерева, макушкой — на высоту H, полушириной —
+        /// W (с точностью до точки атласа и толщины туши); линия обрезки — между основанием и
+        /// макушкой. Мутанты: «основание по низу клетки», «рост по клетке», «зеркало перепутано»
+        /// (проверяется по краям u), «без утопления в полог».</summary>
+        static void ForestTreeQuadsFitAtlas()
+        {
+            var rgba = ForestAtlasBaker.Bake();
+            int aw = ForestTreeAtlas.WidthPx, ah = ForestTreeAtlas.HeightPxAtlas, cs = ForestTreeAtlas.CellPx;
+            var p = ForestParams.Default;
+            int bad = 0; string why = "";
+            foreach (var look in p.Looks)
+            {
+                int cell = ForestTreeAtlas.CellOf(look.Kind);
+                int top = ah, bottom = -1, left = aw, right = -1;
+                for (int y = 0; y < ah; y++)
+                    for (int x = cell * cs; x < (cell + 1) * cs; x++)
+                        if (rgba[(y * aw + x) * 4 + 3] >= 128) { top = Math.Min(top, y); bottom = Math.Max(bottom, y); left = Math.Min(left, x); right = Math.Max(right, x); }
+                foreach (double hv in new[] { 0.2, 0.8 })
+                {
+                    double hgt = p.CanopyHeight * p.TreeHeightPerCanopy;
+                    var t = new ForestTree { X = 100, Y = 200, Kind = look.Kind, H = (float)hgt, W = (float)(hgt * ForestTreeAtlas.Ratio(look.Tree)), Hv = (float)hv };
+                    var q = ForestTreeAtlas.QuadOf(t, p);
+                    double sy = (q.Y1 - q.Y0) / ah, sx = (q.X1 - q.X0) / cs;
+                    double baseY = q.Y0 + (bottom + 1) * sy, topY = q.Y0 + top * sy;
+                    // Половина туши контура (+ точка сглаживания) — в единицах мира: у ели и кроны
+                    // линия 2,5 точки атласа, у ствола пальмы — 5,2.
+                    double ink = (look.Tree == TreeShape.Palm ? 6 : 3.5) * sy;
+                    bool mirrored = q.U0 > q.U1;
+                    bool ok = Math.Abs(baseY - t.Y) <= ink
+                              && (look.Tree == TreeShape.Palm || Math.Abs((t.Y - topY) - t.H) <= ink + (look.Tree == TreeShape.Round ? 0.045 * t.H : 0))   // бугорки кроны — до +3,9%
+                              && q.Cut < t.Y && q.Cut > t.Y - t.H && q.Visible > 0 && q.Visible < t.H
+                              && mirrored == (hv > 0.5)
+                              && Math.Abs(Math.Min(q.U0, q.U1) - cell / (double)ForestTreeAtlas.Cells) < 1e-12;
+                    if (look.Tree != TreeShape.Palm)
+                        ok &= Math.Abs((right - left + 1) * sx / 2 - t.W) <= ink * 1.5;
+                    if (!ok) { bad++; why = $" {look.Name}: основание {baseY:0.00} (дерево {t.Y}), рост {t.Y - topY:0.00} из {t.H:0.00}, полуширина {(right - left + 1) * sx / 2:0.00} из {t.W:0.00}, обрезка {q.Cut:0.00}"; }
+                }
+            }
+            Check("лес: дерево из атласа встаёт на своё место, своего роста и ширины; обрезка между основанием и макушкой",
+                  bad == 0, $"не так у {bad}{why}");
         }
     }
 }
