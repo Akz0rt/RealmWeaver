@@ -49,7 +49,7 @@ namespace WorldGen.Generation
                 cell.Humidity = avgMoisture;  // переиспользуем поле Humidity для moisture
                 // Биом больше НЕ классифицируется здесь - температура ещё не готова.
                 // Классификация выполняется отдельным проходом (CellOverrideService.ClassifyAll)
-                // ПОСЛЕ TemperatureField, затем BeachClassifier (см. WorldGenerator).
+                // ПОСЛЕ TemperatureField (см. WorldGenerator).
             }
         }
     }

@@ -62,8 +62,8 @@ namespace WorldGen.Rendering
         public ReliefLevel reliefLevel = ReliefLevel.Mountain;
         [Tooltip("Радиус кисти в мировых единицах карты (то же пространство, что VoronoiCell.Site).")]
         public float brushRadius = 42f;
-        [Tooltip("Выбранная клетка матрицы (темп-уровень, влажн-уровень) для режима 'Биом'. null — красить нечем.")]
-        public (int t, int m)? selectedClimateCell = null;
+        [Tooltip("Биом, которым красит режим 'Биом'. null — красить нечем.")]
+        public Biome? selectedBiome = null;
         [Tooltip("Ширина русла для режима 'Реки' в мировых единицах. Это НЕ радиус захвата: река всегда идёт по клетке под курсором, какой бы широкой ни была.")]
         public float riverWidth = 6f;
         [Tooltip("Интервал в секундах между повторными применениями, пока ЛКМ зажата на месте. Не зависит от FPS.")]
@@ -180,7 +180,7 @@ namespace WorldGen.Rendering
             if (!mapRenderer.TryGetSiteHitPoint(ray, out Vector2 site)) return;
 
             // В режиме биома без выбранного биома красить нечем — no-op (не ошибка).
-            if (activeTool == BrushTool.Biome && selectedClimateCell == null) return;
+            if (activeTool == BrushTool.Biome && selectedBiome == null) return;
             // Бездна ещё не сделана: вариант в панели виден, но не нажимается, и сюда попасть
             // может только через инспектор. Молча ничего не делаем, а не падаем.
             if (activeTool == BrushTool.Relief && reliefLevel == ReliefLevel.Abyss) return;
@@ -238,8 +238,8 @@ namespace WorldGen.Rendering
 
             if (activeTool == BrushTool.Biome)
             {
-                var (t, m) = selectedClimateCell.Value;
-                foreach (var cell in affected) mapRenderer.BrushSetClimateLevels(cell, t, m);
+                var biome = selectedBiome.Value;
+                foreach (var cell in affected) mapRenderer.BrushSetBiome(cell, biome);
                 mapRenderer.RebakeAffectedCells(affected);
                 return;
             }
@@ -332,24 +332,6 @@ namespace WorldGen.Rendering
             if (drawingChanged) mapRenderer.ReliefChangedLive();
         }
 
-
-        IEnumerable<int> NeighborLevels(VoronoiCell cell, bool temp)
-        {
-            foreach (int nid in cell.NeighborIds)
-            {
-                var n = mapRenderer.GetCellById(nid);
-                if (n != null) yield return BiomeMatrix.Level5(temp ? n.EffectiveTemperature : n.EffectiveMoisture);
-            }
-        }
-
-        IEnumerable<float> ElevationNeighborValues(VoronoiCell cell)
-        {
-            foreach (int nid in cell.NeighborIds)
-            {
-                var n = mapRenderer.GetCellById(nid);
-                if (n != null) yield return n.EffectiveElevation;
-            }
-        }
 
         // ── Превью области кисти (контур под курсором, как в графредакторах) ──────
 

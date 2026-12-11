@@ -328,7 +328,6 @@ namespace WorldGen.Rendering
             // BiomeOverride (снят в Task 5) уже сконвертирован ProjectSerializer'ом в
             // TemperatureOverride/MoistureOverride на этапе Load — здесь он не нужен.
             WorldGen.Generation.CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            BeachClassifier.AssignCoastalBeaches(cells);
             rivers = new List<River>();
             // Реки открываемого проекта поставит LoadPaintedRivers (ProjectMenuBar, сразу после
             // загрузки); здесь важно снять реки ПРЕДЫДУЩЕГО проекта — иначе они бы остались висеть
@@ -498,77 +497,18 @@ namespace WorldGen.Rendering
             WorldGenerator.RegenerateTemperature(cells, genParams, epicenters);
             // Температура влияет на биом → переклассифицируем (было "не трогая biome").
             CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            BeachClassifier.AssignCoastalBeaches(cells);
             lastGenParams = genParams;
 
             RefreshAfterCellDataChange(); // только перекрашиваем - геометрия не менялась
             OnDisplayChanged?.Invoke();
         }
 
-        /// <summary>
-        /// Применяет ручной override температуры/влажности к указанному набору клеток.
-        /// null для temperature/moisture = не трогать это поле.
-        /// </summary>
-        public void ApplyClimateOverride(IEnumerable<VoronoiCell> targetCells, float? temperature, float? moisture)
-        {
-            if (cells == null)
-            {
-                Debug.LogWarning("WorldMapRenderer: нельзя применить climate override - карта ещё не сгенерирована.");
-                return;
-            }
-
-            CellOverrideService.ApplyClimateOverride(targetCells, temperature, moisture, beachElevationThreshold);
-            RefreshAfterCellDataChange();
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>Precise-selection: sets temperature and/or moisture to a level (null = leave axis) for a
-        /// selection, then refreshes. No brush-undo (selection edits are not brush strokes).</summary>
-        public void SetClimateLevels(IEnumerable<VoronoiCell> targetCells, int? tempLevel, int? moistLevel)
+        /// <summary>Точное выделение: ставит выбранным клеткам суши этот биом (CellEdit.SetBiome).
+        /// Без отмены кисти — правка выделения не мазок.</summary>
+        public void SetBiome(IEnumerable<VoronoiCell> targetCells, Biome biome)
         {
             if (cells == null) return;
-            CellOverrideService.SetClimateLevels(targetCells, tempLevel, moistLevel, beachElevationThreshold);
-            RefreshAfterCellDataChange();
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>Снимает climate override с указанных клеток и пересчитывает биом обратно на computed-значения.</summary>
-        public void ClearClimateOverride(IEnumerable<VoronoiCell> targetCells, bool clearTemperature = true, bool clearMoisture = true)
-        {
-            if (cells == null) return;
-
-            CellOverrideService.ClearClimateOverride(targetCells, clearTemperature, clearMoisture, beachElevationThreshold);
-            RefreshAfterCellDataChange();
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>Применяет override elevation [0,1] к указанным клеткам. null - снять override.</summary>
-        public void ApplyElevationOverride(IEnumerable<VoronoiCell> targetCells, float? elevation)
-        {
-            if (cells == null) return;
-
-            CellOverrideService.ApplyElevationOverride(targetCells, elevation, beachElevationThreshold);
-            RefreshAfterCellDataChange();
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>Применяет override water-статуса к указанным клеткам.</summary>
-        public void ApplyWaterOverride(IEnumerable<VoronoiCell> targetCells, WaterOverrideType waterType)
-        {
-            if (cells == null) return;
-
-            CellOverrideService.ApplyWaterOverride(targetCells, waterType, beachElevationThreshold);
-            RefreshAfterCellDataChange();
-            BuildBorders();
-            OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>Снимает ВСЕ override (climate + landscape) с указанных клеток - полный сброс к computed.</summary>
-        public void ClearAllOverrides(IEnumerable<VoronoiCell> targetCells)
-        {
-            if (cells == null) return;
-
-            CellOverrideService.ClearAllOverrides(targetCells, beachElevationThreshold);
+            foreach (var c in targetCells) CellEdit.SetBiome(c, biome);
             RefreshAfterCellDataChange();
             OnDisplayChanged?.Invoke();
         }
@@ -598,49 +538,6 @@ namespace WorldGen.Rendering
             MountainLayer?.StrokeEnded();
             ForestLayer?.StrokeEnded();
             OnDisplayChanged?.Invoke();
-        }
-
-        /// <summary>Прибавляет delta к elevation клетки (относительное изменение, кисть). Записывает
-        /// "досмазковое" состояние клетки в текущий мазок перед изменением. Не перезапекает текстуру -
-        /// BrushToolController вызывает RebakeAffectedCells один раз на весь стемп (см. roadmap-пункт
-        /// про перекраску кистью).</summary>
-        public void BrushAdjustElevation(VoronoiCell cell, float delta)
-        {
-            if (cells == null) return;
-            brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.AdjustElevation(cell, delta, beachElevationThreshold);
-        }
-
-        /// <summary>Steps this cell's temperature by ±1 level (brush), recording pre-change undo state.</summary>
-        public void BrushStepTemperature(VoronoiCell cell, int dir)
-        {
-            if (cells == null) return;
-            brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.StepTemperatureLevel(cell, dir, beachElevationThreshold);
-        }
-
-        /// <summary>Steps this cell's moisture by ±1 level (brush), recording pre-change undo state.</summary>
-        public void BrushStepMoisture(VoronoiCell cell, int dir)
-        {
-            if (cells == null) return;
-            brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.StepMoistureLevel(cell, dir, beachElevationThreshold);
-        }
-
-        /// <summary>Sets this cell's temperature to an absolute level (brush smooth), recording undo.</summary>
-        public void SetTemperatureLevel(VoronoiCell cell, int level)
-        {
-            if (cells == null) return;
-            brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.SetClimateLevels(cell, level, null, beachElevationThreshold);
-        }
-
-        /// <summary>Sets this cell's moisture to an absolute level (brush smooth), recording undo.</summary>
-        public void SetMoistureLevel(VoronoiCell cell, int level)
-        {
-            if (cells == null) return;
-            brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.SetClimateLevels(cell, null, level, beachElevationThreshold);
         }
 
         /// <summary>
@@ -680,104 +577,45 @@ namespace WorldGen.Rendering
             }
         }
 
-        /// <summary>Кисть суша↔вода: makeLand=false → топим клетку (elevation 0) и делает её ForceOcean,
-        /// если она граничит с внешним океаном, иначе ForceLake (изолированный внутренний водоём остаётся
-        /// озером, а не становится океаном); makeLand=true → ForceLand с ВАРЬИРОВАННОЙ высотой из шума
-        /// (разной для каждой клетки), чтобы новая суша была рельефной (холмы/склоны под hillshade), а не
-        /// плоским плато одной высоты. Биом пересчитается под новую высоту/климат; пишет "досмазковый"
-        /// undo-снимок.</summary>
+        /// <summary>Кисть суша↔вода (через CellEdit). makeLand=false — водоём: море, если касается
+        /// моря, иначе озеро. makeLand=true — суша с ВАРЬИРОВАННОЙ высотой из шума (рельефная, а
+        /// не плато), ниже гор; биом — самый частый у соседей-суши. Пишет «досмазковый» снимок.</summary>
         public void BrushSetWater(VoronoiCell cell, bool makeLand)
         {
             if (cells == null) return;
             brushUndo.RecordBeforeChange(cell);
             if (makeLand)
             {
-                cell.WaterOverride = WaterOverrideType.ForceLand;
                 float n = WorldGen.Rendering.MapRaster.Noise.Fbm(cell.Site.X * 0.045f, cell.Site.Y * 0.045f, seed, 4);
-                // Потолок НИЖЕ порога гор, и это не мелочь: с 2026-08-14 горы рисуются там, где
-                // высота дотянула до MountainElevation, а прежняя формула давала до 0.73 — рисуя
-                // берег, ДМ получал бы вдоль него горную гряду, которую не просил.
-                cell.ElevationOverride = Mathf.Clamp(beachElevationThreshold + 0.08f + n * 0.55f,
-                                                     0f, VoronoiCell.MountainElevation - 0.05f);
+                CellEdit.SetLandFromWater(cell, beachElevationThreshold + 0.08f + n * 0.55f, GetCellById);
             }
-            else
-            {
-                // Вода: если клетка НЕ граничит с внешним океаном — это внутренний водоём (озеро), а не океан.
-                // Прибрежная/океан-смежная вода становится океаном (продолжает его); изолированная — озером.
-                bool touchesOcean = false;
-                foreach (int nid in cell.NeighborIds)
-                {
-                    var n = GetCellById(nid);
-                    if (n != null && n.Terrain == CellTerrain.Sea) { touchesOcean = true; break; }
-                }
-                cell.WaterOverride = touchesOcean ? WaterOverrideType.ForceOcean : WaterOverrideType.ForceLake;
-                cell.ElevationOverride = 0f; // топим клетку под уровень моря в обоих случаях
-            }
-            CellOverrideService.RecomputeBiome(cell, beachElevationThreshold);
+            else CellEdit.SetWater(cell, GetCellById);
         }
 
-        Dictionary<int, VoronoiCell> BuildCellById()
-        {
-            var d = new Dictionary<int, VoronoiCell>(cells.Count);
-            foreach (var c in cells) d[c.Id] = c;
-            return d;
-        }
-
-        /// <summary>Water-brush release: приводит статус воды к правилу «океан = вода, связанная с КРАЕМ
-        /// карты» (глобально, зеркалит генератор). Озеро, которое кисть соединила с морем → океан; море,
-        /// которое кисть отрезала сушей → озеро. Для КАЖДОЙ изменённой клетки: снимок undo → смена
-        /// WaterOverride → пересчёт биома. Плюс перестройка суши в радиусе 1 клетки (пляжи появляются
-        /// у нового моря и исчезают/возвращаются в биом у нового озера). Всё в открытом мазке → один
-        /// Ctrl+Z; вызывающий делает RebuildBorders один раз.</summary>
+        /// <summary>Water-brush release: приводит вид воды к правилу «море = вода, связанная с КРАЕМ
+        /// карты» (глобально, зеркалит генератор). Озеро, которое кисть соединила с морем → море; море,
+        /// отрезанное сушей → озеро. Суша вокруг НЕ трогается — «Побережья» вокруг правок больше нет
+        /// (песок у воды рисует шейдер). Всё в открытом мазке → один Ctrl+Z; вызывающий делает
+        /// RebuildBorders один раз.</summary>
         public void ReconcileWaterWithMapEdge()
         {
             if (cells == null) return;
             var (toOcean, toLake) = WorldGen.Generation.CellWaterAssigner.ClassifyWaterFromMapEdge(cells, mapWidth, mapHeight);
             if (toOcean.Count == 0 && toLake.Count == 0) return;
 
-            var byId = BuildCellById();
             var changed = new List<VoronoiCell>(toOcean.Count + toLake.Count);
-
-            // Озеро → океан.
-            foreach (var cell in toOcean)
-            {
-                brushUndo.RecordBeforeChange(cell);
-                cell.WaterOverride = WorldGen.Generation.WaterOverrideType.ForceOcean;
-                CellOverrideService.RecomputeBiome(cell, beachElevationThreshold);
-                changed.Add(cell);
-            }
-
-            // Море → озеро.
-            foreach (var cell in toLake)
-            {
-                brushUndo.RecordBeforeChange(cell);
-                cell.WaterOverride = WorldGen.Generation.WaterOverrideType.ForceLake;
-                CellOverrideService.RecomputeBiome(cell, beachElevationThreshold);
-                changed.Add(cell);
-            }
-
-            // Кольцо суши радиус-1 всех изменённых клеток: пере-классификация пляжа по эффективному океану.
-            var ring = new HashSet<VoronoiCell>();
-            foreach (var cell in changed)
-                foreach (int nid in cell.NeighborIds)
-                    if (byId.TryGetValue(nid, out var n) && !n.IsWater)
-                        ring.Add(n);
-            foreach (var landCell in ring) brushUndo.RecordBeforeChange(landCell);
-            WorldGen.Generation.BeachClassifier.ReclassifyCoastalBeachesEffective(ring, byId, beachElevationThreshold);
-
-            var affected = new List<VoronoiCell>(changed);
-            affected.AddRange(ring);
-            RebakeAffectedCells(affected);
+            foreach (var cell in toOcean) { brushUndo.RecordBeforeChange(cell); CellEdit.SetSeaOrLake(cell, sea: true); changed.Add(cell); }
+            foreach (var cell in toLake)  { brushUndo.RecordBeforeChange(cell); CellEdit.SetSeaOrLake(cell, sea: false); changed.Add(cell); }
+            RebakeAffectedCells(changed);
         }
 
-        /// <summary>Кисть биома: ставит выбранную клетку матрицы климата — и это же и есть итоговый биом
-        /// (высота на классификацию больше не влияет, поэтому «предпросмотр» и «финал» совпадают —
-        /// доделывать мазок на отпускании кнопки нечем). Пишет undo-состояние до изменения.</summary>
-        public void BrushSetClimateLevels(VoronoiCell cell, int t, int m)
+        /// <summary>Кисть биома: ставит клетке суши ровно выбранный биом (CellEdit.SetBiome). Пишет
+        /// undo-состояние до изменения.</summary>
+        public void BrushSetBiome(VoronoiCell cell, Biome biome)
         {
             if (cells == null) return;
             brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.SetClimateLevels(cell, t, m, beachElevationThreshold);
+            CellEdit.SetBiome(cell, biome);
         }
 
         // ---- Кисть рек ----------------------------------------------------------
@@ -1007,18 +845,8 @@ namespace WorldGen.Rendering
             if (cells == null || cell == null) return false;
             if (cell.IsWater) return false;   // горы идут только по суше
 
-            float current = cell.EffectiveElevation;
-            float target = make
-                ? Mathf.Max(current, mountainPaintElevation)
-                : Mathf.Min(current, mountainErasedElevation);
-            if (Mathf.Approximately(target, current)) return false;
-
-            bool wasMountain = cell.Terrain == CellTerrain.Mountain;
             brushUndo.RecordBeforeChange(cell);
-            CellOverrideService.ApplyElevationOverride(new[] { cell }, target, beachElevationThreshold);
-            // Спрашиваем клетку ПОСЛЕ правки, а не сравниваем с target: высоту кладёт чужой код, и
-            // он вправе её подровнять. Что там вышло на самом деле, знает только сама клетка.
-            return (cell.Terrain == CellTerrain.Mountain) != wasMountain;
+            return CellEdit.SetMountain(cell, make, mountainPaintElevation, mountainErasedElevation);
         }
 
         /// <summary>
@@ -1333,64 +1161,6 @@ namespace WorldGen.Rendering
                 }
             }
             Debug.Log(ok ? "Self-Test Biome Family Coverage: PASS" : "Self-Test Biome Family Coverage: FAIL");
-        }
-
-        [ContextMenu("Self-Test: Coastal Beach Classification")]
-        public void SelfTestCoastalBeachClassification()
-        {
-            // Фикстура: c0 суша у океана → Beach; c2 суша без океанских соседей → без изменений;
-            // c4 озёрная клетка у океана → не трогаем; c1 океан → не трогаем.
-            var c0 = new VoronoiCell(0, new System.Numerics.Vector2(0f, 0f)) { IsOcean = false, Biome = Biome.Grassland };
-            var c1 = new VoronoiCell(1, new System.Numerics.Vector2(1f, 0f)) { IsOcean = true,  Biome = Biome.Ocean };
-            var c2 = new VoronoiCell(2, new System.Numerics.Vector2(0f, 1f)) { IsOcean = false, Biome = Biome.Grassland };
-            var c3 = new VoronoiCell(3, new System.Numerics.Vector2(1f, 1f)) { IsOcean = false, Biome = Biome.Grassland };
-            var c4 = new VoronoiCell(4, new System.Numerics.Vector2(2f, 0f)) { IsOcean = false, Biome = Biome.Lake };
-
-            c0.NeighborIds.Add(1);          // сосед - океан
-            c1.NeighborIds.Add(0);
-            c2.NeighborIds.Add(3);          // сосед - суша
-            c3.NeighborIds.Add(2);
-            c4.NeighborIds.Add(1);          // озеро у океана
-
-            var cells = new List<VoronoiCell> { c0, c1, c2, c3, c4 };
-            WorldGen.Generation.BeachClassifier.AssignCoastalBeaches(cells);
-
-            bool ok = c0.Biome == Biome.Beach      // прибрежная суша → пляж
-                      && c2.Biome == Biome.Grassland // внутренняя суша → без изменений
-                      && c1.Biome == Biome.Ocean     // океан → без изменений
-                      && c4.Biome == Biome.Lake;      // озеро → без изменений
-
-            Debug.Log(ok
-                ? "Self-Test Coastal Beach Classification: PASS"
-                : $"Self-Test Coastal Beach Classification: FAIL (c0={c0.Biome}, c2={c2.Biome}, c1={c1.Biome}, c4={c4.Biome})");
-        }
-
-        [ContextMenu("Self-Test: Effective Coastal Beach")]
-        public void SelfTestEffectiveCoastalBeach()
-        {
-            // c0 land next to c1 (a lake FORCED to ocean) → Beach (Effective-aware).
-            // c2 land whose only water neighbor is a real lake c3 → NOT Beach.
-            var c0 = new VoronoiCell(0, new System.Numerics.Vector2(0f, 0f)) { IsOcean = false, Biome = Biome.Grassland, ElevationOverride = 0.5f };
-            var c1 = new VoronoiCell(1, new System.Numerics.Vector2(1f, 0f)) { IsOcean = false, Biome = Biome.Lake, WaterOverride = WorldGen.Generation.WaterOverrideType.ForceOcean };
-            var c2 = new VoronoiCell(2, new System.Numerics.Vector2(0f, 2f)) { IsOcean = false, Biome = Biome.Grassland, ElevationOverride = 0.5f };
-            var c3 = new VoronoiCell(3, new System.Numerics.Vector2(1f, 2f)) { IsOcean = false, Biome = Biome.Lake };
-
-            c0.NeighborIds.Add(1); c1.NeighborIds.Add(0);
-            c2.NeighborIds.Add(3); c3.NeighborIds.Add(2);
-
-            var cells = new List<VoronoiCell> { c0, c1, c2, c3 };
-            var byId = new Dictionary<int, VoronoiCell>();
-            foreach (var c in cells) byId[c.Id] = c;
-
-            WorldGen.Generation.BeachClassifier.ReclassifyCoastalBeachesEffective(cells, byId, 0f);
-
-            bool ok = c0.Biome == Biome.Beach       // land next to Effective-ocean → Beach
-                      && c2.Biome != Biome.Beach     // land next to a real lake → NOT Beach
-                      && c1.Biome == Biome.Lake;      // water cell is SKIPPED by this land-only pass → unchanged
-
-            Debug.Log(ok
-                ? "Self-Test Effective Coastal Beach: PASS"
-                : $"Self-Test Effective Coastal Beach: FAIL (c0={c0.Biome}, c2={c2.Biome}, c1={c1.Biome})");
         }
 
         [ContextMenu("Self-Test: Water Reconcile By Map Edge")]

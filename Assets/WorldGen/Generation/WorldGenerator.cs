@@ -193,7 +193,6 @@ namespace WorldGen.Generation
 
             // --- Классификация биома из температура×влажность, затем пляжи (последними) ---
             CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            BeachClassifier.AssignCoastalBeaches(cells);
 
             return cells;
         }
@@ -203,7 +202,7 @@ namespace WorldGen.Generation
         /// Generation Progress screen (the 6th, "Отрисовка карты", is owned by MapScreenController
         /// after this coroutine completes - see WorldMapRenderer.RebakeAllStepped).
         /// Temperature is computed right after moisture-averaging and BEFORE biome classification
-        /// (the matrix reads effective temperature — see BiomeClassifier). BeachClassifier runs last.
+        /// (the matrix reads effective temperature — see BiomeClassifier). No beach pass: sand by the sea is drawn by the shader.
         /// GenerateWorld itself is untouched, kept for self-tests/back-compat.
         /// </summary>
         public static IEnumerator GenerateWorldStepped(
@@ -266,7 +265,6 @@ namespace WorldGen.Generation
             CellClimateAverager.ApplyToCells(cells, corners, p.ElevationContrast);
             RegenerateTemperature(cells, p, temperatureEpicenters);            // температура ДО классификации
             CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            BeachClassifier.AssignCoastalBeaches(cells);                       // пляжи последними
             yield return null;
 
             onComplete?.Invoke(cells, temperatureEpicenters, moistureEpicenters, rivers);

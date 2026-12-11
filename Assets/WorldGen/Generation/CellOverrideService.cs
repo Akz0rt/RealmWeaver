@@ -178,7 +178,7 @@ namespace WorldGen.Generation
 
         /// <summary>Классифицирует биом для каждой клетки. Используется
         /// генерацией/загрузкой/перегенерацией температуры ПОСЛЕ того, как температура посчитана.
-        /// beachElevationThreshold=0 при генерации/загрузке - пляжи назначает BeachClassifier далее.</summary>
+        /// beachElevationThreshold не используется (пляжа-биома больше нет).</summary>
         public static void ClassifyAll(System.Collections.Generic.IEnumerable<VoronoiCell> cells, float beachElevationThreshold)
         {
             foreach (var cell in cells)

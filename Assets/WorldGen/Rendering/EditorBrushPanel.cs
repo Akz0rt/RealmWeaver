@@ -68,9 +68,8 @@ namespace WorldGen.Rendering
         MapOptionBarWidgets.BarDropdown biomeDropdown, selectionReliefDropdown, selectionBiomeDropdown;
         Text selectionCountLabel;
 
-        /// <summary>Клетка матрицы, которой красит кисть биома. По умолчанию центр — умеренный
-        /// климат средней влажности.</summary>
-        (int t, int m) biomeCell = (2, 2);
+        /// <summary>Биом, которым красит кисть. По умолчанию — лес.</summary>
+        Biome brushBiome = Biome.Forest;
 
         /// <summary>Чем заполнить выделение. null — «не менять»: без этого выбор рельефа заставлял
         /// бы заодно переписать биом и наоборот, а «Применить» одно на двоих.</summary>
@@ -295,8 +294,7 @@ namespace WorldGen.Rendering
 
             if (selectionBiome.HasValue)
             {
-                var rep = BiomeMatrix.RepresentativeClimate(selectionBiome.Value);
-                if (rep.HasValue) mapRenderer.SetClimateLevels(selected, rep.Value.t, rep.Value.m);
+                mapRenderer.SetBiome(selected, selectionBiome.Value);
             }
         }
 
@@ -413,7 +411,7 @@ namespace WorldGen.Rendering
         void BuildBiomeRow(Transform t)
         {
             biomeDropdown = MapOptionBarWidgets.DropdownButton(t, builtinFont,
-                BiomeDisplayName(BiomeMatrix.Get(biomeCell.t, biomeCell.m)), () => ToggleBiomePopover());
+                BiomeDisplayName(brushBiome), () => ToggleBiomePopover());
 
             biomeSize = MapOptionBarWidgets.Slider(t, builtinFont, "Размер кисти", 1f, 120f, 42f, v =>
             {
@@ -424,7 +422,7 @@ namespace WorldGen.Rendering
             MapOptionBarWidgets.ActionButton(t, builtinFont, "Отменить всё", BarActionKind.Danger,
                 () => mapRenderer?.UndoAllBrushStrokes());
 
-            SetBiomeCell(biomeCell.t, biomeCell.m);
+            SetBrushBiome(brushBiome);
         }
 
         void BuildSelectionRow(Transform t)
@@ -596,63 +594,30 @@ namespace WorldGen.Rendering
         void ToggleBiomePopover()
         {
             popovers.Toggle("biome", biomeDropdown.Rect, 330f,
-                parent => BuildBiomePopover(parent), biomeDropdown.SetOpen);
+                parent => BuildBiomeList(parent, brushBiome, SetBrushBiome), biomeDropdown.SetOpen);
         }
 
-        /// <summary>Две колонки: слева готовые названия, справа матрица тепло × влага. Оба пути
-        /// ведут к ОДНОЙ величине — готовое название просто ставит свою клетку матрицы, иначе
-        /// два списка разошлись бы уже на первом расхождении.</summary>
-        void BuildBiomePopover(Transform parent)
+        /// <summary>Список биомов суши (CellEdit.PaintableBiomes) — один на кисть и на выделение,
+        /// в две колонки, чтобы 18 строк уместились без прокрутки. У каждого — квадрат того цвета,
+        /// каким биом рисуется на карте (тема ColdTwilight — её и берёт карта).</summary>
+        void BuildBiomeList(Transform parent, Biome? current, System.Action<Biome> onPick)
         {
-            var columns = new GameObject("Columns");
-            columns.transform.SetParent(parent, false);
-            columns.AddComponent<RectTransform>();
-            var h = columns.AddComponent<HorizontalLayoutGroup>();
-            h.spacing = 12f;
-            h.childControlWidth = true;
-            h.childForceExpandWidth = false;
-            h.childControlHeight = true;
-            h.childForceExpandHeight = false;
-            h.childAlignment = TextAnchor.UpperLeft;
-
-            BuildBiomePresets(columns.transform);
-            BuildBiomeMatrix(columns.transform);
-        }
-
-        void BuildBiomePresets(Transform parent)
-        {
-            var col = new GameObject("Presets");
-            col.transform.SetParent(parent, false);
-            col.AddComponent<RectTransform>();
-            var v = col.AddComponent<VerticalLayoutGroup>();
-            v.spacing = 4f;
-            v.childControlWidth = true;
-            v.childForceExpandWidth = true;
-            v.childControlHeight = true;
-            v.childForceExpandHeight = false;
-            col.AddComponent<LayoutElement>().preferredWidth = 170f;
-
-            MapOptionBarWidgets.Label(col.transform, builtinFont, "ГОТОВЫЕ",
-                MapOptionBarWidgets.CaptionSize, ThemeRole.SpineMuted);
-
-            var grid = new GameObject("Grid");
-            grid.transform.SetParent(col.transform, false);
+            var grid = new GameObject("BiomeList");
+            grid.transform.SetParent(parent, false);
             grid.AddComponent<RectTransform>();
             var g = grid.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(81f, 22f);
-            g.spacing = new Vector2(4f, 4f);
+            g.cellSize = new Vector2(147f, 22f);
+            g.spacing = new Vector2(8f, 4f);
             g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             g.constraintCount = 2;
-            grid.AddComponent<LayoutElement>().preferredHeight = 4 * 22f + 3 * 4f;
+            int rows = (CellEdit.PaintableBiomes.Length + 1) / 2;
+            grid.AddComponent<LayoutElement>().preferredHeight = rows * 22f + (rows - 1) * 4f;
 
-            foreach (var biome in PresetBiomes)
+            foreach (var biome in CellEdit.PaintableBiomes)
             {
-                var cell = BiomeMatrix.RepresentativeClimate(biome);
-                if (!cell.HasValue) continue;   // биома нет в матрице — кнопке некуда вести
-                var (t, m) = cell.Value;
-                bool on = biomeCell == (t, m);
-
-                var go = new GameObject($"Preset_{biome}");
+                var b = biome;
+                bool on = current == b;
+                var go = new GameObject($"Biome_{b}");
                 go.transform.SetParent(grid.transform, false);
                 var img = go.AddComponent<Image>();
                 ThemeService.Tag(img, on ? ThemeRole.ToolActive : ThemeRole.SpineRaised);
@@ -660,89 +625,38 @@ namespace WorldGen.Rendering
                 btn.targetGraphic = img;
                 btn.onClick.AddListener(() =>
                 {
-                    SetBiomeCell(t, m);
+                    onPick(b);
                     popovers.CloseCurrent();
                 });
 
-                var text = MapOptionBarWidgets.Label(go.transform, builtinFont, BiomeDisplayName(biome),
+                var sw = new GameObject("Swatch", typeof(RectTransform));
+                sw.transform.SetParent(go.transform, false);
+                var swImg = sw.AddComponent<Image>();
+                swImg.color = MapRaster.MapPalette.GetBiomeColor(MapRaster.MapPaletteTheme.ColdTwilight, b);
+                swImg.raycastTarget = false;
+                var sr = sw.GetComponent<RectTransform>();
+                sr.anchorMin = sr.anchorMax = new Vector2(0f, 0.5f);
+                sr.pivot = new Vector2(0f, 0.5f);
+                sr.sizeDelta = new Vector2(12f, 12f);
+                sr.anchoredPosition = new Vector2(6f, 0f);
+
+                var text = MapOptionBarWidgets.Label(go.transform, builtinFont, BiomeDisplayName(b),
                     MapOptionBarWidgets.TextSize, on ? ThemeRole.OnToolActive : ThemeRole.SpineText,
-                    TextAnchor.MiddleCenter, false, false);
+                    TextAnchor.MiddleLeft, false, false);
                 text.raycastTarget = false;
                 var tr = text.GetComponent<RectTransform>();
                 tr.anchorMin = Vector2.zero;
                 tr.anchorMax = Vector2.one;
-                tr.sizeDelta = Vector2.zero;
-                tr.anchoredPosition = Vector2.zero;
+                tr.offsetMin = new Vector2(24f, 0f);
+                tr.offsetMax = new Vector2(-4f, 0f);
             }
         }
 
-        void BuildBiomeMatrix(Transform parent)
+        void SetBrushBiome(Biome b)
         {
-            var col = new GameObject("Matrix");
-            col.transform.SetParent(parent, false);
-            col.AddComponent<RectTransform>();
-            var v = col.AddComponent<VerticalLayoutGroup>();
-            v.spacing = 4f;
-            v.childControlWidth = true;
-            v.childForceExpandWidth = true;
-            v.childControlHeight = true;
-            v.childForceExpandHeight = false;
-
-            MapOptionBarWidgets.Label(col.transform, builtinFont, "ТЕПЛО →",
-                MapOptionBarWidgets.CaptionSize, ThemeRole.SpineMuted);
-
-            var grid = new GameObject("Grid");
-            grid.transform.SetParent(col.transform, false);
-            grid.AddComponent<RectTransform>();
-            var g = grid.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(20f, 20f);
-            g.spacing = new Vector2(2f, 2f);
-            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            g.constraintCount = 5;
-            grid.AddComponent<LayoutElement>().preferredHeight = 5 * 20f + 4 * 2f;
-
-            // Строки — влажность сверху вниз, столбцы — тепло слева направо: так подписаны оси
-            // в макете. В самой матрице порядок индексов обратный (Get(тепло, влага)).
-            for (int m = 4; m >= 0; m--)
-                for (int t = 0; t < 5; t++)
-                {
-                    int tt = t, mm = m;
-                    var biome = BiomeMatrix.Get(tt, mm);
-                    var go = new GameObject($"Cell_{tt}_{mm}");
-                    go.transform.SetParent(grid.transform, false);
-                    var img = go.AddComponent<Image>();
-                    bool on = biomeCell == (tt, mm);
-                    // Шахматка по чётности: без неё сетка серых квадратов сливается в поле.
-                    ThemeService.Tag(img, on ? ThemeRole.ToolActive
-                        : ((tt + mm) % 2 == 0 ? ThemeRole.SpineRaised : ThemeRole.SpineRaised));
-                    var btn = go.AddComponent<Button>();
-                    btn.targetGraphic = img;
-                    btn.onClick.AddListener(() =>
-                    {
-                        SetBiomeCell(tt, mm);
-                        popovers.CloseCurrent();
-                    });
-                    MapOptionBarWidgets.OnHover(go,
-                        () => { if (matrixNameLabel != null) matrixNameLabel.text = BiomeDisplayName(biome); },
-                        () => { if (matrixNameLabel != null) matrixNameLabel.text = CurrentBiomeName; });
-                }
-
-            MapOptionBarWidgets.Label(col.transform, builtinFont, "↓ ВЛАГА",
-                MapOptionBarWidgets.CaptionSize, ThemeRole.SpineMuted);
-            matrixNameLabel = MapOptionBarWidgets.Label(col.transform, builtinFont, CurrentBiomeName,
-                MapOptionBarWidgets.TextSize, ThemeRole.ToolActive);
-        }
-
-        Text matrixNameLabel;
-
-        string CurrentBiomeName => BiomeDisplayName(BiomeMatrix.Get(biomeCell.t, biomeCell.m));
-
-        void SetBiomeCell(int t, int m)
-        {
-            biomeCell = (t, m);
-            if (brushController != null) brushController.selectedClimateCell = (t, m);
-            biomeDropdown?.SetValue(CurrentBiomeName);
-            if (matrixNameLabel != null) matrixNameLabel.text = CurrentBiomeName;
+            brushBiome = b;
+            if (brushController != null) brushController.selectedBiome = b;
+            biomeDropdown?.SetValue(BiomeDisplayName(b));
         }
 
         void ToggleSelectionReliefPopover()
@@ -765,20 +679,14 @@ namespace WorldGen.Rendering
 
         void ToggleSelectionBiomePopover()
         {
-            popovers.Toggle("selBiome", selectionBiomeDropdown.Rect, 186f, parent =>
+            popovers.Toggle("selBiome", selectionBiomeDropdown.Rect, 330f, parent =>
             {
                 AddPopoverRow(parent, "Не менять", () => { selectionBiome = null; selectionBiomeDropdown.SetValue("Не менять"); }, false);
-                // Только готовые названия: значения здесь задаются списком, а не мазком, и матрица
-                // 5 × 5 для выбора одного значения — лишний способ сделать то же самое.
-                foreach (var biome in PresetBiomes)
+                BuildBiomeList(parent, selectionBiome, b =>
                 {
-                    var b = biome;
-                    AddPopoverRow(parent, BiomeDisplayName(b), () =>
-                    {
-                        selectionBiome = b;
-                        selectionBiomeDropdown.SetValue(BiomeDisplayName(b));
-                    }, false);
-                }
+                    selectionBiome = b;
+                    selectionBiomeDropdown.SetValue(BiomeDisplayName(b));
+                });
             }, selectionBiomeDropdown.SetOpen);
         }
 
@@ -814,10 +722,6 @@ namespace WorldGen.Rendering
         }
 
         // ── Названия биомов ──────────────────────────────────────────────────────
-
-        /// <summary>Список «готовых» живёт в BiomeMatrix: это утверждение о матрице (каждое имя
-        /// обязано в ней найтись), и только там его проверяет стенд.</summary>
-        static Biome[] PresetBiomes => BiomeMatrix.Presets;
 
         public static string BiomeDisplayName(Biome b)
         {
