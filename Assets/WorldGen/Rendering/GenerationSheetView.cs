@@ -23,6 +23,7 @@ namespace WorldGen.Rendering
         bool[] cellEdge;
         Color32[] pixels;
         uint[] cellColors;
+        byte[] marks;
         ShowcasePalette pal;
         ShowcaseSnapshot climate;      // для перетекания «климат → биомы»
         bool[] coast; float[] coastAngle;
@@ -54,6 +55,7 @@ namespace WorldGen.Rendering
             int maxId = 0;
             foreach (int id in ids) if (id > maxId) maxId = id;
             cellColors = new uint[maxId + 1];
+            marks = new byte[maxId + 1];
             cellEdge = new bool[w * h];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
@@ -75,6 +77,9 @@ namespace WorldGen.Rendering
             if (s.Stage == ShowcaseStage.Climate) climate = s;
 
             ShowcaseFrames.CellColors(s, climate, t, waiting, now, pal, cellColors);
+            bool anyMarks = s.Mountain != null;
+            if (anyMarks)
+                for (int id = 0; id < marks.Length && id < s.Water.Length; id++) marks[id] = ShowcaseFrames.Marks(s, id, t);
             bool grid = stage == ShowcaseStage.Land || stage == ShowcaseStage.Water;
             float gridMix = stage == ShowcaseStage.Land ? GridMix : GridMix * (1f - t);
             if (stage == ShowcaseStage.Coast && coast == null) BuildCoast(s.Water);
@@ -84,6 +89,14 @@ namespace WorldGen.Rendering
                 int id = ids[p];
                 uint c = id >= 0 && id < cellColors.Length ? cellColors[id] : pal.Sea;
                 if (grid && cellEdge[p]) c = ShowcaseFrames.Lerp(c, pal.Grid, gridMix);
+                if (anyMarks && id >= 0 && id < marks.Length && marks[id] != 0)
+                {
+                    int x = p % w, y = p / w;
+                    // горы — косые штрихи тушью, леса — тёмные точки-кроны
+                    if ((marks[id] & ShowcaseFrames.MarkMountain) != 0 && (x + y) % 6 == 0) c = ShowcaseFrames.Lerp(c, pal.Ink, 0.45f);
+                    else if ((marks[id] & ShowcaseFrames.MarkForest) != 0 && x % 3 == 1 && y % 3 == 1
+                             && ShowcaseFrames.Hash01(x / 3, y / 3) < 0.6f) c = ShowcaseFrames.Mul(c, 0.55f);
+                }
                 if (stage == ShowcaseStage.Coast && coast[p] && coastAngle[p] <= t) c = pal.Ink;
                 pixels[p] = ToColor(c);
             }
@@ -94,7 +107,7 @@ namespace WorldGen.Rendering
         public void Clear()
         {
             if (tex != null) UnityEngine.Object.Destroy(tex);
-            tex = null; ids = null; pixels = null; cellEdge = null; coast = null; coastAngle = null; climate = null;
+            tex = null; ids = null; pixels = null; cellEdge = null; marks = null; coast = null; coastAngle = null; climate = null;
             if (image != null) { image.texture = null; image.enabled = false; }
         }
 

@@ -4,7 +4,7 @@ using System.Numerics;
 namespace WorldGen.Generation.Showcase
 {
     /// <summary>Этапы показа создания мира. Номера = индексы GenerationProgressUI.StepLabels.</summary>
-    public enum ShowcaseStage { Land = 0, Water = 1, Climate = 2, Biomes = 3, Coast = 4 }
+    public enum ShowcaseStage { Land = 0, Water = 1, Climate = 2, Biomes = 3, Mountains = 4, Forests = 5, Coast = 6 }
 
     /// <summary>
     /// Копия того, что листу экрана загрузки нужно знать о мире после этапа генератора. Снимается в
@@ -24,6 +24,10 @@ namespace WorldGen.Generation.Showcase
         public Biome[] Biome;
         /// <summary>Фактура холмов (ReliefDecor.HeightOf).</summary>
         public float[] Relief;
+        /// <summary>Горы и леса (с этапа «биомы»): признак клетки и порядок проявления 0..1 внутри
+        /// своего пятна — 0 в середине хребта/леса (первыми), 1 у края; у прочих клеток — 1.</summary>
+        public bool[] Mountain, Forest;
+        public float[] MountainReveal, ForestReveal;
 
         /// <summary>Растр листа «пиксель → cell.Id» (строка 0 = низ карты) — только в первом снимке,
         /// считается в потоке генератора, чтобы не грузить главный поток.</summary>
@@ -34,7 +38,8 @@ namespace WorldGen.Generation.Showcase
         /// <summary>Копия снимка с другим этапом (данные общие — снимки не меняются после создания).</summary>
         public ShowcaseSnapshot As(ShowcaseStage stage) => new ShowcaseSnapshot
         {
-            Stage = stage, Water = Water, Reveal = Reveal, Warmth = Warmth, Moisture = Moisture, Biome = Biome, Relief = Relief
+            Stage = stage, Water = Water, Reveal = Reveal, Warmth = Warmth, Moisture = Moisture, Biome = Biome, Relief = Relief,
+            Mountain = Mountain, Forest = Forest, MountainReveal = MountainReveal, ForestReveal = ForestReveal
         };
 
         public static ShowcaseSnapshot Capture(ShowcaseStage stage, IReadOnlyList<VoronoiCell> cells, IReadOnlyList<Corner> corners,
@@ -87,18 +92,31 @@ namespace WorldGen.Generation.Showcase
                 s.Warmth = new float[n];
                 foreach (var c in copies) s.Warmth[c.Id] = c.Temperature;
             }
-            else if (stage == ShowcaseStage.Biomes || stage == ShowcaseStage.Coast)
+            else if (stage >= ShowcaseStage.Biomes)
             {
                 s.Biome = new Biome[n]; s.Relief = new float[n]; s.Warmth = new float[n];
+                s.Mountain = new bool[n]; s.Forest = new bool[n];
                 int salt = ReliefDecor.SaltOf(cells);
                 foreach (var c in cells)
                 {
                     s.Biome[c.Id] = c.Biome;
                     s.Relief[c.Id] = ReliefDecor.HeightOf(c, salt);
                     s.Warmth[c.Id] = BiomeMatrix.Warmth(c.Biome);
+                    s.Mountain[c.Id] = c.Terrain == CellTerrain.Mountain;
+                    s.Forest[c.Id] = Forests.ForestBiomes.Of(c) != Forests.ForestKind.None;
                 }
+                s.MountainReveal = PatchOrder(cells, s.Mountain, n);
+                s.ForestReveal = PatchOrder(cells, s.Forest, n);
             }
             return s;
+        }
+
+        /// <summary>Порядок внутри пятен (горы/леса): «вода» для RevealOrder — всё, что не пятно.</summary>
+        static float[] PatchOrder(IReadOnlyList<VoronoiCell> cells, bool[] inPatch, int n)
+        {
+            var outside = new byte[n];
+            for (int i = 0; i < n; i++) outside[i] = (byte)(inPatch[i] ? 0 : 1);
+            return RevealOrder(cells, outside, n);
         }
 
         /// <summary>BFS по соседям от водных клеток. Суша: (maxD − d) / (maxD − 1) — самые далёкие 0,

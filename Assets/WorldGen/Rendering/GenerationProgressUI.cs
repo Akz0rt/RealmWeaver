@@ -17,10 +17,11 @@ namespace WorldGen.Rendering
         /// <summary>Лист справа: показ стадий создания мира (заполняет MapScreenController.RunGeneration).</summary>
         public GenerationSheetView Sheet { get; private set; }
 
-        static readonly string[] StepLabels =
+        /// <summary>Этапы столбика — по одному на этап листа (индекс = ShowcaseStage).</summary>
+        public static readonly string[] StepLabels =
         {
-            "Генерация высот", "Океаны и озёра", "Температура и влажность",
-            "Расчёт биомов", "Отрисовка карты"
+            "Суша", "Океаны и озёра", "Температура и влажность",
+            "Биомы", "Горы", "Леса", "Отрисовка карты"
         };
 
         Font builtinFont;
@@ -39,8 +40,8 @@ namespace WorldGen.Rendering
 
         static readonly string[] StepSubs =
         {
-            "горы и низины", "где кончается суша", "ветра, течения, дожди",
-            "леса, степи, пустыни", "тушь, подписи, береговая линия"
+            "материки поднимаются из моря", "где кончается суша", "ветра, течения, дожди",
+            "степи, пустыни, тундра", "хребты и вершины", "чащи и рощи", "тушь, подписи, береговая линия"
         };
 
         const float AsideWidth = 400f;

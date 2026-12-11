@@ -1352,19 +1352,32 @@ namespace WorldGen.Rendering
             void ShowSafely(System.Action draw)
             {
                 if (sheet == null) return;
-                try { draw(); }
+                try
+                {
+                    draw();
+                    var (st, t, _) = pacer.Sample(Time.unscaledTime);
+                    if (pacer.Current != null)
+                        progressScreen.SetStep(GenerationProgressUI.StepLabels[(int)st], ((int)st + t) / GenerationProgressUI.StepLabels.Length);
+                }
                 catch (System.Exception ex) { Debug.LogException(ex); sheet.Clear(); sheet = null; }
             }
 
             var task = System.Threading.Tasks.Task.Run(() =>
             {
                 var e = WorldGenerator.GenerateWorldStepped(genParams,
-                    (label, frac) => run.Queue.Enqueue(() => progressScreen.SetStep(label, frac)),
+                    // столбик этапов идёт за листом (ShowSafely); расчёт двигает его, только если листа нет
+                    (label, frac) => run.Queue.Enqueue(() => { if (sheet == null) progressScreen.SetStep(label, frac); }),
                     (cells, tempEpicenters, moistureEpicenters, rivers) => run.Queue.Enqueue(() => generatedCells = cells),
                     snap => run.Queue.Enqueue(() =>
                     {
                         pacer.Arrive(snap, Time.unscaledTime);
                         last = snap;
+                        if (snap.Stage == WorldGen.Generation.Showcase.ShowcaseStage.Biomes)
+                        {
+                            // горы и леса — по готовым данным мира: этапы листа без своего расчёта
+                            pacer.Arrive(snap.As(WorldGen.Generation.Showcase.ShowcaseStage.Mountains), Time.unscaledTime);
+                            pacer.Arrive(snap.As(WorldGen.Generation.Showcase.ShowcaseStage.Forests), Time.unscaledTime);
+                        }
                         if (snap.Raster != null) ShowSafely(() => sheet.Begin(snap.Raster, snap.RasterW, snap.RasterH, theme));
                     }),
                     () => run.Cancelled);
@@ -1391,7 +1404,7 @@ namespace WorldGen.Rendering
             mapRenderer.PrepareLoadFromCells(generatedCells, genParams);
             yield return mapRenderer.RebakeAllStepped(bakeFrac =>
             {
-                progressScreen.SetStep("Отрисовка карты", (5f + bakeFrac) / 6f);
+                if (sheet == null) progressScreen.SetStep("Отрисовка карты", (6f + bakeFrac) / 7f);
                 ShowSafely(() => sheet.Tick(pacer, Time.unscaledTime));
             });
 

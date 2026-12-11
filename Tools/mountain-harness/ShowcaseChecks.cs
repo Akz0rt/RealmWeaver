@@ -25,6 +25,50 @@ namespace MountainHarness
             BiomesEndOnMapColors();
             LakeDiffersFromSea();
             RasterAndCoast();
+            Console.WriteLine("Показ создания мира — горы и леса:");
+            MarksAppearInTheirStages();
+            MountainsShadedOnLaterStages();
+        }
+
+        /// <summary>Блок гор 5×5 и лес рядом. Этап «горы»: при t=0 виден только центр хребта, при t=1 —
+        /// весь, леса ещё нет; этап «леса»: горы целиком, лес по порядку; «биомы» — знаков нет.
+        /// Мутанты: «горы видны с этапа биомов», «порядок гор не изнутри».</summary>
+        static void MarksAppearInTheirStages()
+        {
+            var (cells, corners) = ShowcaseGrid();
+            int Id(int i, int j) => j * 20 + i;
+            foreach (var c in cells)
+            {
+                bool land = Vector2.Distance(c.Site, new Vector2(10, 10)) <= 7f;
+                c.Terrain = land ? CellTerrain.Land : CellTerrain.Sea;
+                c.Biome = land ? Biome.Grassland : Biome.Ocean;
+            }
+            for (int j = 8; j <= 12; j++) for (int i = 8; i <= 12; i++) cells[Id(i, j)].Terrain = CellTerrain.Mountain;
+            for (int j = 8; j <= 12; j++) for (int i = 5; i <= 7; i++) cells[Id(i, j)].Biome = Biome.Forest;
+            var b = ShowcaseSnapshot.Capture(ShowcaseStage.Biomes, cells, corners, null, 0.5f);
+            var m = b.As(ShowcaseStage.Mountains); var f = b.As(ShowcaseStage.Forests);
+            int center = Id(10, 10), edge = Id(8, 10), wood = Id(6, 10);
+            bool ok = ShowcaseFrames.Marks(b, center, 1f) == 0
+                   && ShowcaseFrames.Marks(m, center, 0f) == ShowcaseFrames.MarkMountain && ShowcaseFrames.Marks(m, edge, 0f) == 0
+                   && ShowcaseFrames.Marks(m, edge, 1f) == ShowcaseFrames.MarkMountain && ShowcaseFrames.Marks(m, wood, 1f) == 0
+                   && ShowcaseFrames.Marks(f, edge, 0f) == ShowcaseFrames.MarkMountain && ShowcaseFrames.Marks(f, wood, 1f) == ShowcaseFrames.MarkForest
+                   && ShowcaseFrames.Marks(f, Id(0, 0), 1f) == 0;
+            Check("показ: горы проявляются на своём этапе от середины хребта, лес — на своём",
+                  ok, $"биомы {ShowcaseFrames.Marks(b, center, 1f)}, горы t0 центр {ShowcaseFrames.Marks(m, center, 0f)} край {ShowcaseFrames.Marks(m, edge, 0f)}, лес {ShowcaseFrames.Marks(f, wood, 1f)}");
+        }
+
+        /// <summary>Гора на листе темнее равнины того же биома и остаётся тёмной на «лесах» и «береге».
+        /// Мутант: «тень гор забыта после их этапа».</summary>
+        static void MountainsShadedOnLaterStages()
+        {
+            var pal = TestPalette();
+            var s = new ShowcaseSnapshot { Stage = ShowcaseStage.Coast, Water = new byte[] { 0, 0 }, Reveal = new[] { 0f, 0f },
+                Biome = new[] { Biome.Steppe, Biome.Steppe }, Relief = new[] { 0.25f, 0.25f }, Warmth = new[] { 0.5f, 0.5f },
+                Mountain = new[] { true, false }, Forest = new[] { false, false }, MountainReveal = new[] { 0f, 1f }, ForestReveal = new[] { 1f, 1f } };
+            var o = new uint[2];
+            ShowcaseFrames.CellColors(s, null, 0f, false, 0f, pal, o);
+            Check("показ: гора темнее равнины и на последних этапах",
+                  o[1] == pal.Biome[(int)Biome.Steppe] && o[0] == ShowcaseFrames.Mul(o[1], ShowcaseFrames.MountainShade), $"{o[0]:X8} {o[1]:X8}");
         }
 
         static ShowcasePalette TestPalette()
@@ -98,13 +142,13 @@ namespace MountainHarness
         static void PacerHoldsEachStageMinimum()
         {
             var p = new ShowcasePacer();
-            for (int k = 0; k < 5; k++) p.Arrive(Snap((ShowcaseStage)k), 0f);
+            for (int k = 0; k < 7; k++) p.Arrive(Snap((ShowcaseStage)k), 0f);
             p.MarkFinished(0f);
-            var a = p.Sample(0.5f); var b = p.Sample(1.5f); var c = p.Sample(4.5f);
+            var a = p.Sample(0.5f); var b = p.Sample(1.5f); var c = p.Sample(6.5f);
             Check("показ: каждый этап держится секунду, даже если все пришли разом",
                   ShowcasePacer.MinStageSeconds == 1f && a.stage == ShowcaseStage.Land && b.stage == ShowcaseStage.Water
-                  && c.stage == ShowcaseStage.Coast && !p.Done(4.9f) && p.Done(5.0f) && p.Current.Stage == ShowcaseStage.Coast,
-                  $"0,5→{a.stage} 1,5→{b.stage} 4,5→{c.stage} done(4,9)={p.Done(4.9f)} done(5)={p.Done(5f)}");
+                  && c.stage == ShowcaseStage.Coast && !p.Done(6.9f) && p.Done(7.0f) && p.Current.Stage == ShowcaseStage.Coast,
+                  $"0,5→{a.stage} 1,5→{b.stage} 6,5→{c.stage} done(6,9)={p.Done(6.9f)} done(7)={p.Done(7f)}");
         }
 
         /// <summary>Медленный этап: показ доигрывает текущий и ждёт («рябь»), потом идёт дальше.
@@ -126,7 +170,7 @@ namespace MountainHarness
         static void PacerNotDoneWithoutFinish()
         {
             var p = new ShowcasePacer();
-            for (int k = 0; k < 5; k++) p.Arrive(Snap((ShowcaseStage)k), 0f);
+            for (int k = 0; k < 7; k++) p.Arrive(Snap((ShowcaseStage)k), 0f);
             Check("показ: без конца отрисовки экран не закрывается", !p.Done(100f), "Done без MarkFinished");
         }
 
