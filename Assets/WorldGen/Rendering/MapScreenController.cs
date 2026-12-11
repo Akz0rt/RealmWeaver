@@ -74,7 +74,17 @@ namespace WorldGen.Rendering
             public readonly System.Collections.Concurrent.ConcurrentQueue<System.Action> Queue =
                 new System.Collections.Concurrent.ConcurrentQueue<System.Action>();
             public volatile bool Cancelled;
-            public void Drain() { while (Queue.TryDequeue(out var a)) a(); }
+            /// <summary>Выполнить всё из очереди. Ошибка в действии не обрывает создание мира: она в журнале,
+            /// а запуск помечается Failed — RunGeneration выходит, как при ошибке в потоке.</summary>
+            public void Drain()
+            {
+                while (Queue.TryDequeue(out var a))
+                {
+                    try { a(); }
+                    catch (System.Exception ex) { Debug.LogException(ex); Failed = true; }
+                }
+            }
+            public bool Failed;
         }
         PoiData editingPoi;
         InteriorData editingDungeon;
@@ -1338,6 +1348,13 @@ namespace WorldGen.Rendering
             WorldGen.Generation.Showcase.ShowcaseSnapshot last = null;
             List<VoronoiCell> generatedCells = null;
             var theme = mapRenderer.paletteTheme;
+            // Показ — украшение: его сбой (ошибка в журнале) выключает лист, но не мешает создать мир.
+            void ShowSafely(System.Action draw)
+            {
+                if (sheet == null) return;
+                try { draw(); }
+                catch (System.Exception ex) { Debug.LogException(ex); sheet.Clear(); sheet = null; }
+            }
 
             var task = System.Threading.Tasks.Task.Run(() =>
             {
@@ -1346,18 +1363,18 @@ namespace WorldGen.Rendering
                     (cells, tempEpicenters, moistureEpicenters, rivers) => run.Queue.Enqueue(() => generatedCells = cells),
                     snap => run.Queue.Enqueue(() =>
                     {
-                        if (snap.Raster != null) sheet?.Begin(snap.Raster, snap.RasterW, snap.RasterH, theme);
                         pacer.Arrive(snap, Time.unscaledTime);
                         last = snap;
+                        if (snap.Raster != null) ShowSafely(() => sheet.Begin(snap.Raster, snap.RasterW, snap.RasterH, theme));
                     }),
                     () => run.Cancelled);
                 while (e.MoveNext()) { }
             });
 
-            while (!task.IsCompleted) { run.Drain(); sheet?.Tick(pacer, Time.unscaledTime); yield return null; }
+            while (!task.IsCompleted) { run.Drain(); ShowSafely(() => sheet.Tick(pacer, Time.unscaledTime)); yield return null; }
             run.Drain();
 
-            if (task.IsFaulted || generatedCells == null)
+            if (task.IsFaulted || run.Failed || generatedCells == null)
             {
                 // ошибка в потоке: не зависаем на экране загрузки — выходим, как при отмене
                 if (task.Exception != null) Debug.LogException(task.Exception);
@@ -1375,12 +1392,12 @@ namespace WorldGen.Rendering
             yield return mapRenderer.RebakeAllStepped(bakeFrac =>
             {
                 progressScreen.SetStep("Отрисовка карты", (5f + bakeFrac) / 6f);
-                sheet?.Tick(pacer, Time.unscaledTime);
+                ShowSafely(() => sheet.Tick(pacer, Time.unscaledTime));
             });
 
             // Экран не закрывается, пока показ не доиграл (каждый этап — не меньше секунды).
             pacer.MarkFinished(Time.unscaledTime);
-            while (last != null && !pacer.Done(Time.unscaledTime)) { sheet?.Tick(pacer, Time.unscaledTime); yield return null; }
+            while (sheet != null && last != null && !pacer.Done(Time.unscaledTime)) { ShowSafely(() => sheet.Tick(pacer, Time.unscaledTime)); yield return null; }
             sheet?.Clear();
             currentRun = null;
 

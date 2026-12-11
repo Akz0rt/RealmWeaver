@@ -133,7 +133,9 @@ namespace WorldGen.Rendering
                 Wet = Pack(MapPalette.GetBiomeColor(theme, Biome.RainForest)),
                 Biome = new uint[biomes.Length]
             };
-            foreach (var b in biomes) p.Biome[(int)b] = Pack(MapPalette.GetBiomeColor(theme, b));
+            // У воды плоского цвета нет (MapPalette бросает на Ocean/Lake) — она красится слотами моря и озера.
+            foreach (var b in biomes)
+                p.Biome[(int)b] = b == Biome.Ocean ? p.Sea : b == Biome.Lake ? p.Lake : Pack(MapPalette.GetBiomeColor(theme, b));
             return p;
         }
     }
