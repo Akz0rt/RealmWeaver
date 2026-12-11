@@ -25,6 +25,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\Assets\WorldGen\Generation\Mountains\**\*.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\Forests\**\*.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\BiomeClassifier.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\BiomeMatrix.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\VoronoiCell.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\Landform.cs" />
     <Compile Include="Legacy\**\*.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Preview.cs" />
@@ -40,6 +45,7 @@
     <Compile Include="AtlasChecks.cs" />
     <Compile Include="QuadChecks.cs" />
     <Compile Include="WorldChecks.cs" />
+    <Compile Include="ForestChecks.cs" />
     <None Include="golden-v2.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
