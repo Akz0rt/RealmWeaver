@@ -20,9 +20,6 @@ namespace WorldGen.Rendering.MapRaster
         public float Darkness = 72f;
         public bool SmoothBorders = true;
         public float SmoothRadius = 1f;
-        public float ReliefStrength = 3f;
-        public float ReliefLightAzimuth = 315f;
-        public float ReliefAmbient = 0.5f;
 
         /// <summary>Число итераций Chaikin-сглаживания контура берега (только Combined+
         /// SmoothBorders). 0 = точные грани клеток Вороного (без трассировки/сглаживания
@@ -40,21 +37,12 @@ namespace WorldGen.Rendering.MapRaster
         /// биом-семейство ближайшей клетки, модулированный дискретной полосой высоты; ровный тон +
         /// зерно. false = старый блендинг-путь (ColorForLandPixel). Дефолт здесь false (не true),
         /// чтобы существующие painted-самотесты, не задающие это поле, шли по блендинг-пути как раньше
-        /// (в плоском режиме BakePaintedFields пропускается и buffers.Elevation не заполняется).
+        /// (в плоском режиме BakePaintedFields пропускается и buffers.Warmth не заполняется).
         /// Пользовательский дефолт "включено" - у сериализованного WorldMapRenderer.flatRegionFill
         /// (Task 2). См. design doc docs/superpowers/specs/2026-07-07-flat-region-fill-design.md.</summary>
         public bool FlatRegionFill = false;
 
-        /// <summary>Число дискретных полос высоты в плоской заливке (гейт ShowReliefLayer). >1 -
-        /// выше = светлее по ступеням; 1 или меньше - без модуляции высоты.</summary>
-        public int ElevationBands = 5;
-
-        /// <summary>Размах светлоты между нижней и верхней полосой высоты, % (0 = полосы не различаются
-        /// по тону; 40 ≈ ±20% от базового цвета).</summary>
-        public float ElevationBandContrast = 40f;
-
-        /// <summary>Сглаживать (кривить) внутренние границы плоской заливки - семейств биомов и полос
-        /// высоты - тем же контуром, что и берег (маски по категориям, см. RasterizeSmoothedCategoryRect).
+        /// <summary>Сглаживать (кривить) внутренние границы плоской заливки - семейств биомов - тем же контуром, что и берег (маски по категориям, см. RasterizeSmoothedCategoryRect).
         /// Дефолт здесь false (как FlatRegionFill): существующие самотесты плоской заливки, не задающие
         /// поле, идут прежним путём "ближайшая клетка". Пользовательский дефолт true - у сериализованного
         /// WorldMapRenderer.smoothRegionBorders. См. docs/superpowers/specs/2026-07-07-curved-biome-borders-design.md.</summary>
@@ -66,17 +54,13 @@ namespace WorldGen.Rendering.MapRaster
         public float BorderRoundnessDistance = 0f;
 
         /// <summary>Соответствуют существующим тумблерам MapLayersPanel - выключение биомного слоя
-        /// даёт нейтральную земляную заливку вместо цвета семейства биома; выключение рельефа
-        /// убирает hillshade/холодный подсвет на суше и градиент глубины на воде (плоский цвет).</summary>
+        /// даёт нейтральную земляную заливку вместо цвета семейства биома.</summary>
         public bool ShowBiomeLayer = true;
-        public bool ShowReliefLayer = true;
 
         /// <summary>Цвет клетки для Height/Region/Biome и Combined-без-сглаживания - привязан к
         /// WorldMapRenderer.GetColorForCell конкретного экземпляра, чтобы не дублировать эту логику.</summary>
         public Func<VoronoiCell, Color> HardModeColor;
 
-        /// <summary>[0,1] "глубина" водной клетки - привязан к WorldMapRenderer.GetWaterDepth01.</summary>
-        public Func<VoronoiCell, float> WaterDepth01;
 
         /// <summary>Нарисованные ДМ реки: они топятся в маске суша/вода наравне с настоящими
         /// водоёмами, и дальше вся раскраска (глубина, ореол, обводка) достаётся им сама собой -
@@ -91,8 +75,8 @@ namespace WorldGen.Rendering.MapRaster
     {
         public int Width, Height;
         public int[] CellId;
-        public float[] Elevation;
-        public float[] Temperature;
+        /// <summary>Теплота БИОМА (BiomeMatrix.Warmth) на пиксель — для тонировки, блендинг-путь.</summary>
+        public float[] Warmth;
         public Color32[] FamilyColor;
         public Color32[] PreVignette;
 
@@ -112,9 +96,6 @@ namespace WorldGen.Rendering.MapRaster
         /// с BiomeFamily на Biome (per-biome раскраска). См. RasterizeSmoothedCategoryRect.</summary>
         public int[] FamilyLabel;
 
-        /// <summary>Полоса высоты на пиксель для сглаженной плоской заливки (индекс полосы; -1 = нет
-        /// метки → откат к ближайшей клетке). Только при ElevationBands > 1 и SmoothRegionBorders.</summary>
-        public int[] BandLabel;
     }
 
     /// <summary>
@@ -139,16 +120,14 @@ namespace WorldGen.Rendering.MapRaster
                 Width = width,
                 Height = height,
                 CellId = new int[n],
-                Elevation = new float[n],
-                Temperature = new float[n],
+                Warmth = new float[n],
                 FamilyColor = new Color32[n],
                 PreVignette = new Color32[n],
                 IsLand = new bool[n],
                 CoastDistance = new float[n],
                 FamilyLabel = new int[n],
-                BandLabel = new int[n],
             };
-            for (int i = 0; i < n; i++) { b.FamilyLabel[i] = -1; b.BandLabel[i] = -1; }
+            for (int i = 0; i < n; i++) { b.FamilyLabel[i] = -1; }
             return b;
         }
 
@@ -273,19 +252,11 @@ namespace WorldGen.Rendering.MapRaster
                 {
                     if (config.SmoothRegionBorders)
                     {
-                        // Гейтим проходы по слоям: ColorForLandPixelFlat читает FamilyLabel только при
-                        // ShowBiomeLayer, BandLabel только при ShowReliefLayer && ElevationBands>1 -
+                        // ColorForLandPixelFlat читает FamilyLabel только при ShowBiomeLayer -
                         // при выключенном слое трассировать незачем (метка не читается).
                         if (config.ShowBiomeLayer)
                             RasterizeSmoothedCategoryRect(cellById, corners, config, buffers,
                                 buffers.FamilyLabel, RegionCategories.BiomeCategoryOf, RegionCategories.BiomePriority, rectX, rectY, rectW, rectH);
-                        if (config.ShowReliefLayer && config.ElevationBands > 1)
-                        {
-                            int bands = config.ElevationBands;
-                            RasterizeSmoothedCategoryRect(cellById, corners, config, buffers,
-                                buffers.BandLabel, c => RegionCategories.BandCategoryOf(c, bands), RegionCategories.BandPriorityAscending(bands),
-                                rectX, rectY, rectW, rectH);
-                        }
                     }
                 }
                 else
@@ -298,8 +269,8 @@ namespace WorldGen.Rendering.MapRaster
         /// <summary>Проход 2 (цвет) + проход 3 (виньетка) для заданного прямоугольника. Требует, чтобы
         /// нужные буферы были заполнены BakeFieldsRect не только для этого прямоугольника, но и для его
         /// непосредственно соседних строк/столбцов (проверка берега читает ±1 пиксель за границу rect).
-        /// В блендинг-режиме нужны CellId/Elevation/Temperature/FamilyColor/IsLand (градиент рельефа тоже
-        /// читает ±1). В плоском режиме (FlatRegionFill) Elevation/Temperature/FamilyColor НЕ заполняются
+        /// В блендинг-режиме нужны CellId/Warmth/FamilyColor/IsLand. В плоском режиме (FlatRegionFill)
+        /// Warmth/FamilyColor НЕ заполняются
         /// и не читаются - плоской раскраске нужны только CellId + IsLand (и CoastDistance для свечения воды).</summary>
         public static void ColorAndVignetteRect(
             IReadOnlyDictionary<int, VoronoiCell> cellById,
@@ -417,8 +388,8 @@ namespace WorldGen.Rendering.MapRaster
                 }
         }
 
-        /// <summary>Проход 1.5 (только суша, только painted-режим): блендированные elevation/
-        /// temperature/базовый цвет семейства среди соседей в радиусе smoothRadius, вес
+        /// <summary>Проход 1.5 (только суша, только painted-режим): блендированные теплота биома/
+        /// базовый цвет семейства среди соседей в радиусе smoothRadius, вес
         /// 1/(distance²+1). Категория суша/вода берётся из уже растеризованной buffers.IsLand
         /// (сглаженный контур - см. BakeFieldsRect), НЕ из рельефа клетки (Terrain) напрямую -
         /// иначе пиксель, который сглаженный контур относит к суше, но чья ближайшая клетка
@@ -439,21 +410,19 @@ namespace WorldGen.Rendering.MapRaster
 
                     if (isWater)
                     {
-                        buffers.Elevation[idx] = cell.EffectiveElevation;
-                        buffers.Temperature[idx] = cell.EffectiveTemperature;
+                        buffers.Warmth[idx] = BiomeMatrix.Warmth(cell.Biome);
                         continue;
                     }
 
                     var point = PixelToSite(x, y, w, h, config.MapWidth, config.MapHeight);
-                    float sumW = 0f, elev = 0f, temp = 0f, cr = 0f, cg = 0f, cb = 0f;
+                    float sumW = 0f, temp = 0f, cr = 0f, cg = 0f, cb = 0f;
 
                     foreach (var (neighbor, distance) in lookup.FindWithinRadius(point, config.SmoothRadius))
                     {
                         if (neighbor.IsWater) continue;
                         float weight = 1f / (distance * distance + 1f);
                         sumW += weight;
-                        elev += weight * neighbor.EffectiveElevation;
-                        temp += weight * neighbor.EffectiveTemperature;
+                        temp += weight * BiomeMatrix.Warmth(neighbor.Biome);
                         Color32 fc = MapPalette.GetBiomeColor(config.Theme, neighbor.Biome);
                         cr += weight * fc.r; cg += weight * fc.g; cb += weight * fc.b;
                     }
@@ -463,14 +432,12 @@ namespace WorldGen.Rendering.MapRaster
                         // Ни одной land-клетки в радиусе (каёмочный пиксель, чья ближайшая клетка водная):
                         // FlatBiomeColor подменяет водный биом на Coast, иначе GetBiomeColor(Ocean/Lake)
                         // бросил бы (тот же корень, что чинит плоский путь - defense-in-depth).
-                        buffers.Elevation[idx] = cell.EffectiveElevation;
-                        buffers.Temperature[idx] = cell.EffectiveTemperature;
+                        buffers.Warmth[idx] = BiomeMatrix.Warmth(cell.Biome);
                         buffers.FamilyColor[idx] = FlatBiomeColor(config.Theme, cell.Biome);
                     }
                     else
                     {
-                        buffers.Elevation[idx] = elev / sumW;
-                        buffers.Temperature[idx] = temp / sumW;
+                        buffers.Warmth[idx] = temp / sumW;
                         buffers.FamilyColor[idx] = new Color32(
                             (byte)Mathf.Clamp(cr / sumW, 0f, 255f),
                             (byte)Mathf.Clamp(cg / sumW, 0f, 255f),
@@ -520,19 +487,9 @@ namespace WorldGen.Rendering.MapRaster
             Color32 shallowOrLakeS = cell.Terrain == CellTerrain.Lake ? palette.LakeS : palette.Shallow;
             Color32 deep = cell.Terrain == CellTerrain.Lake ? palette.LakeD : palette.Abyss;
 
-            // Слой рельефа выключен (тумблер MapLayersPanel) - плоский цвет мелководья без
-            // градиента глубины, как "рельеф выключен" для суши ниже отключает hillshade.
-            if (!config.ShowReliefLayer)
-                return ClampColor32(shallowOrLakeS.r, shallowOrLakeS.g, shallowOrLakeS.b);
-
-            // Пиксель воды, чья ближайшая клетка — СУША, бывает только один: нарисованная река
-            // (см. RiverMask). Глубину у клетки брать нельзя — там «1 минус высота суши», и русло
-            // темнело бы от рельефа под собой, до черноты на низине. Берём её, как GPU-шейдер, из
-            // поля дистанции до берега: узкое русло всегда мелкое, широкое — глубже к середине.
-            bool paintedRiver = !cell.IsWater;
-            float depth = paintedRiver
-                ? Mathf.Clamp01(buffers.CoastDistance[y * w + x] / WaterDepthRangePixels)
-                : Mathf.Clamp01(config.WaterDepth01(cell));
+            // Глубина — как в GPU-шейдере, по полю дистанции до берега (а не по высоте клетки, её
+            // карта больше не читает): у берега и в узком русле мелко, вдали — глубоко.
+            float depth = Mathf.Clamp01(buffers.CoastDistance[y * w + x] / WaterDepthRangePixels);
 
             float r = Mathf.Lerp(shallowOrLakeS.r, deep.r, depth);
             float g = Mathf.Lerp(shallowOrLakeS.g, deep.g, depth);
@@ -570,9 +527,8 @@ namespace WorldGen.Rendering.MapRaster
             Color32 fam = config.ShowBiomeLayer ? buffers.FamilyColor[idx] : new Color32(209, 199, 166, 255);
             float r = fam.r, g = fam.g, b = fam.b;
 
-            // Региональная тонировка (шаг 5а) - к tintCool/tintWarm по температуре, вес 0.38 фиксирован.
-            float temperature = buffers.Temperature[idx];
-            float wn = Mathf.InverseLerp(0.28f, 0.70f, temperature);
+            // Региональная тонировка - к tintCool/tintWarm по теплоте биома, вес 0.38 фиксирован.
+            float wn = Mathf.InverseLerp(0.28f, 0.70f, buffers.Warmth[idx]);
             float tr = Mathf.Lerp(palette.TintCool.r, palette.TintWarm.r, wn);
             float tg = Mathf.Lerp(palette.TintCool.g, palette.TintWarm.g, wn);
             float tb = Mathf.Lerp(palette.TintCool.b, palette.TintWarm.b, wn);
@@ -589,22 +545,10 @@ namespace WorldGen.Rendering.MapRaster
 
             if (HasNeighborWithWaterStatus(buffers, x, y, w, h, wantWater: true))
             {
-                // Береговая обводка (шаг 7, сторона суши) - жёсткая замена, перекрывает hillshade.
+                // Береговая обводка (шаг 7, сторона суши) - жёсткая замена.
                 r = palette.Outline.r; g = palette.Outline.g; b = palette.Outline.b;
             }
-            else if (config.ShowReliefLayer)
-            {
-                // Рельеф + холодный лунный подсвет (шаг 6).
-                float gradX = (buffers.Elevation[ClampIdx(x - 1, y, w, h)] - buffers.Elevation[ClampIdx(x + 1, y, w, h)]) * 0.5f;
-                float gradY = (buffers.Elevation[ClampIdx(x, y - 1, w, h)] - buffers.Elevation[ClampIdx(x, y + 1, w, h)]) * 0.5f;
-                float brightness = RegionColorPalette.HillshadeBrightness(
-                    gradX, gradY, config.ReliefStrength, config.ReliefLightAzimuth, config.ReliefAmbient, out float ndotl);
-
-                r = r * brightness + palette.Light.r * ndotl * coldAmt;
-                g = g * brightness + palette.Light.g * ndotl * coldAmt;
-                b = b * brightness + palette.Light.b * ndotl * coldAmt;
-            }
-            // else: слой рельефа выключен - оставляем базовый (тонированный) цвет без hillshade.
+            // Слоя «Рельеф» (hillshade) больше нет: объём дают слои гор и леса.
 
             // Зерно (шаг 8) - применяется всегда, включая береговую обводку (как в референсе).
             float grain = (Noise.ValueNoise(x * 0.5f, y * 0.5f, config.Seed + 61) - 0.5f) * 7f;
@@ -676,9 +620,8 @@ namespace WorldGen.Rendering.MapRaster
         }
 
         /// <summary>Плоская заливка суши (только Combined+SmoothBorders+FlatRegionFill): базовый цвет =
-        /// семейство биома, модулированное дискретной полосой высоты (выше = светлее). При
-        /// SmoothRegionBorders семейство и полоса берутся из СГЛАЖЕННЫХ меток (buffers.FamilyLabel/
-        /// BandLabel); при метке -1 (клин тройного стыка) или выключенном сглаживании - откат к
+        /// цвет биома. При SmoothRegionBorders биом берётся из СГЛАЖЕННОЙ метки
+        /// (buffers.FamilyLabel); при метке -1 (клин тройного стыка) или выключенном сглаживании - откат к
         /// БЛИЖАЙШЕЙ клетке (как раньше). Плюс тёмная береговая обводка (1px) и лёгкое зерно.
         /// См. docs/superpowers/specs/2026-07-07-curved-biome-borders-design.md.</summary>
         static Color32 ColorForLandPixelFlat(
@@ -701,17 +644,6 @@ namespace WorldGen.Rendering.MapRaster
                 fam = new Color32(209, 199, 166, 255);
             }
             float r = fam.r, g = fam.g, b = fam.b;
-
-            // Полоса высоты (гейт ShowReliefLayer): сглаженная метка (если есть) или высота ближайшей клетки.
-            if (config.ShowReliefLayer && config.ElevationBands > 1)
-            {
-                int band = config.SmoothRegionBorders ? buffers.BandLabel[idx] : -1;
-                if (band < 0)
-                    band = Mathf.Clamp((int)(cell.EffectiveElevation * config.ElevationBands), 0, config.ElevationBands - 1);
-                float t = band / (float)(config.ElevationBands - 1);      // нормированная ступень [0,1]
-                float factor = 1f + (t - 0.5f) * (config.ElevationBandContrast / 100f);
-                r *= factor; g *= factor; b *= factor;
-            }
 
             // Тёмная береговая обводка со стороны суши (1px, жёсткая замена).
             if (HasNeighborWithWaterStatus(buffers, x, y, w, h, wantWater: true))

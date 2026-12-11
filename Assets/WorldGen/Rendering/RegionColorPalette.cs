@@ -14,28 +14,6 @@ namespace WorldGen.Rendering
     public static class RegionColorPalette
     {
         /// <summary>
-        /// Цвет клетки в режиме отображения "по высоте" (физическая карта).
-        /// height - это elevation в смысле Patel (0=побережье/пляж, 1=горы), НЕ "высота над
-        /// уровнем моря" в традиционном смысле. Вода (океан/озеро) определяется через biome,
-        /// а не через сравнение height с порогом - elevation суши уже всегда начинается от 0.
-        /// </summary>
-        public static Color GetHeightColor(float height, Biome biome, float waterDepth01 = 0f)
-        {
-            if (biome == Biome.Ocean) return GetWaterColor(waterDepth01, isOcean: true);
-            if (biome == Biome.Lake) return GetWaterColor(waterDepth01, isOcean: false);
-
-            float h = Mathf.Clamp01(height);
-
-            if (h < 0.05f)
-                return new Color(0.90f, 0.85f, 0.60f); // пляж/самая низкая суша
-            if (h < 0.55f)
-                return Color.Lerp(new Color(0.40f, 0.60f, 0.30f), new Color(0.30f, 0.50f, 0.20f), (h - 0.05f) / 0.50f); // равнина/лес
-            if (h < 0.80f)
-                return Color.Lerp(new Color(0.50f, 0.45f, 0.40f), new Color(0.40f, 0.35f, 0.30f), (h - 0.55f) / 0.25f); // горы
-            return Color.white; // снег на пиках
-        }
-
-        /// <summary>
         /// Цвет воды по "глубине" [0=мелководье у берега, 1=самая глубокая точка] - имитирует
         /// видимый сквозь толщу воды подводный рельеф материка: мелководье светлее и зеленее
         /// (виден песчаный/скалистый шельф), глубокая часть - тёмно-синяя. Чисто визуальный
@@ -96,22 +74,6 @@ namespace WorldGen.Rendering
             return new Color(0.82f, 0.78f, 0.65f); // нейтральная суша (tan)
         }
 
-        /// <summary>Яркость рельефного затенения [ambient..1] из градиента высоты клетки.
-        /// Псевдонормаль строится из градиента (Y - вверх), освещается направленным светом
-        /// под азимутом lightAzimuthDeg и фиксированным углом возвышения 45°.</summary>
-        public static float HillshadeBrightness(float gradX, float gradY, float strength, float lightAzimuthDeg, float ambient)
-            => HillshadeBrightness(gradX, gradY, strength, lightAzimuthDeg, ambient, out _);
 
-        /// <summary>Тот же расчёт, но дополнительно возвращает сырой N·L (до Lerp с ambient) -
-        /// нужен MapRasterizer для "холодного лунного" подсвета освещённых склонов поверх обычного
-        /// hillshade (см. design doc, шаг 6).</summary>
-        public static float HillshadeBrightness(float gradX, float gradY, float strength, float lightAzimuthDeg, float ambient, out float ndotl)
-        {
-            var normal = new Vector3(-gradX * strength, 1f, -gradY * strength).normalized;
-            float az = lightAzimuthDeg * Mathf.Deg2Rad;
-            var lightDir = new Vector3(Mathf.Sin(az), 1f, Mathf.Cos(az)).normalized;
-            ndotl = Mathf.Clamp01(Vector3.Dot(normal, lightDir));
-            return Mathf.Lerp(ambient, 1f, ndotl);
-        }
     }
 }

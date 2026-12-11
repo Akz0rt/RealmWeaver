@@ -11,7 +11,9 @@ namespace WorldGen.Rendering
     /// и сцена молча начнёт означать другой режим: C# принимает число вне диапазона без единой
     /// жалобы. Так и вышло при удалении «Регионы» 21 августа 2026 — Combined уехал с 3 на 2, и
     /// число в сцене пришлось править руками. Меняешь состав — проверь SampleScene.unity.</summary>
-    public enum MapDisplayMode { Height, Biome, Combined }
+    /// <summary>Режим показа карты. Числа ЯВНЫЕ и прежние: сцена хранит режим числом (Combined = 2),
+    /// а режим «Высота» (0) убран вместе со слоем «Рельеф» (арка клеток, шаг 3).</summary>
+    public enum MapDisplayMode { Biome = 1, Combined = 2 }
 
     /// <summary>
     /// Строит единый Mesh для всей карты (один draw call) из списка VoronoiCell.
@@ -102,13 +104,7 @@ namespace WorldGen.Rendering
 
         [Header("Combined: слои")]
         public bool showBiomeLayer = true;
-        public bool showReliefLayer = true;
         public bool showCoastlineLayer = false;
-
-        [Header("Combined: рельеф (hillshade)")]
-        public float reliefStrength = 3f;
-        public float reliefLightAzimuth = 315f;
-        [Range(0f, 1f)] public float reliefAmbient = 0.5f;
 
         [Header("Combined: границы")]
         public Color coastlineColor = new Color(0.05f, 0.10f, 0.20f, 0.95f);
@@ -132,10 +128,6 @@ namespace WorldGen.Rendering
         [Range(0, 64)] public int coastlineGlowWidth = 16;
         [Tooltip("Плоская заливка суши вместо блендинга (только Combined+smoothBorders): один тон на зону биом+высота, чёткие границы. Выкл = плавный блендинг между биомами.")]
         public bool flatRegionFill = true;
-        [Tooltip("Число дискретных полос высоты в плоской заливке (гейт слоя рельефа). Выше = светлее по ступеням.")]
-        [Range(2, 8)] public int elevationBands = 5;
-        [Tooltip("Размах светлоты между нижней и верхней полосой высоты, %. 0 = полосы не различаются по тону.")]
-        [Range(0f, 100f)] public float elevationBandContrast = 40f;
         [Tooltip("Сглаживать (кривить) внутренние границы плоской заливки - семейств биомов и полос высоты - как берег (только Combined+smoothBorders+flatRegionFill). Выкл = грани по клеткам Вороного.")]
         public bool smoothRegionBorders = true;
         [Tooltip("Округлость контуров (берег, биомы, полосы): прореживание вершин перед сглаживанием, в долях среднего размера клетки. 0 = по всем вершинам (детальнее), выше = круглее.")]
@@ -1000,28 +992,6 @@ namespace WorldGen.Rendering
             }
         }
 
-        /// <summary>ПРИМЕР использования: применяет override "вечная зима" (низкая температура, средняя
-        /// влажность) к случайно выбранному региону на карте - демонстрация API ApplyClimateOverride
-        /// для области целиком. Вызвать через контекстное меню после генерации карты.
-        /// </summary>
-        [ContextMenu("Self-Test: Hillshade Brightness")]
-        public void SelfTestHillshade()
-        {
-            const float az = 315f, strength = 3f, ambient = 0.5f;
-
-            float flat = RegionColorPalette.HillshadeBrightness(0f, 0f, strength, az, ambient);
-            // Свет с СЗ (азимут 315): склон, "обращённый к свету" - градиент (+x, -y) - ярче обратного.
-            float toward = RegionColorPalette.HillshadeBrightness(0.707f, -0.707f, strength, az, ambient);
-            float away = RegionColorPalette.HillshadeBrightness(-0.707f, 0.707f, strength, az, ambient);
-
-            bool ok = flat >= ambient - 1e-4f && flat <= 1f + 1e-4f
-                      && toward > away && Mathf.Abs(toward - away) > 1e-3f;
-
-            Debug.Log(ok
-                ? $"Self-Test Hillshade: PASS (flat={flat:F2}, toward={toward:F2}, away={away:F2})"
-                : $"Self-Test Hillshade: FAIL (flat={flat:F2}, toward={toward:F2}, away={away:F2})");
-        }
-
         [ContextMenu("Self-Test: Border Classification")]
         public void SelfTestBorderClassification()
         {
@@ -1305,7 +1275,6 @@ namespace WorldGen.Rendering
                 Seed = 1,
                 SmoothBorders = false,
                 HardModeColor = GetColorForCell,
-                WaterDepth01 = _ => 0f,
             };
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(10, 10);
             var tex = new Texture2D(10, 10, TextureFormat.RGBA32, false);
@@ -1324,52 +1293,6 @@ namespace WorldGen.Rendering
             Debug.Log(ok
                 ? "Self-Test Raster Hard Mode Parity: PASS"
                 : $"Self-Test Raster Hard Mode Parity: FAIL (expected={expectedA}, actual={actual})");
-        }
-
-        [ContextMenu("Self-Test: Raster Elevation Invariant")]
-        public void SelfTestRasterElevationInvariant()
-        {
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(3f, 3f)) { Biome = Biome.Grassland, Height = 0.42f, Temperature = 0.5f, IsOcean = false };
-            a.Polygon = SquarePolygon(a.Site);
-            var b = new VoronoiCell(1, new System.Numerics.Vector2(7f, 7f)) { Biome = Biome.Grassland, Height = 0.6f, Temperature = 0.5f, IsOcean = false };
-            b.Polygon = SquarePolygon(b.Site);
-            var fixtureCells = new List<VoronoiCell> { a, b };
-            var fixtureById = new Dictionary<int, VoronoiCell> { [0] = a, [1] = b };
-
-            var lookup = new WorldGen.Rendering.MapRaster.NearestCellLookup(fixtureCells, 5f);
-            var corners = WorldGen.Generation.CornerGraphBuilder.Build(fixtureCells);
-            var config = new WorldGen.Rendering.MapRaster.MapRasterConfig
-            {
-                TexWidth = 20,
-                TexHeight = 20,
-                MapWidth = 10f,
-                MapHeight = 10f,
-                Seed = 1,
-                SmoothBorders = true,
-                Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
-                ColdLight = 58f,
-                RegionVariation = 0f,
-                Darkness = 40f,
-                SmoothRadius = 0.01f, // почти отключаем блендинг с соседом b - проверяем чистый сэмпл клетки a
-                ReliefStrength = 3f,
-                ReliefLightAzimuth = 315f,
-                ReliefAmbient = 0.5f,
-                HardModeColor = GetColorForCell,
-                WaterDepth01 = _ => 0f,
-            };
-            var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(20, 20);
-            var tex = new Texture2D(20, 20, TextureFormat.RGBA32, false);
-            WorldGen.Rendering.MapRaster.MapRasterizer.RebakeRegion(fixtureCells, fixtureById, lookup, corners, MapDisplayMode.Combined, config, tex, buffers, 0, 0, 20, 20);
-
-            int px = Mathf.FloorToInt(3f / 10f * 20f);
-            int py = Mathf.FloorToInt(3f / 10f * 20f);
-            float sampledElevation = buffers.Elevation[py * 20 + px];
-            bool ok = Mathf.Abs(sampledElevation - a.EffectiveElevation) < 0.02f;
-
-            Destroy(tex);
-            Debug.Log(ok
-                ? "Self-Test Raster Elevation Invariant: PASS"
-                : $"Self-Test Raster Elevation Invariant: FAIL (sampled={sampledElevation:F3}, expected={a.EffectiveElevation:F3})");
         }
 
         [ContextMenu("Self-Test: Elevation Contrast Widens Range")]
@@ -1436,11 +1359,7 @@ namespace WorldGen.Rendering
                 RegionVariation = 45f,
                 Darkness = 72f,
                 SmoothRadius = 3f,
-                ReliefStrength = 3f,
-                ReliefLightAzimuth = 315f,
-                ReliefAmbient = 0.5f,
                 HardModeColor = GetColorForCell,
-                WaterDepth01 = _ => 0f,
             };
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(10, 10);
             var tex = new Texture2D(10, 10, TextureFormat.RGBA32, false);
@@ -1503,13 +1422,8 @@ namespace WorldGen.Rendering
                 RegionVariation = 0f, // без шума региональной вариации - сравнение пикселей должно быть точным
                 Darkness = 72f,
                 SmoothRadius = 4f,
-                ReliefStrength = 3f,
-                ReliefLightAzimuth = 315f,
-                ReliefAmbient = 0.5f,
                 ShowBiomeLayer = true,
-                ShowReliefLayer = true,
                 HardModeColor = GetColorForCell,
-                WaterDepth01 = _ => 0f,
             };
 
             // Эталон: честный полный запек одним вызовом.
@@ -1559,59 +1473,6 @@ namespace WorldGen.Rendering
             Debug.Log(ok
                 ? "Self-Test Chunked Bake Continuity: PASS"
                 : $"Self-Test Chunked Bake Continuity: FAIL (fixedMatchesRef={fixedMatchesRef}, naiveDiffersFromRef={naiveDiffersFromRef} - naive должен был разойтись, доказывая что баг реален)");
-        }
-
-        /// <summary>
-        /// Регрессия: тумблеры "Биом"/"Рельеф" (MapLayersPanel, существующие поля showBiomeLayer/
-        /// showReliefLayer) никогда не попадали в MapRasterConfig, поэтому в painted-конвейере
-        /// (Combined+smoothBorders) их выключение не давало вообще никакого визуального эффекта -
-        /// притом что RebakeAll() всё равно честно перезапекал всю текстуру (несколько секунд впустую).
-        /// Тест печёт одну и ту же клетку с обоими значениями каждого тумблера и проверяет, что цвет
-        /// пикселя действительно меняется.
-        /// </summary>
-        [ContextMenu("Self-Test: Layer Toggles Affect Raster Output")]
-        public void SelfTestLayerTogglesAffectRasterOutput()
-        {
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(5f, 5f)) { Biome = Biome.Grassland, Height = 0.8f, Temperature = 0.5f, IsOcean = false };
-            a.Polygon = SquarePolygon(a.Site);
-            var fixtureCells = new List<VoronoiCell> { a };
-            var fixtureById = new Dictionary<int, VoronoiCell> { [0] = a };
-            var lookup = new WorldGen.Rendering.MapRaster.NearestCellLookup(fixtureCells, 5f);
-            var corners = WorldGen.Generation.CornerGraphBuilder.Build(fixtureCells);
-
-            WorldGen.Rendering.MapRaster.MapRasterConfig MakeConfig(bool showBiome, bool showRelief) => new WorldGen.Rendering.MapRaster.MapRasterConfig
-            {
-                TexWidth = 10, TexHeight = 10, MapWidth = 10f, MapHeight = 10f, Seed = 1,
-                SmoothBorders = true, Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
-                ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 4f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.3f,
-                ShowBiomeLayer = showBiome, ShowReliefLayer = showRelief,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
-            };
-
-            Color BakePixel(bool showBiome, bool showRelief)
-            {
-                var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(10, 10);
-                var tex = new Texture2D(10, 10, TextureFormat.RGBA32, false);
-                var config = MakeConfig(showBiome, showRelief);
-                WorldGen.Rendering.MapRaster.MapRasterizer.RebakeRegion(fixtureCells, fixtureById, lookup, corners, MapDisplayMode.Combined, config, tex, buffers, 0, 0, 10, 10);
-                Color c = tex.GetPixel(5, 5);
-                Destroy(tex);
-                return c;
-            }
-
-            Color biomeOn = BakePixel(true, true);
-            Color biomeOff = BakePixel(false, true);
-            Color reliefOn = BakePixel(true, true);
-            Color reliefOff = BakePixel(true, false);
-
-            bool biomeDiffers = Mathf.Abs(biomeOn.r - biomeOff.r) > 0.02f || Mathf.Abs(biomeOn.g - biomeOff.g) > 0.02f || Mathf.Abs(biomeOn.b - biomeOff.b) > 0.02f;
-            bool reliefDiffers = Mathf.Abs(reliefOn.r - reliefOff.r) > 0.02f || Mathf.Abs(reliefOn.g - reliefOff.g) > 0.02f || Mathf.Abs(reliefOn.b - reliefOff.b) > 0.02f;
-
-            bool ok = biomeDiffers && reliefDiffers;
-            Debug.Log(ok
-                ? "Self-Test Layer Toggles Affect Raster Output: PASS"
-                : $"Self-Test Layer Toggles Affect Raster Output: FAIL (biomeDiffers={biomeDiffers}, reliefDiffers={reliefDiffers})");
         }
 
         /// <summary>Фикстура: сетка сайтов 3x3 (по аналогии с SquarePolygon-фикстурами других
@@ -1900,11 +1761,10 @@ namespace WorldGen.Rendering
             Destroy(cellIdTex);
 
             var familyLabel = new int[texW * texH];
-            var bandLabel = new int[texW * texH];
             var isLandMask = new bool[texW * texH];
             WorldGen.Rendering.MapRaster.RegionLabelBaker.BakeRect(
-                byId, corners, cellIdArray, familyLabel, bandLabel, isLandMask,
-                texW, texH, mapW, mapH, smoothing: 2, decimation: 0f, bands: 5,
+                byId, corners, cellIdArray, familyLabel, isLandMask,
+                texW, texH, mapW, mapH, smoothing: 2, decimation: 0f,
                 rectX: 0, rectY: 0, rectW: texW, rectH: texH);
 
             // Глубинные пиксели (центры клеток, 10 текс/ед): Grassland (c=3,r=2)→(30,20); Snow (c=1,r=2)→(10,20).
@@ -1916,19 +1776,16 @@ namespace WorldGen.Rendering
 
             bool grassFamOk = familyLabel[grassIdx] == grass;
             bool snowFamOk = familyLabel[snowIdx] == snowBiome;
-            bool grassBandOk = bandLabel[grassIdx] == 0;  // 0.1*5=0
-            bool snowBandOk = bandLabel[snowIdx] == 4;    // 0.9*5=4
             bool waterFamStaysUnset = familyLabel[waterIdx] == -1;
-            bool waterBandStaysUnset = bandLabel[waterIdx] == -1;
             bool grassIsLandOk = isLandMask[grassIdx];
             bool snowIsLandOk = isLandMask[snowIdx];
             bool waterIsLandOk = !isLandMask[waterIdx];
 
-            bool bakerOk = grassFamOk && snowFamOk && grassBandOk && snowBandOk && waterFamStaysUnset && waterBandStaysUnset
+            bool bakerOk = grassFamOk && snowFamOk && waterFamStaysUnset
                            && grassIsLandOk && snowIsLandOk && waterIsLandOk;
             Debug.Log(bakerOk
                 ? "Self-Test Region Label Baker: PASS"
-                : $"Self-Test Region Label Baker: FAIL (grassFam={familyLabel[grassIdx]}/{grass}, snowFam={familyLabel[snowIdx]}/{snowBiome}, grassBand={bandLabel[grassIdx]}/0, snowBand={bandLabel[snowIdx]}/4, waterFam={familyLabel[waterIdx]}, waterBand={bandLabel[waterIdx]}, grassIsLand={isLandMask[grassIdx]}, snowIsLand={isLandMask[snowIdx]}, waterIsLand={isLandMask[waterIdx]})");
+                : $"Self-Test Region Label Baker: FAIL (grassFam={familyLabel[grassIdx]}/{grass}, snowFam={familyLabel[snowIdx]}/{snowBiome}, waterFam={familyLabel[waterIdx]}, grassIsLand={isLandMask[grassIdx]}, snowIsLand={isLandMask[snowIdx]}, waterIsLand={isLandMask[waterIdx]})");
         }
 
         /// <summary>Кисть должна патчить label'ы МГНОВЕННО (угловато, по клеткам) во время мазка, без
@@ -2033,14 +1890,13 @@ namespace WorldGen.Rendering
         public void SelfTestRegionLabelTextureRoundTrip()
         {
             int[] familyLabel = { 0, 3, 7, -1 };
-            int[] bandLabel   = { 1, 2, -1, 4 };
             bool[] isLandMask = { true, true, false, false };
             byte[] expectedR  = { 0, 3, 7, 255 }; // family, -1 → sentinel 255
-            byte[] expectedG  = { 1, 2, 255, 4 }; // band, -1 → sentinel 255
+            byte[] expectedG  = { 255, 255, 255, 255 }; // G не используется — всегда sentinel
             byte[] expectedB  = { 255, 255, 0, 0 }; // isLand → 255/0
 
             var labelTex = new WorldGen.Rendering.GpuMap.RegionLabelTexture();
-            labelTex.Build(familyLabel, bandLabel, isLandMask, 2, 2);
+            labelTex.Build(familyLabel, isLandMask, 2, 2);
             Color32[] got = labelTex.Texture.GetPixels32();
 
             bool ok = got.Length == 4;
@@ -2085,12 +1941,10 @@ namespace WorldGen.Rendering
                 TexWidth = 50, TexHeight = 50, MapWidth = 5f, MapHeight = 5f, Seed = 1,
                 SmoothBorders = true, CoastlineSmoothness = 2, CoastlineGlowWidth = 0,
                 FlatRegionFill = true, SmoothRegionBorders = true, BorderRoundnessDistance = 0f,
-                ElevationBands = 5, ElevationBandContrast = 40f,
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 1.5f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(50, 50);
@@ -2104,13 +1958,10 @@ namespace WorldGen.Rendering
 
             bool grassFamOk = buffers.FamilyLabel[grassIdx] == plains;
             bool snowFamOk = buffers.FamilyLabel[snowIdx] == snowFam;
-            bool grassBandOk = buffers.BandLabel[grassIdx] == 0;  // 0.1*5=0
-            bool snowBandOk = buffers.BandLabel[snowIdx] == 4;    // 0.9*5=4
-
-            bool ok = grassFamOk && snowFamOk && grassBandOk && snowBandOk;
+            bool ok = grassFamOk && snowFamOk;
             Debug.Log(ok
                 ? "Self-Test Smoothed Category Labels: PASS"
-                : $"Self-Test Smoothed Category Labels: FAIL (grassFam={buffers.FamilyLabel[grassIdx]}/{plains}, snowFam={buffers.FamilyLabel[snowIdx]}/{snowFam}, grassBand={buffers.BandLabel[grassIdx]}/0, snowBand={buffers.BandLabel[snowIdx]}/4)");
+                : $"Self-Test Smoothed Category Labels: FAIL (grassFam={buffers.FamilyLabel[grassIdx]}/{plains}, snowFam={buffers.FamilyLabel[snowIdx]}/{snowFam})");
         }
 
         /// <summary>Регрессия: одна категория суши + вода. Сетка 5x5, рамка океан, внутренний 3x3 весь
@@ -2139,12 +1990,10 @@ namespace WorldGen.Rendering
                 TexWidth = 50, TexHeight = 50, MapWidth = 5f, MapHeight = 5f, Seed = 1,
                 SmoothBorders = true, CoastlineSmoothness = 2, CoastlineGlowWidth = 0,
                 FlatRegionFill = true, SmoothRegionBorders = true, BorderRoundnessDistance = 1f,
-                ElevationBands = 5, ElevationBandContrast = 40f,
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 1.5f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(50, 50);
@@ -2198,12 +2047,10 @@ namespace WorldGen.Rendering
                     TexWidth = 50, TexHeight = 50, MapWidth = 5f, MapHeight = 5f, Seed = 1,
                     SmoothBorders = true, CoastlineSmoothness = 2, CoastlineGlowWidth = 0,
                     FlatRegionFill = true, SmoothRegionBorders = smooth, BorderRoundnessDistance = 0f,
-                    ElevationBands = 5, ElevationBandContrast = 40f,
                     Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                     ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 1.5f,
-                    ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                    ShowBiomeLayer = true, ShowReliefLayer = true,
-                    HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                    ShowBiomeLayer = true, 
+                    HardModeColor = GetColorForCell, 
                 };
                 var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(50, 50);
                 var tex = new Texture2D(50, 50, TextureFormat.RGBA32, false);
@@ -2258,9 +2105,8 @@ namespace WorldGen.Rendering
                 SmoothBorders = true, CoastlineSmoothness = 0,
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 0.6f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(30, 30);
@@ -2324,9 +2170,8 @@ namespace WorldGen.Rendering
                 SmoothBorders = true, CoastlineSmoothness = 2,
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 0.6f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(30, 30);
@@ -2385,11 +2230,11 @@ namespace WorldGen.Rendering
                     float wx = (x + 0.5f) / texW * mapW, wy = (y + 0.5f) / texH * mapH;
                     cellIdArray[y * texW + x] = lookup.FindNearest(new System.Numerics.Vector2(wx, wy)).Id;
                 }
-            var fam = new int[texW * texH]; var band = new int[texW * texH]; var isLand = new bool[texW * texH];
+            var fam = new int[texW * texH]; var isLand = new bool[texW * texH];
 
             // Фаза 1 — полный запек всего океана (базовое состояние карты).
-            WorldGen.Rendering.MapRaster.RegionLabelBaker.BakeRect(byId, corners, cellIdArray, fam, band, isLand,
-                texW, texH, mapW, mapH, smoothing: 2, decimation: 2f, bands: 5, 0, 0, texW, texH);
+            WorldGen.Rendering.MapRaster.RegionLabelBaker.BakeRect(byId, corners, cellIdArray, fam, isLand,
+                texW, texH, mapW, mapH, smoothing: 2, decimation: 2f, 0, 0, texW, texH);
 
             // Мазок кисти «Суша»: клетка стала сушей (ровно как BrushSetWater → ForceLand).
             island.WaterOverride = WaterOverrideType.ForceLand;
@@ -2399,8 +2244,8 @@ namespace WorldGen.Rendering
             const int pad = 14;
             int rx = Mathf.Clamp(25 - pad, 0, texW - 1), ry = Mathf.Clamp(25 - pad, 0, texH - 1);
             int rx1 = Mathf.Clamp(35 + pad, 0, texW - 1), ry1 = Mathf.Clamp(35 + pad, 0, texH - 1);
-            WorldGen.Rendering.MapRaster.RegionLabelBaker.BakeRect(byId, corners, cellIdArray, fam, band, isLand,
-                texW, texH, mapW, mapH, smoothing: 2, decimation: 2f, bands: 5, rx, ry, rx1 - rx + 1, ry1 - ry + 1);
+            WorldGen.Rendering.MapRaster.RegionLabelBaker.BakeRect(byId, corners, cellIdArray, fam, isLand,
+                texW, texH, mapW, mapH, smoothing: 2, decimation: 2f, rx, ry, rx1 - rx + 1, ry1 - ry + 1);
 
             int cx = Mathf.RoundToInt(3f / mapW * texW), cy = Mathf.RoundToInt(3f / mapH * texH); // ~ центр клетки (3,3)
             bool islandIsLand = isLand[cy * texW + cx];
@@ -2508,9 +2353,8 @@ namespace WorldGen.Rendering
                 SmoothBorders = true, CoastlineSmoothness = 0, CoastlineGlowWidth = glowWidth,
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 0.6f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             Color BakePixel(int glowWidth, int px, int py)
@@ -2571,9 +2415,8 @@ namespace WorldGen.Rendering
                 SmoothBorders = true, CoastlineSmoothness = 0, CoastlineGlowWidth = 0,
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 0.6f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(30, 30);
@@ -2624,12 +2467,11 @@ namespace WorldGen.Rendering
             {
                 TexWidth = 60, TexHeight = 20, MapWidth = 6f, MapHeight = 2f, Seed = 1,
                 SmoothBorders = true, CoastlineSmoothness = 0, CoastlineGlowWidth = 0,
-                FlatRegionFill = true, ElevationBands = 5, ElevationBandContrast = 40f,
+                FlatRegionFill = true, 
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 2f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(60, 20);
@@ -2649,57 +2491,6 @@ namespace WorldGen.Rendering
             Debug.Log(ok
                 ? "Self-Test Flat Fill Merges Same-Biome Zones: PASS"
                 : $"Self-Test Flat Fill Merges Same-Biome Zones: FAIL (merged={merged} d={D(aCenter, aNearB):F3}, biomeDiffers={biomeDiffers} d={D(aCenter, cCenter):F3})");
-        }
-
-        /// <summary>Полосы высоты: одинаковый биом (Grassland), клетка elev 0.1 (нижняя полоса, темнее)
-        /// vs elev 0.9 (верхняя, светлее) - заметно разный тон при ShowReliefLayer=true; при
-        /// ShowReliefLayer=false обе дают базовый тон (различие лишь на зерно). Заодно квантование:
-        /// 0.1 и 0.9 попадают в разные полосы.</summary>
-        [ContextMenu("Self-Test: Flat Fill Elevation Bands")]
-        public void SelfTestFlatFillElevationBands()
-        {
-            var lo = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { Biome = Biome.Grassland, Height = 0.1f, IsOcean = false };
-            lo.Polygon = SquarePolygon(lo.Site, 1f);
-            var hi = new VoronoiCell(1, new System.Numerics.Vector2(3f, 1f)) { Biome = Biome.Grassland, Height = 0.9f, IsOcean = false };
-            hi.Polygon = SquarePolygon(hi.Site, 1f);
-            var fixtureCells = new List<VoronoiCell> { lo, hi };
-            var fixtureById = fixtureCells.ToDictionary(cc => cc.Id);
-            var corners = WorldGen.Generation.CornerGraphBuilder.Build(fixtureCells);
-            var lookup = new WorldGen.Rendering.MapRaster.NearestCellLookup(fixtureCells, 2f);
-
-            WorldGen.Rendering.MapRaster.MapRasterConfig MakeConfig(bool relief) => new WorldGen.Rendering.MapRaster.MapRasterConfig
-            {
-                TexWidth = 40, TexHeight = 20, MapWidth = 4f, MapHeight = 2f, Seed = 1,
-                SmoothBorders = true, CoastlineSmoothness = 0, CoastlineGlowWidth = 0,
-                FlatRegionFill = true, ElevationBands = 5, ElevationBandContrast = 40f,
-                Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
-                ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 2f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = relief,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
-            };
-
-            (Color loP, Color hiP) Bake(bool relief)
-            {
-                var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(40, 20);
-                var tex = new Texture2D(40, 20, TextureFormat.RGBA32, false);
-                WorldGen.Rendering.MapRaster.MapRasterizer.RebakeRegion(fixtureCells, fixtureById, lookup, corners, MapDisplayMode.Combined, MakeConfig(relief), tex, buffers, 0, 0, 40, 20);
-                Color lp = tex.GetPixel(10, 10);  // world (1.05,1.05) - low
-                Color hp = tex.GetPixel(30, 10);  // world (3.05,1.05) - high
-                Destroy(tex);
-                return (lp, hp);
-            }
-
-            float D(Color p, Color q) => Mathf.Abs(p.r - q.r) + Mathf.Abs(p.g - q.g) + Mathf.Abs(p.b - q.b);
-            var on = Bake(true);
-            var off = Bake(false);
-            bool bandsDiffer = D(on.loP, on.hiP) > 0.15f;  // нижняя(темнее) vs верхняя(светлее)
-            bool gateOff = D(off.loP, off.hiP) < 0.15f;     // рельеф выкл → обе базовый plains (только зерно)
-
-            bool ok = bandsDiffer && gateOff;
-            Debug.Log(ok
-                ? "Self-Test Flat Fill Elevation Bands: PASS"
-                : $"Self-Test Flat Fill Elevation Bands: FAIL (bandsDiffer={bandsDiffer} d={D(on.loP, on.hiP):F3}, gateOff={gateOff} d={D(off.loP, off.hiP):F3})");
         }
 
         /// <summary>Тумблер FlatRegionFill реально переключает путь: пиксель в клетке A у границы с
@@ -2723,12 +2514,11 @@ namespace WorldGen.Rendering
                 {
                     TexWidth = 40, TexHeight = 20, MapWidth = 4f, MapHeight = 2f, Seed = 1,
                     SmoothBorders = true, CoastlineSmoothness = 0, CoastlineGlowWidth = 0,
-                    FlatRegionFill = flat, ElevationBands = 5, ElevationBandContrast = 40f,
+                    FlatRegionFill = flat, 
                     Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                     ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 3f,
-                    ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                    ShowBiomeLayer = true, ShowReliefLayer = true,
-                    HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                    ShowBiomeLayer = true, 
+                    HardModeColor = GetColorForCell, 
                 };
                 var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(40, 20);
                 var tex = new Texture2D(40, 20, TextureFormat.RGBA32, false);
@@ -2783,12 +2573,11 @@ namespace WorldGen.Rendering
             {
                 TexWidth = 30, TexHeight = 30, MapWidth = 3f, MapHeight = 3f, Seed = 1,
                 SmoothBorders = true, CoastlineSmoothness = 3, CoastlineGlowWidth = 8,
-                FlatRegionFill = true, ElevationBands = 5, ElevationBandContrast = 40f,
+                FlatRegionFill = true, 
                 Theme = WorldGen.Rendering.MapRaster.MapPaletteTheme.ColdTwilight,
                 ColdLight = 58f, RegionVariation = 0f, Darkness = 0f, SmoothRadius = 1.5f,
-                ReliefStrength = 3f, ReliefLightAzimuth = 315f, ReliefAmbient = 0.5f,
-                ShowBiomeLayer = true, ShowReliefLayer = true,
-                HardModeColor = GetColorForCell, WaterDepth01 = _ => 0f,
+                ShowBiomeLayer = true, 
+                HardModeColor = GetColorForCell, 
             };
 
             var buffers = WorldGen.Rendering.MapRaster.MapRasterizer.CreateEmptyBuffers(30, 30);
@@ -2819,8 +2608,7 @@ namespace WorldGen.Rendering
                 !WorldGen.Rendering.MapRaster.RegionCategories.IsLandCell(sea) &&
                 WorldGen.Rendering.MapRaster.RegionCategories.FamilyCategoryOf(sea) == -1 &&
                 WorldGen.Rendering.MapRaster.RegionCategories.FamilyCategoryOf(land) == (int)WorldGen.Rendering.MapRaster.MapPalette.GetFamily(Biome.Grassland) &&
-                WorldGen.Rendering.MapRaster.RegionCategories.BandCategoryOf(land, 5) == Mathf.Clamp((int)(0.42f * 5), 0, 4) &&
-                WorldGen.Rendering.MapRaster.RegionCategories.BandCategoryOf(sea, 5) == -1;
+                WorldGen.Rendering.MapRaster.RegionCategories.BiomeCategoryOf(sea) == -1;
             Debug.Log(ok ? "Self-Test Region Categories: PASS" : "Self-Test Region Categories: FAIL");
         }
 
@@ -2977,18 +2765,7 @@ namespace WorldGen.Rendering
             if (cells != null)
             {
                 // GPU: мгновенно через uniform; CPU: полный перезапек (фолбэк).
-                if (useGpuRenderer && gpuRenderer != null) gpuRenderer.SetLayers(showBiomeLayer, showReliefLayer, showCoastlineLayer);
-                else RebakeAll();
-            }
-            OnDisplayChanged?.Invoke();
-        }
-
-        public void SetShowReliefLayer(bool on)
-        {
-            showReliefLayer = on;
-            if (cells != null)
-            {
-                if (useGpuRenderer && gpuRenderer != null) gpuRenderer.SetLayers(showBiomeLayer, showReliefLayer, showCoastlineLayer);
+                if (useGpuRenderer && gpuRenderer != null) gpuRenderer.SetLayers(showBiomeLayer, showCoastlineLayer);
                 else RebakeAll();
             }
             OnDisplayChanged?.Invoke();
@@ -3001,7 +2778,7 @@ namespace WorldGen.Rendering
                 coastlineObject.SetActive(ShouldShowCoastlineRibbon());
             // GPU: мгновенно гейтим береговую линию в шейдере (_ShowCoast), как биом/рельеф.
             if (cells != null && useGpuRenderer && gpuRenderer != null)
-                gpuRenderer.SetLayers(showBiomeLayer, showReliefLayer, showCoastlineLayer);
+                gpuRenderer.SetLayers(showBiomeLayer, showCoastlineLayer);
             OnDisplayChanged?.Invoke();
         }
 
@@ -3030,7 +2807,7 @@ namespace WorldGen.Rendering
             {
                 gpuRenderer.SetContourParams(coastlineSmoothness, borderRoundness * minPointDistance);
                 gpuRenderer.BuildAll(cells, nearestLookup, texWidth, texHeight, mapWidth, mapHeight, paletteTheme, corners);
-                gpuRenderer.SetLayers(showBiomeLayer, showReliefLayer, showCoastlineLayer);
+                gpuRenderer.SetLayers(showBiomeLayer, showCoastlineLayer);
                 gpuRenderer.SetBeachParams(beachWidth, beachStrength, beachHardness, beachColor);
             }
             else
@@ -3149,18 +2926,11 @@ namespace WorldGen.Rendering
                 CoastlineSmoothness = coastlineSmoothness,
                 CoastlineGlowWidth = coastlineGlowWidth,
                 FlatRegionFill = flatRegionFill,
-                ElevationBands = elevationBands,
-                ElevationBandContrast = elevationBandContrast,
                 SmoothRegionBorders = smoothRegionBorders,
                 BorderRoundnessDistance = borderRoundness * minPointDistance,
                 SmoothRadius = minPointDistance * 1.5f,
-                ReliefStrength = reliefStrength,
-                ReliefLightAzimuth = reliefLightAzimuth,
-                ReliefAmbient = reliefAmbient,
                 ShowBiomeLayer = showBiomeLayer,
-                ShowReliefLayer = showReliefLayer,
                 HardModeColor = GetColorForCell,
-                WaterDepth01 = GetWaterDepth01,
                 PaintedRivers = paintedRivers,
             };
         }
@@ -3223,7 +2993,7 @@ namespace WorldGen.Rendering
                 gpuRenderer.SetContourParams(coastlineSmoothness, borderRoundness * minPointDistance);
                 var e = gpuRenderer.BuildAllStepped(cells, nearestLookup, texWidth, texHeight, mapWidth, mapHeight, paletteTheme, corners, onProgress);
                 while (e.MoveNext()) yield return e.Current;
-                gpuRenderer.SetLayers(showBiomeLayer, showReliefLayer, showCoastlineLayer);
+                gpuRenderer.SetLayers(showBiomeLayer, showCoastlineLayer);
                 gpuRenderer.SetBeachParams(beachWidth, beachStrength, beachHardness, beachColor);
                 yield break;
             }
@@ -3257,24 +3027,6 @@ namespace WorldGen.Rendering
                 onProgress?.Invoke((y0 + rh) / (float)texHeight);
                 yield return null;
             }
-        }
-
-        /// <summary>Оценивает градиент высоты клетки по соседям (направление "вверх по склону").
-        /// Используется для рельефного затенения в Combined-режиме.</summary>
-        System.Numerics.Vector2 ComputeCellGradient(VoronoiCell cell)
-        {
-            var g = System.Numerics.Vector2.Zero;
-            if (cellById == null) return g;
-            foreach (int nId in cell.NeighborIds)
-            {
-                if (!cellById.TryGetValue(nId, out var n)) continue;
-                var dir = n.Site - cell.Site;
-                float len = dir.Length();
-                if (len < 1e-4f) continue;
-                dir /= len;
-                g += dir * (n.EffectiveElevation - cell.EffectiveElevation);
-            }
-            return g;
         }
 
         /// <summary>
@@ -3334,25 +3086,18 @@ namespace WorldGen.Rendering
             return (float)d / maxOceanDistanceFromLand;
         }
 
-        /// <summary>[0,1] "глубина" любой водной клетки для окраски рельефа: океан - по расстоянию от берега, озеро - по elevation (ниже elevation = глубже, т.к. озёра малы и BFS-расстояние там не даёт полезного градиента).</summary>
+        /// <summary>[0,1] "глубина" водной клетки: море - по расстоянию от берега, озеро - ровная
+        /// средняя (озёра малы, а высоту клетки карта больше не читает).</summary>
         float GetWaterDepth01(VoronoiCell cell)
         {
             if (cell.Terrain == CellTerrain.Sea) return GetOceanDepth01(cell);
-            return 1f - Mathf.Clamp01(cell.EffectiveElevation);
+            return 0.5f;
         }
 
         Color GetColorForCell(VoronoiCell cell)
         {
             switch (displayMode)
             {
-                case MapDisplayMode.Height:
-                    // Используем EffectiveElevation - учитывает ElevationOverride.
-                    // Для воды передаём соответствующий биом, чтобы GetHeightColor знал, океан это или озеро.
-                    Biome heightBiome = cell.Terrain == CellTerrain.Sea ? Biome.Ocean
-                                      : cell.Terrain == CellTerrain.Lake ? Biome.Lake
-                                      : cell.Biome;
-                    return RegionColorPalette.GetHeightColor(cell.EffectiveElevation, heightBiome, GetWaterDepth01(cell));
-
                 case MapDisplayMode.Biome:
                     // cell.Biome уже пересчитан через CellOverrideService.RecomputeBiome при любом override.
                     return RegionColorPalette.GetBiomeColor(cell.Biome);
@@ -3365,11 +3110,9 @@ namespace WorldGen.Rendering
                     bool isWater = cell.IsWater;
 
                     Color baseColor;
-                    if (isWater && showReliefLayer)
+                    if (isWater)
                     {
-                        // Подводный рельеф: цвет по глубине, а не плоская заливка - имитирует
-                        // видимый сквозь воду шельф материка (для океана - расстояние от берега,
-                        // чем дальше - тем глубже; для озера - по elevation).
+                        // Вода - цвет по глубине (для моря - расстояние от берега).
                         baseColor = RegionColorPalette.GetWaterColor(GetWaterDepth01(cell), cell.Terrain == CellTerrain.Sea);
                     }
                     else
@@ -3379,15 +3122,6 @@ namespace WorldGen.Rendering
                             : RegionColorPalette.GetNeutralBaseColor(cell);
                     }
 
-                    if (showReliefLayer)
-                    {
-                        var grad = ComputeCellGradient(cell);
-                        float b = RegionColorPalette.HillshadeBrightness(
-                            grad.X, grad.Y, reliefStrength, reliefLightAzimuth, reliefAmbient);
-                        // Подводный рельеф затеняем мягче (вода приглушает контраст света/тени).
-                        if (isWater) b = Mathf.Lerp(1f, b, 0.5f);
-                        baseColor = new Color(baseColor.r * b, baseColor.g * b, baseColor.b * b, baseColor.a);
-                    }
                     return baseColor;
                 }
 

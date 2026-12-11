@@ -21,9 +21,7 @@ namespace WorldGen.Rendering
         [Tooltip("Включить дебаг-инспектор (средняя кнопка мыши по клетке карты).")]
         public bool enableInspector = true;
 
-        static readonly string[] TempNames = { "Ледяной", "Холодный", "Умеренный", "Тёплый", "Жаркий" };
-        static readonly string[] MoistNames = { "Сухой", "Полусухой", "Умеренный", "Влажный", "Мокрый" };
-        static readonly string[] LandformNames = { "Равнина", "Холмы", "Горы", "Вершины" };
+        static readonly string[] TerrainNames = { "Суша", "Горы", "Бездна", "Море", "Озеро" };
 
         string info;       // текст последней инспекции (для OnGUI); null/empty → ничего не рисуем
         Vector2 guiPos;    // где рисовать плашку (экранные координаты OnGUI, начало сверху-слева)
@@ -60,30 +58,16 @@ namespace WorldGen.Rendering
             Debug.Log("[Biome Debug]\n" + info);
         }
 
+        /// <summary>Клетка = рельеф + биом (арка «упрощение свойств клеток»): только их и показываем.</summary>
         string BuildInfo(VoronoiCell c, Vector2 site)
         {
-            int tL = BiomeMatrix.Level5(c.EffectiveTemperature);
-            int mL = BiomeMatrix.Level5(c.EffectiveMoisture);
-            var landform = LandformClassifier.Of(c.EffectiveElevation);
-            var family = MapPalette.GetFamily(c.Biome);
-
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"Клетка #{c.Id}  @ ({site.x:F0}, {site.y:F0})");
-            sb.AppendLine($"Биом: {c.Biome}   семейство: {family}");
-            if (c.Terrain == CellTerrain.Sea) sb.AppendLine("Вода: океан");
-            else if (c.Terrain == CellTerrain.Lake) sb.AppendLine("Вода: озеро");
-            sb.AppendLine($"Температура: {c.EffectiveTemperature:F2}  →  ур. {tL + 1}/5 ({TempNames[tL]})");
-            sb.AppendLine($"Влажность: {c.EffectiveMoisture:F2}  →  ур. {mL + 1}/5 ({MoistNames[mL]})");
-            sb.AppendLine($"Высота: {c.EffectiveElevation:F2}  →  {LandformNames[(int)landform]}");
-            bool anyOverride = c.TemperatureOverride.HasValue || c.MoistureOverride.HasValue
-                            || c.ElevationOverride.HasValue || c.WaterOverride != WaterOverrideType.None;
-            if (anyOverride)
-                sb.Append($"Override: T={Fmt(c.TemperatureOverride)} M={Fmt(c.MoistureOverride)} " +
-                          $"E={Fmt(c.ElevationOverride)} вода={c.WaterOverride}");
+            sb.AppendLine($"Рельеф: {TerrainNames[(int)c.Terrain]}");
+            if (!c.IsWater)
+                sb.AppendLine($"Биом: {EditorBrushPanel.BiomeDisplayName(c.Biome)}   семейство: {MapPalette.GetFamily(c.Biome)}   теплота: {BiomeMatrix.Warmth(c.Biome):F2}");
             return sb.ToString();
         }
-
-        static string Fmt(float? v) => v.HasValue ? v.Value.ToString("F2") : "-";
 
         void OnGUI()
         {

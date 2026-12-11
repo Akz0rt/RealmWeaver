@@ -3,8 +3,7 @@ using WorldGen.Generation;
 
 namespace WorldGen.Rendering.MapRaster
 {
-    /// <summary>Категоризация клеток в "области" для сглаживания контуров: семейство биома и полоса
-    /// высоты. Вынесено из MapRasterizer, чтобы CPU-путь и GPU label-baker (RegionLabelBaker) не
+    /// <summary>Категоризация клеток в "области" для сглаживания контуров: семейство биома и биом. Вынесено из MapRasterizer, чтобы CPU-путь и GPU label-baker (RegionLabelBaker) не
     /// дублировали логику.</summary>
     public static class RegionCategories
     {
@@ -15,10 +14,6 @@ namespace WorldGen.Rendering.MapRaster
 
         /// <summary>Индекс биома суши (incl. Beach), -1 для воды. Для per-biome раскраски/границ.</summary>
         public static int BiomeCategoryOf(VoronoiCell c) => IsLandCell(c) ? (int)c.Biome : -1;
-
-        /// <summary>Индекс полосы высоты суши, -1 для воды.</summary>
-        public static int BandCategoryOf(VoronoiCell c, int bands) =>
-            IsLandCell(c) ? Mathf.Clamp((int)(c.EffectiveElevation * bands), 0, bands - 1) : -1;
 
         /// <summary>Порядок приоритета семейств (младший→старший, старший выигрывает перекрытия).</summary>
         public static readonly int[] FamilyPriority =
@@ -39,13 +34,5 @@ namespace WorldGen.Rendering.MapRaster
             (int)Biome.Taiga, (int)Biome.ConiferForest, (int)Biome.ForestTundra, (int)Biome.Tundra,
             (int)Biome.IceWaste, (int)Biome.Snow, (int)Biome.Glacier,
         };
-
-        /// <summary>Полосы высоты по возрастанию индекса (выше = сверху).</summary>
-        public static int[] BandPriorityAscending(int bands)
-        {
-            var order = new int[bands];
-            for (int i = 0; i < bands; i++) order[i] = i;
-            return order;
-        }
     }
 }

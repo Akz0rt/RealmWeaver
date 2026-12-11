@@ -37,14 +37,6 @@ Shader "WorldGen/MapTerrain"
             sampler2D _LabelTex;   // R=biomeLabel, G=bandLabel (255 = нет метки), B=сглаженная маска суша/вода
             float2 _LabelTexel;
 
-            float _ElevBands;
-            float _BandContrast;
-            float _ReliefStrength;
-            float _ReliefStep;     // шаг градиента высоты в UV (~размер клетки, чтобы сосед был другой клеткой)
-            float _LightAzimuth;
-            float _ReliefAmbient;
-            float _ColdLight;
-            float4 _LightColor;
 
             float4 _TintCool;
             float4 _TintWarm;
@@ -55,7 +47,7 @@ Shader "WorldGen/MapTerrain"
             float _Darkness;
             float _GrainAmount;
             float _GrainScale;
-            float _TintStrength;   // сила региональной тонировки по температуре (0 = чистый цвет семейства)
+            float _TintStrength;   // сила тонировки по теплоте биома (0 = чистый цвет семейства)
 
             sampler2D _CoastTex;   // RFloat: дистанция до берега в пикселях (0 на суше)
             float _WaterDepthRange; // px, за сколько от берега вода становится "глубокой"
@@ -69,7 +61,6 @@ Shader "WorldGen/MapTerrain"
             float4 _BeachColor;
 
             float _ShowBiome;   // 1 = цвет семейства, 0 = нейтральная база (слой "Биом/климат")
-            float _ShowRelief;  // 1 = ступени высоты + hillshade, 0 = плоско (слой "Рельеф")
             float _ShowCoast;   // 1 = береговая линия (тёмная обводка суши + ореол воды), 0 = скрыта
 
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -82,7 +73,7 @@ Shader "WorldGen/MapTerrain"
                 return o;
             }
 
-            // тексел атрибутов клетки cid: biome, elevation, temperature, waterType
+            // тексел атрибутов клетки cid: biome, 0 (не используется), теплота биома, waterType
             float4 attr(int cid)
             {
                 int x = cid % (int)_AttrWidth;
@@ -91,7 +82,7 @@ Shader "WorldGen/MapTerrain"
                 return tex2Dlod(_AttrTex, float4(uv, 0, 0));
             }
 
-            // Метка области в пикселе: R=biome, G=band; 255 = нет метки (откат к attribute).
+            // Метка области в пикселе: R=biome (G не используется); 255 = нет метки (откат к attribute).
             int2 labelAt(float2 uv)
             {
                 float2 l = tex2Dlod(_LabelTex, float4(uv, 0, 0)).rg * 255.0;
@@ -146,8 +137,7 @@ Shader "WorldGen/MapTerrain"
                 float4 a = attr(cid);
                 int family = (int)(a.r + 0.5);
                 int water = (int)(a.a + 0.5);   // 0=суша, 1=океан, 2=озеро
-                float elev = a.g;
-                float temp = a.b;
+                float warm = a.b;   // теплота БИОМА (BiomeMatrix.Warmth), не температура клетки
                 float3 col;
 
                 bool renderWater = !landAt(i.uv); // сглаженный берег (baked-маска), а не гранёная per-cell attr.a
@@ -181,40 +171,15 @@ Shader "WorldGen/MapTerrain"
                     {
                         col = (_ShowBiome > 0.5) ? _Palette[famL].rgb : float3(0.82, 0.78, 0.65);
 
-                        // слой "Рельеф": ступень высоты (выше = светлее по дискретным полосам)
-                        if (_ShowRelief > 0.5)
-                        {
-                            int bands = max(2, (int)_ElevBands);
-                            int band = (lab.y == 255) ? clamp((int)(elev * bands), 0, bands - 1) : lab.y;
-                            float bt = band / max(1.0, (float)(bands - 1));
-                            col *= 1.0 + (bt - 0.5) * (_BandContrast / 100.0);
-                        }
-
-                        // региональная тонировка по температуре (слабая) - всегда
-                        float wn = saturate((temp - 0.28) / 0.42);
+                        // тонировка по теплоте биома (слабая) - всегда. Слоя «Рельеф» (ступени высоты
+                        // и тени склонов) больше нет: объём на карте дают слои гор и леса.
+                        float wn = saturate((warm - 0.28) / 0.42);
                         col = lerp(col, lerp(_TintCool.rgb, _TintWarm.rgb, wn), _TintStrength);
 
                         // мягкий песок у берега: сила спадает вглубь суши по дистанции до воды
                         float landDist = tex2Dlod(_LandDistTex, float4(i.uv, 0, 0)).r;
                         float beach = pow(saturate(1.0 - landDist / max(1.0, _BeachWidth)), _BeachHardness);
                         col = lerp(col, _BeachColor.rgb, beach * _BeachStrength);
-
-                        // слой "Рельеф": затенение из градиента высоты + холодный лунный подсвет
-                        if (_ShowRelief > 0.5)
-                        {
-                            float s = _ReliefStep;
-                            float eL = attr(cellAt(wuv - float2(s, 0))).g;
-                            float eR = attr(cellAt(wuv + float2(s, 0))).g;
-                            float eD = attr(cellAt(wuv - float2(0, s))).g;
-                            float eU = attr(cellAt(wuv + float2(0, s))).g;
-                            float gx = (eL - eR) * 0.5, gy = (eD - eU) * 0.5;
-                            float3 nrm = normalize(float3(-gx * _ReliefStrength, 1, -gy * _ReliefStrength));
-                            float az = radians(_LightAzimuth);
-                            float3 L = normalize(float3(sin(az), 1, cos(az)));
-                            float ndotl = saturate(dot(nrm, L));
-                            float bright = lerp(_ReliefAmbient, 1.0, ndotl);
-                            col = col * bright + _LightColor.rgb * ndotl * _ColdLight;
-                        }
 
                         // тонкая тёмная линия между разными БИОМАМИ (не на берегу:
                         // Beach=2 исключён, там будет мягкий пляж; 255 = клин, тоже пропускаем)

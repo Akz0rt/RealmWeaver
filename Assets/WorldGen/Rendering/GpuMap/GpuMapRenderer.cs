@@ -31,7 +31,7 @@ namespace WorldGen.Rendering.GpuMap
         const int CoastDownscale = 2;
 
         RegionLabelTexture labelTex;
-        int[] familyLabel, bandLabel;
+        int[] familyLabel;
         bool[] isLandMask;
 
         // Нарисованные реки. Держим ОТДЕЛЬНУЮ маску, а не правим isLandMask на месте: isLandMask
@@ -42,7 +42,6 @@ namespace WorldGen.Rendering.GpuMap
         bool[] riverMask;
         List<Corner> bakedCorners;
         IReadOnlyDictionary<int, VoronoiCell> bakedCellById;
-        int bakedBands = 5;
         int bakedSmoothing = 2;
         float bakedDecimation = 0f;
         float bakedMapW, bakedMapH;
@@ -128,15 +127,14 @@ namespace WorldGen.Rendering.GpuMap
             labelDirty = false;
             int labelLen = texW * texH;
             familyLabel = new int[labelLen];
-            bandLabel = new int[labelLen];
             isLandMask = new bool[labelLen];
-            RegionLabelBaker.BakeRect(bakedCellById, bakedCorners, cellIdArray, familyLabel, bandLabel, isLandMask,
-                texW, texH, mapW, mapH, bakedSmoothing, bakedDecimation, bakedBands, 0, 0, texW, texH);
+            RegionLabelBaker.BakeRect(bakedCellById, bakedCorners, cellIdArray, familyLabel, isLandMask,
+                texW, texH, mapW, mapH, bakedSmoothing, bakedDecimation, 0, 0, texW, texH);
             // Писатель маски №1 из трёх (см. поле riverMask): реки поверх свежеиспечённого берега.
             RebuildRiverMask();
             ApplyRiverMask(0, 0, texW, texH);
             if (labelTex == null) labelTex = new RegionLabelTexture();
-            labelTex.Build(familyLabel, bandLabel, isLandMask, texW, texH);
+            labelTex.Build(familyLabel, isLandMask, texW, texH);
             Material.SetTexture("_LabelTex", labelTex.Texture);
             Material.SetVector("_LabelTexel", labelTex.Texel);
 
@@ -165,17 +163,7 @@ namespace WorldGen.Rendering.GpuMap
             SetSlot("_BiomeLineColor", theme, PaletteSlot.Outline);
             Material.SetFloat("_BiomeLineStrength", 0.5f);
 
-            // Рельеф: ступени высоты + hillshade + холодный лунный подсвет. Стартовые из CPU-дефолтов.
-            Material.SetFloat("_ElevBands", 5f);
-            Material.SetFloat("_BandContrast", 40f);
-            Material.SetFloat("_ReliefStrength", 3f);
-            Material.SetFloat("_ReliefStep", 0.012f);
-            Material.SetFloat("_LightAzimuth", 315f);
-            Material.SetFloat("_ReliefAmbient", 0.5f);
-            Material.SetFloat("_ColdLight", 0.12f);
-            SetSlot("_LightColor", theme, PaletteSlot.Light);
-
-            // Тонировка по температуре / цвета воды / зерно / виньетка (Task 7).
+            // Тонировка по теплоте биома / цвета воды / зерно / виньетка (Task 7).
             SetSlot("_TintCool", theme, PaletteSlot.TintCool);
             SetSlot("_TintWarm", theme, PaletteSlot.TintWarm);
             SetSlot("_SeaShallow", theme, PaletteSlot.Shallow);
@@ -194,7 +182,6 @@ namespace WorldGen.Rendering.GpuMap
             SetSlot("_GlowColor", theme, PaletteSlot.Glow);
 
             Material.SetFloat("_ShowBiome", 1f);
-            Material.SetFloat("_ShowRelief", 1f);
             Material.SetFloat("_ShowCoast", 1f); // фактическое состояние выставит SetLayers сразу после бейка
 
             UploadPalette(theme);
@@ -209,12 +196,11 @@ namespace WorldGen.Rendering.GpuMap
             bakedDecimation = Mathf.Max(0f, decimation);
         }
 
-        /// <summary>Слои Биом/Рельеф/Берег - мгновенно через uniform (без пере-бейка). См. шейдер _ShowBiome/_ShowRelief/_ShowCoast.</summary>
-        public void SetLayers(bool showBiome, bool showRelief, bool showCoast)
+        /// <summary>Слои Биом/Берег - мгновенно через uniform (без пере-бейка). См. шейдер _ShowBiome/_ShowCoast.</summary>
+        public void SetLayers(bool showBiome, bool showCoast)
         {
             if (Material == null) return;
             Material.SetFloat("_ShowBiome", showBiome ? 1f : 0f);
-            Material.SetFloat("_ShowRelief", showRelief ? 1f : 0f);
             Material.SetFloat("_ShowCoast", showCoast ? 1f : 0f);
         }
 
@@ -270,7 +256,7 @@ namespace WorldGen.Rendering.GpuMap
             attr.Apply();
 
             if (labelDirty)
-                labelTex.PatchRect(familyLabel, bandLabel, isLandMask, lblMinX, lblMinY, lblMaxX - lblMinX + 1, lblMaxY - lblMinY + 1);
+                labelTex.PatchRect(familyLabel, isLandMask, lblMinX, lblMinY, lblMaxX - lblMinX + 1, lblMaxY - lblMinY + 1);
         }
 
         // Угловатая (по клеткам) заплатка label'ов для одной изменённой клетки: ставит family/band/
@@ -281,14 +267,13 @@ namespace WorldGen.Rendering.GpuMap
             RectPixels(cell, out int x0, out int y0, out int x1, out int y1);
             if (x1 < x0 || y1 < y0) return; // вырожденный полигон (пустая клетка-призрак) - без патча
             int fam = MapRaster.RegionCategories.BiomeCategoryOf(cell);
-            int bnd = MapRaster.RegionCategories.BandCategoryOf(cell, bakedBands);
             bool land = MapRaster.RegionCategories.IsLandCell(cell);
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
                     int i = y * bakedTexW + x;
                     if (cellIdArray[i] != cell.Id) continue;
-                    familyLabel[i] = fam; bandLabel[i] = bnd; isLandMask[i] = land;
+                    familyLabel[i] = fam; isLandMask[i] = land;
                 }
             // Писатель маски №2 из трёх: мазок рельефа стёр бы реку там, где прошёл по ней.
             ApplyRiverMask(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
@@ -346,11 +331,11 @@ namespace WorldGen.Rendering.GpuMap
             int rx1 = Mathf.Clamp(lblMaxX + pad, 0, bakedTexW - 1);
             int ry1 = Mathf.Clamp(lblMaxY + pad, 0, bakedTexH - 1);
             int rw = rx1 - rx + 1, rh = ry1 - ry + 1;
-            RegionLabelBaker.BakeRect(bakedCellById, bakedCorners, cellIdArray, familyLabel, bandLabel, isLandMask,
-                bakedTexW, bakedTexH, bakedMapW, bakedMapH, bakedSmoothing, bakedDecimation, bakedBands, rx, ry, rw, rh);
+            RegionLabelBaker.BakeRect(bakedCellById, bakedCorners, cellIdArray, familyLabel, isLandMask,
+                bakedTexW, bakedTexH, bakedMapW, bakedMapH, bakedSmoothing, bakedDecimation, rx, ry, rw, rh);
             // Писатель маски №3 из трёх: сглаженный перезапек берега тоже не знает про реки.
             ApplyRiverMask(rx, ry, rw, rh);
-            labelTex.PatchRect(familyLabel, bandLabel, isLandMask, rx, ry, rw, rh);
+            labelTex.PatchRect(familyLabel, isLandMask, rx, ry, rw, rh);
             labelDirty = false;
         }
 
@@ -378,11 +363,11 @@ namespace WorldGen.Rendering.GpuMap
             // Берег в изменившейся области печём заново: ApplyRiverMask умеет только топить, и без
             // этого стёртая река осталась бы водой навсегда. Запаса под сглаживание не нужно —
             // сам контур берега не двигался, поменялась только маска рек поверх него.
-            RegionLabelBaker.BakeRect(bakedCellById, bakedCorners, cellIdArray, familyLabel, bandLabel, isLandMask,
-                bakedTexW, bakedTexH, bakedMapW, bakedMapH, bakedSmoothing, bakedDecimation, bakedBands,
+            RegionLabelBaker.BakeRect(bakedCellById, bakedCorners, cellIdArray, familyLabel, isLandMask,
+                bakedTexW, bakedTexH, bakedMapW, bakedMapH, bakedSmoothing, bakedDecimation,
                 rx, ry, rw, rh);
             ApplyRiverMask(rx, ry, rw, rh);
-            labelTex.PatchRect(familyLabel, bandLabel, isLandMask, rx, ry, rw, rh);
+            labelTex.PatchRect(familyLabel, isLandMask, rx, ry, rw, rh);
 
             // Поля дистанции (глубина, ореол, песок) считаются на всю карту — но в 1/16 пикселей,
             // как и при мазке рельефа, так что на отпускании это незаметно.

@@ -5,8 +5,8 @@ using WorldGen.Generation;
 namespace WorldGen.Rendering.GpuMap
 {
     /// <summary>RGBAFloat текстура атрибутов клеток, индекс = cellId. Крошечная (тексел на клетку),
-    /// перезаливается целиком при правке (&lt;0.1мс). В текселе: biome index, elevation, temperature,
-    /// waterType. Point-фильтр. Соответствие раскладки — с MapTerrain.shader (см. attr() в шейдере).
+    /// перезаливается целиком при правке (&lt;0.1мс). В текселе: biome index, 0 (бывшая высота — слой
+    /// «Рельеф» убран, шаг 3 арки клеток), теплота биома (BiomeMatrix.Warmth), waterType. Point-фильтр. Соответствие раскладки — с MapTerrain.shader (см. attr() в шейдере).
     ///
     /// Раньше текстура была вдвое выше: во втором слоте лежал номер политического региона. Регионы
     /// убраны 21 августа 2026, слот опустел и снят вместе с ними.</summary>
@@ -45,8 +45,8 @@ namespace WorldGen.Rendering.GpuMap
             float waterType = cell.Terrain == CellTerrain.Lake ? 2f : (cell.Terrain == CellTerrain.Sea ? 1f : 0f);
             pixels[y * Width + x] = new Color(
                 (float)cell.Biome,
-                cell.EffectiveElevation,
-                cell.EffectiveTemperature,
+                0f,
+                BiomeMatrix.Warmth(cell.Biome),
                 waterType);
         }
 

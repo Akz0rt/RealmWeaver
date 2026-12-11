@@ -42,6 +42,16 @@ namespace WorldGen.Generation
         /// <summary>The first (row-major: temp asc, then moisture asc) matrix cell producing this biome,
         /// or null if the biome is not in the matrix (Ocean/Lake/Beach). Used by migration and the
         /// precise-selection biome dropdown — NOT by the 5×5 palette, where the user picks the cell.</summary>
+        /// <summary>«Теплота» биома [0..1] для тёплого/холодного оттенка карты (арка «упрощение
+        /// свойств клеток», шаг 3): середина его строки тепла в матрице — ледники и тундра 0,1,
+        /// пустыня 0,9. Оттенок идёт от БИОМА, а не от температуры клетки: нарисованная пустыня
+        /// посреди тундры тёплая. Вода, «Побережье» и всё, чего нет в матрице, — 0,5 (нейтрально).</summary>
+        public static float Warmth(Biome b)
+        {
+            var rep = RepresentativeClimate(b);
+            return rep.HasValue ? LevelCenter(rep.Value.t) : 0.5f;
+        }
+
         public static (int t, int m)? RepresentativeClimate(Biome b)
         {
             for (int t = 0; t < 5; t++)

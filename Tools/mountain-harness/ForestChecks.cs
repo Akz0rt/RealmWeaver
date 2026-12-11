@@ -45,6 +45,7 @@ namespace MountainHarness
             CellEditWaterKeepsBiome();
             CellEditNewLandTakesNeighbors();
             CellEditMountain();
+            BiomeWarmthOrdered();
 
             Console.WriteLine("Биомы — кисть рисует по любой суше:");
             LowlandTakesPaintedBiome();
@@ -1111,6 +1112,23 @@ namespace MountainHarness
                       && layer.Contains("SetFloat(\"_Mottle\", (float)p.ForestMottle)") && new ForestParams().ForestMottle == 0.85;
             Check("лес: пятна в шейдере — от земли, до штриховки, сила 0,85 передаётся", ok,
                   $"полог {top}/{topHatch}, ели {fir}/{firHatch}");
+        }
+    
+        /// <summary>Теплота биома (оттенок карты, шаг 3): есть у каждого рисуемого биома, в [0,1],
+        /// холодные (ледники, тундра) холоднее умеренных (луга, лес), те — жарких (пустыня,
+        /// тропический лес); вода нейтральна (0,5). Мутанты: «теплоты нет у биома» (0,5 всем),
+        /// «шкала перевёрнута».</summary>
+        static void BiomeWarmthOrdered()
+        {
+            float W(Biome b) => BiomeMatrix.Warmth(b);
+            bool all = CellEdit.PaintableBiomes.All(b => W(b) >= 0f && W(b) <= 1f);
+            float cold = new[] { Biome.Glacier, Biome.Tundra, Biome.IceWaste, Biome.Snow }.Max(W);
+            float mild = new[] { Biome.Grassland, Biome.Forest, Biome.Steppe }.Min(W);
+            float mildMax = new[] { Biome.Grassland, Biome.Forest, Biome.Steppe }.Max(W);
+            float hot = new[] { Biome.Desert, Biome.TropicalForest }.Min(W);
+            Check("клетка: теплота биома есть у каждого и растёт от холодных к жарким; вода нейтральна",
+                  all && cold < mild && mildMax < hot && W(Biome.Ocean) == 0.5f && W(Biome.Lake) == 0.5f,
+                  $"холод ≤{cold:F2} умер {mild:F2}..{mildMax:F2} жар ≥{hot:F2}");
         }
     }
 }

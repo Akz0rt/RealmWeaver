@@ -77,7 +77,6 @@ namespace WorldGen.Rendering
             var t = panelGO.transform;
             BuildHeaderRow(t);
 
-            AddLayerToggleRow(t, "Рельеф",          true, on => mapRenderer?.SetShowReliefLayer(on));
             AddLayerToggleRow(t, "Биомы",           true, on => mapRenderer?.SetShowBiomeLayer(on));
             AddLayerToggleRow(t, "Береговая линия", false, on => mapRenderer?.SetShowCoastlineLayer(on));
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
