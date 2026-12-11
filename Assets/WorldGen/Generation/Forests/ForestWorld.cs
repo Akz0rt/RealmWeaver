@@ -14,7 +14,10 @@ namespace WorldGen.Generation.Forests
     /// Поля (все в единицах мира):
     /// • вода — из сглаженной маски берега (та же проба суши, что у гор);
     /// • Dw — до воды; лес не растёт ближе ShoreMargin;
-    /// • маска леса — тип клетки (из биома, ForestBiomes) &gt; 0, не вода, Dw ≥ ShoreMargin;
+    /// • маска гор — как у слоя гор (MountainWorld): клетка-гора, сглаживание большинством в окне
+    ///   MaskSmoothing, подрезка по суше; Dm — вглубь гор, с потолком DmCap;
+    /// • маска леса — тип клетки (из биома, ForestBiomes) &gt; 0, не вода, Dw ≥ ShoreMargin и
+    ///   Dm &lt; treeLine(x, y) — рваная граница леса на склонах (шаг 5);
     /// • D — до края леса, насыщается на DCap (в текстуре D·4 упирается в 255 на 63,75);
     /// • переход биомов — ближайший чужой тип ob и доля m = 0,5·(1 − d/ширина) в полосе ширины.
     ///
@@ -35,6 +38,11 @@ namespace WorldGen.Generation.Forests
         /// <summary>Потолок D, единиц: в текстуре G = D·4 упирается в 255 на 63,75.</summary>
         public const float DCap = 64f;
 
+        /// <summary>Потолок Dm, единиц. Граница леса — не глубже TreeLine + 0,8·Raggedness (12,2), а
+        /// деревья берут Dm билинейно: при потолке 18 ячейка с зажатым углом имеет все углы глубже
+        /// 18 − 2√2 &gt; 12,2, так что сравнения с границей потолок не трогает.</summary>
+        public const float DmCap = 18f;
+
         /// <summary>Тайл рисования полога, в ячейках растра (64 ед.).</summary>
         public const int TileCells = 32;
 
@@ -49,13 +57,18 @@ namespace WorldGen.Generation.Forests
 
         readonly ForestParams p;
         readonly float shore, blendWidth, dwCap;
-        readonly int capW, capD, capB;
+        readonly int capW, capD, capB, capM;
+        readonly int smooth = (int)Math.Round(MountainSettings.MaskSmoothing / PlacementParams.RasterStep);
+        float mapH;
 
         CellRaster raster;
         int[] cellOf, cellOf2, cellRect;
         int cellCount;
         byte[] prevKind;
-        bool[] prevWater;
+        bool[] prevWater, prevMountain;
+        byte[] mRaw, mMask;
+        float[] dm, tl;
+        int[] sat;
         bool needFull = true;
 
         bool[] land;
@@ -70,6 +83,8 @@ namespace WorldGen.Generation.Forests
         /// <summary>Флаг «клетка — вода» по номеру клетки: по его смене движок перечитывает сушу
         /// вокруг клетки (сигнала «суша поменялась» приложение не шлёт).</summary>
         public bool[] WaterInput { get; private set; }
+        /// <summary>Флаг «клетка — гора» по номеру клетки (то же правило, что у слоя гор).</summary>
+        public bool[] MountainInput { get; private set; }
 
         public int W { get; private set; }
         public int H { get; private set; }
@@ -103,6 +118,10 @@ namespace WorldGen.Generation.Forests
         public byte[] Blend => blend;
         public float[] BlendM => blendM;
         public bool[] Land => land;
+        public float[] Dm => dm;
+        public byte[] KindPt => kindPt;
+        public byte[] MountainMask => mMask;
+        public float[] TreeLineAt => tl;
 
         public ForestWorld(ForestParams p)
         {
@@ -114,6 +133,7 @@ namespace WorldGen.Generation.Forests
             dwCap = (float)(capW * c);
             capD = (int)Math.Ceiling(DCap / c);
             capB = (int)Math.Ceiling(p.BiomeBlendWidth / c);
+            capM = (int)Math.Ceiling(DmCap / c);
             tileReach = (int)Math.Ceiling((p.CanopyHeight + 2 * p.CrownSize + 2) / c) + 1;
         }
 
@@ -123,20 +143,31 @@ namespace WorldGen.Generation.Forests
         /// (x, z), по номеру клетки.</summary>
         public void Reset(System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<Vector2>> worldPolygons, float mapHeight)
         {
-            // Поле в ячейках: за краем мира лес обязан кончаться, а окно расстояний видит фон
-            // только внутри растра.
-            raster = CellRaster.Build(worldPolygons, 2, mapHeight);
+            // Запас за краем мира — тот же, что у слоя гор (MountainWorld.Reset): растр тогда
+            // совпадает с горным точка в точку, и маска гор у края (окно сглаживания обрезается
+            // краем растра) выходит та же. За краем мира лес кончается: там нет клеток.
+            raster = CellRaster.Build(worldPolygons, Math.Max(Mountains.MountainMask.PadCells, smooth + 2), mapHeight);
             W = raster.W; H = raster.H;
             cellOf = raster.CellOf; cellOf2 = raster.CellOf2; cellRect = raster.CellRect;
             cellCount = raster.CellCount;
             KindInput = new byte[cellCount]; prevKind = new byte[cellCount];
             WaterInput = new bool[cellCount]; prevWater = new bool[cellCount];
+            MountainInput = new bool[cellCount]; prevMountain = new bool[cellCount];
+            mapH = mapHeight;
 
             int n = W * H;
             land = new bool[n];
             for (int k = 0; k < n; k++) land[k] = true;
             kindPt = new byte[n]; water = new byte[n]; forest = new byte[n]; blend = new byte[n]; inside = new byte[n];
             blendM = new float[n];
+            mRaw = new byte[n]; mMask = new byte[n]; dm = new float[n]; tl = new float[n];
+            sat = new int[(W + 1) * (H + 1)];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    var wp = raster.WorldAt(x, y);
+                    tl[y * W + x] = (float)TreeLine(p, wp.X, mapH - wp.Y);
+                }
             dw = new float[n]; d = new float[n];
             for (int t = 1; t < KindSlots; t++) dt[t] = new float[n];
             scratch = new DistanceField.Scratch(W, H);
@@ -161,6 +192,11 @@ namespace WorldGen.Generation.Forests
                 for (int x = x0; x <= x1; x++)
                     land[y * W + x] = worldIsLand == null || worldIsLand(raster.WorldAt(x, y));
         }
+
+        /// <summary>Граница леса на горах в точке (x, y) осей прототипа (y = высота карты − z):
+        /// на сколько лес заходит вглубь гор — плавная рваная линия (прототип, treeLine).</summary>
+        public static double TreeLine(ForestParams p, double x, double y)
+            => p.TreeLine + (WorldNoise.ValueNoise(x, y, p.TreeLineNoisePeriod, 777) - 0.5) * 1.6 * p.TreeLineRaggedness;
 
         // ════════════════════════ пересчёт (без выделения памяти) ══════════════════════════════
 
@@ -189,8 +225,10 @@ namespace WorldGen.Generation.Forests
                         rx1 = Math.Max(rx1, lx1); ry1 = Math.Max(ry1, ly1);
                     }
                 }
-                if (KindInput[c] == prevKind[c]) continue;
+                bool kindSame = KindInput[c] == prevKind[c], mtnSame = MountainInput[c] == prevMountain[c];
+                if (kindSame && mtnSame) continue;
                 prevKind[c] = KindInput[c];
+                prevMountain[c] = MountainInput[c];
                 if (cellRect[q + 2] < 0) continue;
                 rx0 = Math.Min(rx0, cellRect[q]); ry0 = Math.Min(ry0, cellRect[q + 1]);
                 rx1 = Math.Max(rx1, cellRect[q + 2]); ry1 = Math.Max(ry1, cellRect[q + 3]);
@@ -220,7 +258,21 @@ namespace WorldGen.Generation.Forests
                     if (kind == 0 && cellOf2[k] >= 0) kind = KindInput[cellOf2[k]];
                     kindPt[k] = kind;
                     water[k] = (byte)(land[k] ? 0 : 1);
+                    mRaw[k] = (byte)((cellOf[k] >= 0 && MountainInput[cellOf[k]]) || (cellOf2[k] >= 0 && MountainInput[cellOf2[k]]) ? 1 : 0);
                 }
+
+            // 1б. Маска гор (как MountainWorld.SmoothRect) и Dm там, где маска поменялась.
+            Grow(rx0, ry0, rx1, ry1, smooth, out int sx0, out int sy0, out int sx1, out int sy1);
+            SmoothMountains(sx0, sy0, sx1, sy1, full, out int mx0, out int my0, out int mx1, out int my1);
+            int zx0 = int.MaxValue, zy0 = int.MaxValue, zx1 = -1, zy1 = -1;
+            if (mx1 >= 0)
+            {
+                Grow(mx0, my0, mx1, my1, capM, out zx0, out zy0, out zx1, out zy1);
+                Grow(zx0, zy0, zx1, zy1, capM, out int mwx0, out int mwy0, out int mwx1, out int mwy1);
+                for (int y = mwy0; y <= mwy1; y++)
+                    for (int x = mwx0; x <= mwx1; x++) { int k = y * W + x; inside[k] = mMask[k]; }
+                Field(dm, zx0, zy0, zx1, zy1, mwx0, mwy0, mwx1, mwy1, DmCap);
+            }
 
             // 2. Dw — до воды, с потолком чуть выше ShoreMargin.
             Grow(rx0, ry0, rx1, ry1, capW, out int ax0, out int ay0, out int ax1, out int ay1);
@@ -229,13 +281,15 @@ namespace WorldGen.Generation.Forests
                 for (int x = wx0; x <= wx1; x++) { int k = y * W + x; inside[k] = (byte)(water[k] == 0 ? 1 : 0); }
             Field(dw, ax0, ay0, ax1, ay1, wx0, wy0, wx1, wy1, dwCap);
 
-            // 3. Маска леса — там, где могли поменяться тип, вода или Dw.
+            // 3. Маска леса — там, где могли поменяться тип, вода, Dw или Dm.
             int fx0 = int.MaxValue, fy0 = int.MaxValue, fx1 = -1, fy1 = -1;
-            for (int y = ay0; y <= ay1; y++)
-                for (int x = ax0; x <= ax1; x++)
+            int lx0 = ax0, ly0 = ay0, lx1 = ax1, ly1 = ay1;
+            if (zx1 >= 0) Union(ref lx0, ref ly0, ref lx1, ref ly1, zx0, zy0, zx1, zy1);
+            for (int y = ly0; y <= ly1; y++)
+                for (int x = lx0; x <= lx1; x++)
                 {
                     int k = y * W + x;
-                    byte now = kindPt[k] > 0 && water[k] == 0 && dw[k] >= shore ? kindPt[k] : (byte)0;
+                    byte now = kindPt[k] > 0 && water[k] == 0 && dw[k] >= shore && dm[k] < tl[k] ? kindPt[k] : (byte)0;
                     if (now == forest[k] && !full) continue;
                     forest[k] = now;
                     if (x < fx0) fx0 = x; if (y < fy0) fy0 = y; if (x > fx1) fx1 = x; if (y > fy1) fy1 = y;
@@ -294,6 +348,40 @@ namespace WorldGen.Generation.Forests
                         TileActive[t] = on;
                         TilesChanged = true;
                     }
+            }
+        }
+
+        /// <summary>Сглаживание маски гор большинством в окне ±smooth (окно обрезано краем растра) и
+        /// подрезка по суше — ровно MountainWorld.SmoothRect. Рамка изменившихся точек — наружу.</summary>
+        void SmoothMountains(int x0, int y0, int x1, int y1, bool all, out int mx0, out int my0, out int mx1, out int my1)
+        {
+            mx0 = my0 = int.MaxValue; mx1 = my1 = -1;
+            int s = smooth;
+            int ax0 = Math.Max(0, x0 - s), ay0 = Math.Max(0, y0 - s), ax1 = Math.Min(W - 1, x1 + s), ay1 = Math.Min(H - 1, y1 + s);
+            int aw = ax1 - ax0 + 1, ah = ay1 - ay0 + 1, sw = aw + 1;
+            for (int k = 0; k < sw; k++) sat[k] = 0;
+            for (int y = 0; y < ah; y++)
+            {
+                sat[(y + 1) * sw] = 0;
+                for (int x = 0; x < aw; x++)
+                    sat[(y + 1) * sw + x + 1] = mRaw[(ay0 + y) * W + ax0 + x]
+                        + sat[y * sw + x + 1] + sat[(y + 1) * sw + x] - sat[y * sw + x];
+            }
+            for (int y = y0; y <= y1; y++)
+            {
+                int wy0 = Math.Max(0, y - s), wy1 = Math.Min(H - 1, y + s);
+                for (int x = x0; x <= x1; x++)
+                {
+                    int wx0 = Math.Max(0, x - s), wx1 = Math.Min(W - 1, x + s);
+                    int filled = sat[(wy1 - ay0 + 1) * sw + wx1 - ax0 + 1] - sat[(wy0 - ay0) * sw + wx1 - ax0 + 1]
+                               - sat[(wy1 - ay0 + 1) * sw + wx0 - ax0] + sat[(wy0 - ay0) * sw + wx0 - ax0];
+                    int total = (wy1 - wy0 + 1) * (wx1 - wx0 + 1);
+                    int k = y * W + x;
+                    byte m = (byte)(filled * 2 > total && land[k] ? 1 : 0);
+                    if (m == mMask[k] && !all) continue;
+                    mMask[k] = m;
+                    if (x < mx0) mx0 = x; if (y < my0) my0 = y; if (x > mx1) mx1 = x; if (y > my1) my1 = y;
+                }
             }
         }
 

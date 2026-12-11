@@ -29,7 +29,10 @@ namespace WorldGen.Generation.Forests
     /// Чем отличается от прототипа: D леса здесь зажат в ForestWorld.DCap (64 ед.) — на этом стоит
     /// точный пересчёт под кистью. Глубже 64 ед. от опушки вероятность дерева от D почти не зависит
     /// (exp(−64/12) ≈ 0,005), но может отличаться от прототипа на эти доли.
-    /// Границы леса на горах (Dm и treeLine) здесь пока нет — это шаг 5.
+    /// Граница леса на горах: дерево не встаёт, где Dm глубже treeLine(x, y) − 0,25·TreeLine
+    /// (верхушки не торчат у самой границы, где полог уже редеет).
+    /// На стенде этот запас почти не виден: у границы лес кончается, и дерево там и так отсекает
+    /// отступ от опушки (4,7 &gt; 1,9). Держим его ради точного совпадения с прототипом.
     /// </summary>
     public sealed class ForestTrees
     {
@@ -104,13 +107,14 @@ namespace WorldGen.Generation.Forests
                     int pt = Point(w, x, y);
                     int t = pt < 0 ? 0 : w.Forest[pt];
                     if (t == 0) continue;
+                    if (Sample(w, w.Dm, x, y) > ForestWorld.TreeLine(p, x, y) - 0.25 * p.TreeLine) continue;
                     // Переход биомов: деревья перемешиваются так же, как кроны.
                     int ob = w.Blend[pt] & 7;
                     if (ob != 0 && Hash(i, j, seed + 26) < w.BlendM[pt]) t = ob;
-                    double d = Sample(w, x, y);
+                    double d = Sample(w, w.D, x, y);
                     if (d < inset + cw * 0.8) continue;
-                    double gx = Sample(w, x + 2, y) - Sample(w, x - 2, y);
-                    double gy = Sample(w, x, y + 2) - Sample(w, x, y - 2);
+                    double gx = Sample(w, w.D, x + 2, y) - Sample(w, w.D, x - 2, y);
+                    double gy = Sample(w, w.D, x, y + 2) - Sample(w, w.D, x, y - 2);
                     double gl = Math.Sqrt(gx * gx + gy * gy);
                     double edge = Math.Exp(-d / (3 * cw)) * (gl > 0.05 ? Math.Max(0.15, gy / gl) : 0.15);
                     var look = p.Look((ForestKind)t);
@@ -173,15 +177,14 @@ namespace WorldGen.Generation.Forests
             return j * w.W + i;
         }
 
-        /// <summary>Билинейная выборка D леса — sampleF прототипа: узлы в центрах ячеек, вне
-        /// растра — 0.</summary>
-        double Sample(ForestWorld w, double x, double y)
+        /// <summary>Билинейная выборка поля (D леса, Dm) — sampleF прототипа: узлы в центрах ячеек,
+        /// вне растра — 0.</summary>
+        double Sample(ForestWorld w, float[] D, double x, double y)
         {
             double fx = x / w.Cell - 0.5 - w.Ox, fy = (y - mapH) / w.Cell - 0.5 - w.Oy;
             int i = (int)Math.Floor(fx), j = (int)Math.Floor(fy);
             if (i < 0 || j < 0 || i >= w.W - 1 || j >= w.H - 1) return 0;
             double tx = fx - i, ty = fy - j;
-            var D = w.D;
             double a = D[j * w.W + i], b = D[j * w.W + i + 1], c = D[(j + 1) * w.W + i], e = D[(j + 1) * w.W + i + 1];
             return (a + (b - a) * tx) * (1 - ty) + (c + (e - c) * tx) * ty;
         }

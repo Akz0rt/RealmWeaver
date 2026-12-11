@@ -48,6 +48,12 @@ namespace MountainHarness
 
             Console.WriteLine("Леса, шаг 4 — общая глубина:");
             TreeDepthSharesMountainScale();
+
+            Console.WriteLine("Леса, шаг 5 — граница леса на горах:");
+            ForestMtnMaskIsMountainLayers();
+            ForestMtnMatchesPrototype();
+            ForestMtnFollowsRules();
+            ForestMtnStrokeLocalEqualsFull();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -143,13 +149,15 @@ namespace MountainHarness
             return (map, kind, water, land);
         }
 
-        static ForestWorld FreshForest(List<IReadOnlyList<Vector2>> map, byte[] kind, bool[] water, Func<Vector2, bool> land)
+        static ForestWorld FreshForest(List<IReadOnlyList<Vector2>> map, byte[] kind, bool[] water, Func<Vector2, bool> land, bool[] mtn = null)
         {
             var w = new ForestWorld(ForestParams.Default);
             w.Reset(map, MapSide);
             w.SetLand(land);
             Array.Copy(kind, w.KindInput, kind.Length);
             Array.Copy(water, w.WaterInput, water.Length);
+            // Гора — только на суше (как в ForestLayer: !вода && высота гор).
+            if (mtn != null) for (int c = 0; c < mtn.Length; c++) w.MountainInput[c] = mtn[c] && !water[c];
             w.Update(true, land);
             return w;
         }
@@ -164,7 +172,7 @@ namespace MountainHarness
         static ForestRef BruteForest(ForestWorld w, byte[] cellKind, Func<Vector2, bool> land, List<IReadOnlyList<Vector2>> map)
         {
             var p = ForestParams.Default;
-            var raster = CellRaster.Build(map, 2, MapSide);
+            var raster = CellRaster.Build(map, Math.Max(MountainMask.PadCells, (int)Math.Round(MountainSettings.MaskSmoothing / PlacementParams.RasterStep) + 2), MapSide);
             int W = w.W, H = w.H, n = W * H;
             double c = PlacementParams.RasterStep;
             var kindPt = new byte[n]; var water = new bool[n];
@@ -664,6 +672,186 @@ namespace MountainHarness
                 prev = q.Depth;
             }
             Check("лес: дерево — на высоте своего основания по шкале гор, южнее — ближе", bad == 0, $"не так в {bad} точках");
+        }
+    
+        // ---------- шаг 5: граница леса на горах ----------
+
+        /// <summary>Хребет поперёк хвойного (от (260, 300) до (440, 380), полуширина 35), горка в
+        /// лиственном (100, 120) r 30 и горка у озера (185, 360) r 30 — клетки-горы остаются лесного
+        /// биома, как на настоящей карте.</summary>
+        static bool[] RidgeMountains()
+        {
+            var mtn = new bool[CellsPerSide * CellsPerSide];
+            var a = new Vector2(260, 300); var b = new Vector2(440, 380);
+            for (int c = 0; c < mtn.Length; c++)
+            {
+                var p = new Vector2((c % CellsPerSide + 0.5f) * CellSide, (c / CellsPerSide + 0.5f) * CellSide);
+                var ab = b - a; float t = Math.Clamp(Vector2.Dot(p - a, ab) / ab.LengthSquared(), 0f, 1f);
+                mtn[c] = Vector2.Distance(p, a + ab * t) < 35 || Vector2.Distance(p, new Vector2(100, 120)) < 30
+                         || Vector2.Distance(p, new Vector2(185, 360)) < 30;      // горка у озера: маска гор подрезается берегом
+            }
+            return mtn;
+        }
+
+        /// <summary>Поле растра в прототипной раскладке (j·N + i, i = x/2, j = (480 − z)/2).</summary>
+        static int[] ProtoLayout(ForestWorld w, Func<int, int> at)
+        {
+            int n = (int)(MapSide / w.Cell);
+            var f = new int[n * n];
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int x = i - w.Ox, y = j - n - w.Oy;
+                    if (x >= 0 && y >= 0 && x < w.W && y < w.H) f[j * n + i] = at(y * w.W + x);
+                }
+            return f;
+        }
+
+        static ForestWorld RidgeForest()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            return FreshForest(map, kind, water, land, RidgeMountains());
+        }
+
+        /// <summary>Выгрузка для forest-golden.mjs mtn: тип клеток по точкам, вода, маска гор.</summary>
+        static void ForestMtnDump()
+        {
+            var w = RidgeForest();
+            var sb = new System.Text.StringBuilder();
+            sb.Append("{\"N\":").Append((int)(MapSide / w.Cell));
+            void Arr(string name, int[] a)
+            {
+                sb.Append(",\"").Append(name).Append("\":[");
+                for (int k = 0; k < a.Length; k++) { if (k > 0) sb.Append(','); sb.Append(a[k]); }
+                sb.Append(']');
+            }
+            Arr("type", ProtoLayout(w, k => w.KindPt[k]));
+            Arr("water", ProtoLayout(w, k => w.Land[k] ? 0 : 1));
+            Arr("relief", ProtoLayout(w, k => w.MountainMask[k]));
+            sb.Append('}');
+            string path = HarnessFile("forest-mtn-input.json");
+            File.WriteAllText(path, sb.ToString());
+            Console.WriteLine($"→ {path}; дальше: node Tools/mountain-harness/forest-golden.mjs mtn");
+        }
+
+        /// <summary>С хребтом — как прототип: маска леса точка в точку и деревья дерево в дерево
+        /// (прототип сам строит Dw, Dm, treeLine, лес и деревья по типу, воде и маске гор).
+        /// Мутанты: «без границы леса», «граница без шума», «шум со своим зерном», «деревья без
+        /// запаса у границы».</summary>
+        static void ForestMtnMatchesPrototype()
+        {
+            var w = RidgeForest();
+            var t = PlacedTrees(w);
+            var g = JsonDocument.Parse(File.ReadAllText(HarnessFile("forest-mtn-golden.json"))).RootElement;
+            var mine = ProtoLayout(w, k => w.Forest[k]);
+            var gf = g.GetProperty("forest");
+            int badF = 0, k0 = 0;
+            foreach (var e in gf.EnumerateArray()) { if (e.GetInt32() != mine[k0]) badF++; k0++; }
+            var gt = g.GetProperty("trees");
+            int n = gt.GetArrayLength(), badT = 0;
+            for (int k = 0; k < Math.Min(n, t.Count); k++)
+            {
+                var e = gt[k]; var c = t[k];
+                if (e.GetProperty("id").GetInt32() != c.Id || e.GetProperty("t").GetInt32() != (int)c.Kind) badT++;
+            }
+            int mtnPts = 0, cutPts = 0;
+            for (int k = 0; k < w.Forest.Length; k++)
+            {
+                if (w.MountainMask[k] != 0) mtnPts++;
+                if (w.KindPt[k] != 0 && w.Land[k] && w.Dw[k] >= 1.5f && w.Forest[k] == 0) cutPts++;
+            }
+            Check("лес с хребтом: маска леса и деревья — как в прототипе",
+                  badF == 0 && n == t.Count && badT == 0 && mtnPts > 500 && cutPts > 200,
+                  $"точек леса не совпало {badF}, деревьев прототип {n} / C# {t.Count}, не совпало {badT}; гор {mtnPts}, срезано границей {cutPts}");
+        }
+
+        /// <summary>Правила ТЗ: леса нет глубже границы (Dm ≥ treeLine), деревьев нет глубже
+        /// treeLine − 0,25·TreeLine, но лес на склоны заходит (есть лес с Dm &gt; 0). Мутант: «лес
+        /// не заходит в горы» (Dm &gt; 0 → нет леса).</summary>
+        static void ForestMtnFollowsRules()
+        {
+            var w = RidgeForest();
+            var t = PlacedTrees(w);
+            var p = ForestParams.Default;
+            int deep = 0, onSlope = 0, badTree = 0;
+            for (int k = 0; k < w.Forest.Length; k++)
+            {
+                if (w.Forest[k] == 0) continue;
+                if (w.Dm[k] >= w.TreeLineAt[k]) deep++;
+                if (w.Dm[k] > 2) onSlope++;
+            }
+            for (int a = 0; a < t.Count; a++)
+            {
+                int i = (int)Math.Floor(t[a].X / w.Cell) - w.Ox, j = (int)Math.Floor((t[a].Y - MapSide) / w.Cell) - w.Oy;
+                double lim = ForestWorld.TreeLine(p, t[a].X, t[a].Y) - 0.25 * p.TreeLine;
+                if (w.Dm[j * w.W + i] > lim + 2 * w.Cell) badTree++;
+            }
+            Check("лес с хребтом: нет леса глубже границы, нет деревьев у границы, склоны в лесу есть",
+                  deep == 0 && badTree == 0 && onSlope > 50, $"глубже границы {deep}, деревьев у границы {badTree}, леса на склонах {onSlope}");
+        }
+
+        /// <summary>Кисть гор по лесу: локальный пересчёт = полный (текстура, точные поля, маска гор,
+        /// деревья). Мутанты: «маска гор без запаса сглаживания», «Dm без окна».</summary>
+        static void ForestMtnStrokeLocalEqualsFull()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var mtn = RidgeMountains();
+            var w = FreshForest(map, kind, water, land, mtn);
+            int worst = 0, steps = 0, local = 0;
+            void Step()
+            {
+                for (int c = 0; c < mtn.Length; c++) w.MountainInput[c] = mtn[c] && !water[c];
+                w.Update(false, land);
+                steps++; if (w.LastWasLocal) local++;
+                var full = FreshForest(map, kind, water, land, mtn);
+                int diff = 0;
+                for (int k = 0; k < full.Tex.Length; k++) if (full.Tex[k] != w.Tex[k]) diff++;
+                for (int k = 0; k < full.D.Length; k++)
+                    if (full.D[k] != w.D[k] || full.Dm[k] != w.Dm[k] || full.MountainMask[k] != w.MountainMask[k] || full.Forest[k] != w.Forest[k]) diff++;
+                var tf = PlacedTrees(full); var tw = PlacedTrees(w);
+                if (tf.Count != tw.Count) diff++;
+                else for (int k = 0; k < tf.Count; k++) if (tf[k].Id != tw[k].Id) diff++;
+                worst = Math.Max(worst, diff);
+            }
+            void Paint(Vector2 at, float r, bool on)
+            {
+                for (int c = 0; c < mtn.Length; c++)
+                {
+                    var p = new Vector2((c % CellsPerSide + 0.5f) * CellSide, (c / CellsPerSide + 0.5f) * CellSide);
+                    if (Vector2.Distance(p, at) < r) mtn[c] = on;
+                }
+            }
+            Paint(new Vector2(150, 300), 25, true); Step();      // новая гора посреди лиственного
+            Paint(new Vector2(170, 310), 20, true); Step();      // нарастить
+            Paint(new Vector2(350, 340), 30, false); Step();     // пробить хребет
+            Paint(new Vector2(150, 300), 40, false); Step();     // стереть
+            Check("лес с хребтом: кисть гор — локальный пересчёт = полный (поля, маска гор, деревья)",
+                  worst == 0 && local == steps, $"худший мазок: {worst} расхождений; локальных {local} из {steps}");
+        }
+    
+        /// <summary>Маска гор у леса — та же, что у слоя гор (MountainWorld) на той же карте:
+        /// иначе граница леса легла бы мимо нарисованных гор. Мутанты: «без сглаживания», «без
+        /// подрезки по суше».</summary>
+        static void ForestMtnMaskIsMountainLayers()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var mtn = RidgeMountains();
+            var f = FreshForest(map, kind, water, land, mtn);
+            var m = new MountainWorld(PlacementParams.Default);
+            m.Reset(map, MapSide);
+            m.SetLand(land);
+            for (int c = 0; c < mtn.Length; c++) m.Input[c] = mtn[c] && !water[c];
+            Array.Copy(water, m.WaterInput, water.Length);
+            m.Update(true, land);
+            int bad = 0, on = 0;
+            for (int y = 0; y < f.H; y++)
+                for (int x = 0; x < f.W; x++)
+                {
+                    byte a = f.MountainMask[y * f.W + x], b = m.MaskAt(f.Ox + x, f.Oy + y);
+                    if (a != b) { bad++; if (bad <= 3) Console.WriteLine($"    точка мира ({(f.Ox + x + 0.5) * 2}, {-(f.Oy + y + 0.5) * 2}): лес {a}, горы {b}"); }
+                    if (a != 0) on++;
+                }
+            Check("лес с хребтом: маска гор у леса = маска слоя гор", bad == 0 && on > 500, $"не совпало точек {bad}, гор {on}");
         }
     }
 }
