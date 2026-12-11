@@ -33,8 +33,13 @@
     <Compile Include="..\..\Assets\WorldGen\Generation\CellEdit.cs" />
     <Compile Include="..\..\Assets\WorldGen\Generation\CellSnapshot.cs" />
     <Compile Include="..\..\Assets\WorldGen\Generation\ReliefDecor.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\Showcase\**\*.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\Corner.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\TemperatureField.cs" />
+    <Compile Include="..\..\Assets\WorldGen\Generation\TemperatureEpicenter.cs" />
     <Compile Include="Legacy\**\*.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="ShowcaseChecks.cs" />
     <Compile Include="Preview.cs" />
     <Compile Include="Stack.cs" />
     <Compile Include="Export.cs" />

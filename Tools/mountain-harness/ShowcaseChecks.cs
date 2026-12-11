@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using WorldGen.Generation;
+using WorldGen.Generation.Showcase;
+
+namespace MountainHarness
+{
+    static partial class Program
+    {
+        static void ShowcaseChecks()
+        {
+            Console.WriteLine("Показ создания мира — снимки стадий:");
+            RevealInteriorFirst();
+            RevealNeverShowsWaterAsLand();
+            ClimateDoesNotTouchCells();
+            BiomesSnapshotIsCopy();
+        }
+
+        /// <summary>Сетка 20×20 квадратных клеток (центры (i+0,5; j+0,5)), соседи по сторонам, углы общие.
+        /// Суша — клетки с центром в круге радиуса 7 вокруг (10,10), кроме клеток из lake. Угол — вода,
+        /// если все касающиеся его клетки — вода (как IsWater углов у генератора).</summary>
+        static (List<VoronoiCell> cells, List<Corner> corners) ShowcaseGrid(HashSet<int> lake = null)
+        {
+            const int N = 20;
+            var cells = new List<VoronoiCell>();
+            for (int j = 0; j < N; j++)
+                for (int i = 0; i < N; i++)
+                {
+                    var c = new VoronoiCell(j * N + i, new Vector2(i + 0.5f, j + 0.5f));
+                    c.Polygon = new List<Vector2> { new(i, j), new(i + 1, j), new(i + 1, j + 1), new(i, j + 1) };
+                    if (i > 0) c.NeighborIds.Add(c.Id - 1);
+                    if (i < N - 1) c.NeighborIds.Add(c.Id + 1);
+                    if (j > 0) c.NeighborIds.Add(c.Id - N);
+                    if (j < N - 1) c.NeighborIds.Add(c.Id + N);
+                    cells.Add(c);
+                }
+            bool Land(int id) => Vector2.Distance(cells[id].Site, new Vector2(10, 10)) <= 7f && (lake == null || !lake.Contains(id));
+            var corners = new List<Corner>();
+            for (int y = 0; y <= N; y++)
+                for (int x = 0; x <= N; x++)
+                {
+                    var k = new Corner(y * (N + 1) + x, new Vector2(x, y));
+                    for (int dy = -1; dy <= 0; dy++)
+                        for (int dx = -1; dx <= 0; dx++)
+                        {
+                            int i = x + dx, j = y + dy;
+                            if (i >= 0 && j >= 0 && i < N && j < N) k.TouchingCellIds.Add(j * N + i);
+                        }
+                    k.IsWater = k.TouchingCellIds.All(id => !Land(id));
+                    corners.Add(k);
+                }
+            return (cells, corners);
+        }
+
+        /// <summary>Суша проявляется от середины материка к берегу: самые далёкие от воды клетки — Reveal 0,
+        /// клетки у моря — 1, вода — 1. Мутант: «порядок не перевёрнут» (берег первым).</summary>
+        static void RevealInteriorFirst()
+        {
+            var (cells, corners) = ShowcaseGrid();
+            var s = ShowcaseSnapshot.Capture(ShowcaseStage.Land, cells, corners, null, 0.5f);
+            int center = 9 * 20 + 9, coast = 10 * 20 + 3;   // (3,10): центр в 6,5 от середины — суша у моря
+            bool waterIs1 = cells.Where(c => s.Water[c.Id] != 0).All(c => s.Reveal[c.Id] == 1f);
+            Check("показ: суша проявляется от середины к берегу",
+                  s.Water[center] == 0 && s.Water[coast] == 0 && s.Reveal[center] < 0.1f && s.Reveal[coast] > 0.9f && waterIs1,
+                  $"середина {s.Reveal[center]:F2}, у берега {s.Reveal[coast]:F2}, вода=1 {waterIs1}");
+        }
+
+        /// <summary>Озеро внутри материка на этапе «вода» — озеро (2), а не суша. Мутант: «озеро считается сушей».</summary>
+        static void RevealNeverShowsWaterAsLand()
+        {
+            var lake = new HashSet<int> { 10 * 20 + 13, 10 * 20 + 14, 11 * 20 + 13, 11 * 20 + 14 };
+            var (cells, corners) = ShowcaseGrid(lake);
+            foreach (var c in cells)
+            {
+                bool land = Vector2.Distance(c.Site, new Vector2(10, 10)) <= 7f && !lake.Contains(c.Id);
+                c.IsOcean = !land && !lake.Contains(c.Id);
+                c.Biome = lake.Contains(c.Id) ? Biome.Lake : land ? Biome.Grassland : Biome.Ocean;
+            }
+            var s = ShowcaseSnapshot.Capture(ShowcaseStage.Water, cells, corners, null, 0.5f);
+            bool lakeOk = lake.All(id => s.Water[id] == 2 && s.Reveal[id] == 1f);
+            Check("показ: озеро на этапе «вода» — озеро, а не суша и не море",
+                  lakeOk && s.Water[0] == 1 && s.Water[9 * 20 + 9] == 0,
+                  $"озеро {string.Join(",", lake.Select(id => s.Water[id]))}, край {s.Water[0]}, середина {s.Water[9 * 20 + 9]}");
+        }
+
+        /// <summary>Климат снимается на копиях: температура и высота настоящих клеток не меняются; у тёплого
+        /// эпицентра теплее, чем вдали. Мутант: «температура считается на настоящих клетках».</summary>
+        static void ClimateDoesNotTouchCells()
+        {
+            var (cells, corners) = ShowcaseGrid();
+            foreach (var c in cells) { c.Temperature = 0.123f; c.Height = 0.456f; }
+            foreach (var k in corners) k.Moisture = k.Position.X / 20f;
+            var eps = new List<TemperatureEpicenter> { new TemperatureEpicenter(new Vector2(2.5f, 2.5f), 1f, 6f), new TemperatureEpicenter(new Vector2(17.5f, 17.5f), 0f, 6f) };
+            var s = ShowcaseSnapshot.Capture(ShowcaseStage.Climate, cells, corners, eps, 0.2f);
+            int near = 2 * 20 + 2, far = 17 * 20 + 17;
+            bool untouched = cells.All(c => c.Temperature == 0.123f && c.Height == 0.456f);
+            Check("показ: климат снимается на копиях клеток, тепло у эпицентра",
+                  untouched && s.Warmth[near] > s.Warmth[far] + 0.2f && s.Moisture[far] > s.Moisture[near],
+                  $"клетки целы {untouched}, тепло {s.Warmth[near]:F2}/{s.Warmth[far]:F2}, влага {s.Moisture[near]:F2}/{s.Moisture[far]:F2}");
+        }
+
+        /// <summary>Снимок биомов — копия: правка клетки после снимка его не меняет. Мутант: «ссылка на живые данные».</summary>
+        static void BiomesSnapshotIsCopy()
+        {
+            var (cells, corners) = ShowcaseGrid();
+            foreach (var c in cells) { c.Terrain = c.Id == 0 ? CellTerrain.Sea : CellTerrain.Land; c.Biome = c.Id == 0 ? Biome.Ocean : Biome.Forest; }
+            var s = ShowcaseSnapshot.Capture(ShowcaseStage.Biomes, cells, corners, null, 0.5f);
+            cells[5].Biome = Biome.Desert; cells[5].Terrain = CellTerrain.Lake;
+            Check("показ: снимок биомов — копия, а не живые клетки",
+                  s.Biome[5] == Biome.Forest && s.Water[5] == 0 && s.Water[0] == 1 && s.Relief != null && s.Relief[5] > 0f,
+                  $"биом {s.Biome[5]}, вода {s.Water[5]}/{s.Water[0]}");
+        }
+    }
+}
