@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Numerics;
 using WorldGen.Generation;
 using WorldGen.Generation.Forests;
+using WorldGen.Generation.Mountains;
 
 namespace MountainHarness
 {
@@ -17,6 +20,14 @@ namespace MountainHarness
             ForestTableMatchesDecision();
             ForestNeverOnWater();
             ForestKindsKeepSpecNumbers();
+
+            Console.WriteLine("Леса, шаг 2а — поля и текстура:");
+            ForestFieldsMatchBruteForce();
+            ForestKeepsOffWater();
+            ForestBlendAcrossBorder();
+            ForestTextureBytes();
+            ForestStrokeLocalEqualsFull();
+            ForestStrokeIsFastAndClean();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -77,6 +88,279 @@ namespace MountainHarness
             Check("лес: номера типов как в ТЗ, у каждого типа есть вид и свои краски",
                   numbers && missing.Count == 0 && colors && p.Look(ForestKind.None) == null,
                   $"номера {(numbers ? "ок" : "сдвинуты")}, без вида: {string.Join(", ", missing)}, краски {(colors ? "ок" : "не те")}");
+        }
+    
+        // ── шаг 2а: фикстура ────────────────────────────────────────────────────────────────────
+
+        /// <summary>Озеро: круг в осях мира (x, z).</summary>
+        static Func<Vector2, bool> LakeLand(Vector2 c, float r) => w => Vector2.Distance(w, c) > r;
+
+        /// <summary>Карта 32×32 клеток по 15: слева лиственный, справа хвойный (стык по x = 240),
+        /// пятно джунглей, полоса джунглей с углом трёх типов, полоса без леса и озеро. Клетки озера — вода и без леса.</summary>
+        static (List<IReadOnlyList<Vector2>> map, byte[] kind, bool[] water, Func<Vector2, bool> land) ForestFixture(float lakeR = 50)
+        {
+            var map = SquareMap();
+            var kind = new byte[map.Count];
+            var water = new bool[map.Count];
+            var lake = new Vector2(120, 360);
+            var land = LakeLand(lake, lakeR);
+            for (int cy = 0; cy < CellsPerSide; cy++)
+                for (int cx = 0; cx < CellsPerSide; cx++)
+                {
+                    int c = cy * CellsPerSide + cx;
+                    var center = new Vector2((cx + 0.5f) * CellSide, (cy + 0.5f) * CellSide);
+                    var k = center.X < 240 ? ForestKind.Leaf : ForestKind.Pine;
+                    if (Vector2.Distance(center, new Vector2(360, 120)) < 60) k = ForestKind.Jungle;
+                    // Угол трёх типов у (240, 180): точка лиственного там равноудалена от хвойного
+                    // и джунглей — при равенстве берётся меньший номер (хвойный), как в прототипе.
+                    if (center.X < 240 && center.Y >= 180 && center.Y < 240) k = ForestKind.Jungle;
+                    if (cy == 20) k = ForestKind.None;
+                    if (cx == 0 || cy == 0 || cx == CellsPerSide - 1) k = ForestKind.None;
+                    water[c] = !land(center);
+                    if (water[c]) k = ForestKind.None;
+                    kind[c] = (byte)k;
+                }
+            return (map, kind, water, land);
+        }
+
+        static ForestWorld FreshForest(List<IReadOnlyList<Vector2>> map, byte[] kind, bool[] water, Func<Vector2, bool> land)
+        {
+            var w = new ForestWorld(ForestParams.Default);
+            w.Reset(map, MapSide);
+            w.SetLand(land);
+            Array.Copy(kind, w.KindInput, kind.Length);
+            Array.Copy(water, w.WaterInput, water.Length);
+            w.Update(true, land);
+            return w;
+        }
+
+        /// <summary>Эталон перебором (не преобразованием расстояний): для каждой точки — поиск
+        /// ближайшего в квадрате радиуса потолка. Тот же растр, те же правила из ТЗ.</summary>
+        sealed class ForestRef
+        {
+            public byte[] Forest, Blend; public float[] D, Dw; public bool[] Water;
+        }
+
+        static ForestRef BruteForest(ForestWorld w, byte[] cellKind, Func<Vector2, bool> land, List<IReadOnlyList<Vector2>> map)
+        {
+            var p = ForestParams.Default;
+            var raster = CellRaster.Build(map, 2, MapSide);
+            int W = w.W, H = w.H, n = W * H;
+            double c = PlacementParams.RasterStep;
+            var kindPt = new byte[n]; var water = new bool[n];
+            for (int k = 0; k < n; k++)
+            {
+                int x = k % W, y = k / W;
+                byte kd = 0;
+                if (raster.CellOf[k] >= 0) kd = cellKind[raster.CellOf[k]];
+                if (kd == 0 && raster.CellOf2[k] >= 0) kd = cellKind[raster.CellOf2[k]];
+                kindPt[k] = kd;
+                water[k] = !land(raster.WorldAt(x, y));
+            }
+            int capW = (int)Math.Ceiling(p.ShoreMargin / c) + 1;
+            float Near(int x, int y, int cap, float capUnits, Func<int, bool> target)
+            {
+                double best = double.MaxValue;
+                for (int yy = Math.Max(0, y - cap); yy <= Math.Min(H - 1, y + cap); yy++)
+                    for (int xx = Math.Max(0, x - cap); xx <= Math.Min(W - 1, x + cap); xx++)
+                        if (target(yy * W + xx)) { double dd = (xx - x) * (xx - x) + (yy - y) * (yy - y); if (dd < best) best = dd; }
+                float v = best == double.MaxValue ? float.MaxValue : (float)Math.Sqrt(best) * (float)c;
+                return v < capUnits ? v : capUnits;
+            }
+            var r = new ForestRef { Forest = new byte[n], Blend = new byte[n], D = new float[n], Dw = new float[n], Water = water };
+            for (int k = 0; k < n; k++)
+            {
+                r.Dw[k] = Near(k % W, k / W, capW, (float)(capW * c), q => water[q]);
+                r.Forest[k] = kindPt[k] > 0 && !water[k] && r.Dw[k] >= p.ShoreMargin ? kindPt[k] : (byte)0;
+            }
+            int capD = (int)Math.Ceiling(ForestWorld.DCap / c), capB = (int)Math.Ceiling(p.BiomeBlendWidth / c);
+            for (int k = 0; k < n; k++)
+            {
+                r.D[k] = Near(k % W, k / W, capD, ForestWorld.DCap, q => r.Forest[q] == 0);
+                int a = r.Forest[k];
+                if (a == 0) continue;
+                int bt = 0; float bd = float.MaxValue;
+                for (int t = 1; t < ForestWorld.KindSlots; t++)
+                {
+                    if (t == a) continue;
+                    int tt = t;
+                    float dd = Near(k % W, k / W, capB, (float)p.BiomeBlendWidth, q => r.Forest[q] == tt);
+                    if (dd < bd) { bd = dd; bt = t; }
+                }
+                if (bt == 0 || !(bd < p.BiomeBlendWidth)) continue;
+                double m = 0.5 * (1 - bd / p.BiomeBlendWidth);
+                r.Blend[k] = (byte)(bt | ((int)Math.Floor(m / 0.5 * 31 + 0.5) << 3));
+            }
+            return r;
+        }
+
+        // ── шаг 2а: проверки ────────────────────────────────────────────────────────────────────
+
+        /// <summary>Маска леса, D, Dw и переход совпадают с перебором во всех точках.
+        /// Мутанты: «D в ячейках, а не в единицах», «потолок D 32», «ширина перехода 8»,
+        /// «при равенстве — больший номер».</summary>
+        static void ForestFieldsMatchBruteForce()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            var r = BruteForest(w, kind, land, map);
+            int bad = 0; string first = "";
+            for (int k = 0; k < r.D.Length; k++)
+            {
+                bool ok = w.Forest[k] == r.Forest[k] && Math.Abs(w.D[k] - r.D[k]) < 1e-3f
+                          && Math.Abs(Math.Min(w.Dw[k], 3f) - Math.Min(r.Dw[k], 3f)) < 1e-3f && w.Blend[k] == r.Blend[k];
+                if (ok) continue;
+                if (bad++ == 0) first = $"точка {k % w.W},{k / w.W}: лес {w.Forest[k]}/{r.Forest[k]}, D {w.D[k]:F2}/{r.D[k]:F2}, Dw {w.Dw[k]:F2}/{r.Dw[k]:F2}, переход {w.Blend[k]}/{r.Blend[k]}";
+            }
+            Check("лес: маска, D, Dw и переход = перебор во всех точках", bad == 0, $"расхождений {bad}; первое — {first}");
+        }
+
+        /// <summary>Леса нет на воде и ближе ShoreMargin к ней, но у самой кромки он есть.
+        /// Мутанты: «проба суши не учитывается», «ShoreMargin не учитывается» (тогда лес у кромки
+        /// с Dw &lt; 1,5 — его не бывает при шаге 2, поэтому ловит первая половина условия).</summary>
+        static void ForestKeepsOffWater()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            int onWater = 0, nearShore = 0;
+            for (int k = 0; k < w.Forest.Length; k++)
+            {
+                if (w.Forest[k] == 0) continue;
+                if (!w.Land[k] || w.Dw[k] < ForestParams.Default.ShoreMargin) onWater++;
+                else if (w.Dw[k] <= 2.5f) nearShore++;
+            }
+            Check("лес: на воде и ближе 1,5 к ней леса нет, у самой кромки — есть",
+                  onWater == 0 && nearShore > 0, $"на воде {onWater}, у кромки {nearShore}");
+        }
+
+        /// <summary>Строка поперёк стыка лиственного и хвойного (x = 240): у самой границы доля
+        /// ≈ 0,5 (ближайший чужой — в шаге растра, 2 ед.: 0,5·(1 − 2/16) ≈ 0,44) и чужой тип — хвойный, к 16 ед. вглубь спадает до 0 и не растёт по пути.
+        /// Мутант: «доля растёт вглубь» (m = 0,5·d/ширина).</summary>
+        static void ForestBlendAcrossBorder()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            int y = (int)Math.Floor(-280 / w.Cell) - w.Oy;   // мир z = 280 → y растра (y = −z); вдали от джунглей
+            var ms = new List<double>(); var obs = new List<int>();
+            for (double wx = 239; wx >= 215; wx -= 2)
+            {
+                int x = (int)Math.Floor(wx / w.Cell) - w.Ox;
+                int b = w.Blend[y * w.W + x];
+                obs.Add(b & 7); ms.Add((b >> 3) / 31.0 * 0.5);
+            }
+            bool mono = true;
+            for (int i = 1; i < ms.Count; i++) if (ms[i] > ms[i - 1] + 1e-9) mono = false;
+            Check("лес: переход у стыка ≈ 0,5 (чужой — хвойный), к 16 ед. вглубь — 0",
+                  ms[0] >= 0.5 * (1 - w.Cell / ForestParams.Default.BiomeBlendWidth) - 0.01 && obs[0] == (int)ForestKind.Pine && ms[^1] == 0 && mono,
+                  $"доли {string.Join(" ", ms.ConvertAll(m => m.ToString("F2")))}; чужой у стыка {obs[0]}");
+        }
+
+        /// <summary>Байты текстуры — как в ТЗ: R тип, G = D·4 (до 255), B = ob | q≪3, A — вода.
+        /// Мутанты: «G = D·2», «A перевёрнут», «R — тип клетки, а не маска леса».</summary>
+        static void ForestTextureBytes()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            int bad = 0, saturated = 0, wet = 0;
+            for (int k = 0; k < w.Forest.Length; k++)
+            {
+                int o = k * 4;
+                int g = Math.Min(255, (int)Math.Floor(w.D[k] * 4 + 0.5));
+                if (w.Tex[o] != w.Forest[k] || w.Tex[o + 1] != g || w.Tex[o + 2] != w.Blend[k] || w.Tex[o + 3] != (w.Land[k] ? 0 : 255)) bad++;
+                if (w.Tex[o + 1] == 255) saturated++;
+                if (w.Tex[o + 3] == 255) wet++;
+            }
+            Check("лес: байты текстуры как в ТЗ (R тип, G = D·4, B переход, A вода)",
+                  bad == 0 && saturated > 0 && wet > 0, $"не тех точек {bad}, насыщенных G {saturated}, воды {wet}");
+        }
+
+        /// <summary>Мазки кистью «Биом» и правка воды: локальный счёт = полный с нуля, а всё, что
+        /// поменялось в текстуре, лежит в рамке Dirty (её одну слой и зальёт в видеокарту).
+        /// Мутанты: «окно без запаса потолка», «рамка — только клетки правки», «суша вокруг клетки
+        /// со сменой воды не перечитывается».</summary>
+        static void ForestStrokeLocalEqualsFull()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            var w = FreshForest(map, kind, water, land);
+            int worst = 0, outside = 0, notLocal = 0;
+            void Stroke(Vector2 at, float radius, ForestKind to)
+            {
+                for (int c = 0; c < kind.Length; c++)
+                {
+                    var center = new Vector2((c % CellsPerSide + 0.5f) * CellSide, (c / CellsPerSide + 0.5f) * CellSide);
+                    if (Vector2.Distance(center, at) <= radius && !water[c]) kind[c] = (byte)to;
+                }
+            }
+            void Step()
+            {
+                var before = (byte[])w.Tex.Clone();
+                Array.Copy(kind, w.KindInput, kind.Length);
+                Array.Copy(water, w.WaterInput, water.Length);
+                w.Update(false, land);
+                if (!w.LastWasLocal) notLocal++;
+                for (int k = 0; k < before.Length; k++)
+                {
+                    if (before[k] == w.Tex[k]) continue;
+                    int px = (k / 4) % w.W, py = (k / 4) / w.W;
+                    if (px < w.DirtyX0 || px > w.DirtyX1 || py < w.DirtyY0 || py > w.DirtyY1) outside++;
+                }
+                var full = FreshForest(map, kind, water, land);
+                int diff = 0;
+                for (int k = 0; k < full.Tex.Length; k++) if (full.Tex[k] != w.Tex[k]) diff++;
+                worst = Math.Max(worst, diff);
+            }
+            Stroke(new Vector2(230, 200), 40, ForestKind.Pine); Step();     // лиственный → хвойный у стыка
+            Stroke(new Vector2(300, 300), 30, ForestKind.None); Step();     // вырубка посреди хвойного
+            Stroke(new Vector2(100, 100), 45, ForestKind.Jungle); Step();   // джунгли в лиственном
+            Stroke(new Vector2(300, 300), 20, ForestKind.Leaf); Step();     // лиственный в вырубке
+            // Озеро выросло: клетки стали водой, берег сдвинулся.
+            land = LakeLand(new Vector2(120, 360), 80);
+            for (int c = 0; c < kind.Length; c++)
+            {
+                var center = new Vector2((c % CellsPerSide + 0.5f) * CellSide, (c / CellsPerSide + 0.5f) * CellSide);
+                if (!land(center)) { water[c] = true; kind[c] = 0; }
+            }
+            Step();
+            Check("лес: мазок под кистью = полный пересчёт, изменения — в рамке Dirty",
+                  worst == 0 && outside == 0 && notLocal == 0, $"байт расходится {worst}, вне рамки {outside}, не локальных {notLocal}");
+        }
+
+        /// <summary>«Страна» вся в лиственном лесу: мазок хвойным у края — не дольше 4 мс и без
+        /// мусора. Мутанты: «полный пересчёт вместо локального», «буфер окна заводится заново».</summary>
+        static void ForestStrokeIsFastAndClean()
+        {
+            var map = SquareMap();
+            var kind = new byte[map.Count];
+            var water = new bool[map.Count];
+            for (int c = 0; c < kind.Length; c++) kind[c] = (byte)ForestKind.Leaf;
+            var w = FreshForest(map, kind, water, null);
+            var times = new List<double>();
+            long bytes = 0; int local = 0;
+            var sw = new Stopwatch();
+            for (int pass = 0; pass < 3; pass++)
+                for (int k = 0; k < 12; k++)
+                {
+                    var at = new Vector2(40 + 6 * k, 120);
+                    var to = (k + pass) % 2 == 0 ? ForestKind.Pine : ForestKind.Leaf;
+                    for (int c = 0; c < kind.Length; c++)
+                    {
+                        var center = new Vector2((c % CellsPerSide + 0.5f) * CellSide, (c / CellsPerSide + 0.5f) * CellSide);
+                        if (Vector2.Distance(center, at) <= 12) kind[c] = (byte)to;
+                    }
+                    Array.Copy(kind, w.KindInput, kind.Length);
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    sw.Restart();
+                    w.Update(false);
+                    sw.Stop();
+                    long a1 = GC.GetAllocatedBytesForCurrentThread();
+                    if (pass < 2) continue;
+                    times.Add(sw.Elapsed.TotalMilliseconds); bytes += a1 - a0;
+                    if (w.LastWasLocal) local++;
+                }
+            times.Sort();
+            double med = times[times.Count / 2];
+            Check("лес: мазок по «стране» ≤ 4 мс и без мусора", local == times.Count && med <= 4.0 && bytes == 0,
+                  $"медиана {med:F2} мс (макс {times[^1]:F2}), мусор {bytes} байт, локальных {local}/{times.Count}");
         }
     }
 }

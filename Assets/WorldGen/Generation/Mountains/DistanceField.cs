@@ -50,6 +50,50 @@ namespace WorldGen.Generation.Mountains
             return result;
         }
 
+        /// <summary>Буферы для счёта в окне: заводятся раз на растр, дальше — ни байта мусора.</summary>
+        public sealed class Scratch
+        {
+            /// <summary>Итог SquaredInWindow: КВАДРАТ расстояния в ячейках, построчно по окну.</summary>
+            public readonly double[] Win;
+            internal readonly double[] F, Out, Z;
+            internal readonly int[] V;
+
+            public Scratch(int w, int h)
+            {
+                int n = Math.Max(w, h);
+                Win = new double[w * h];
+                F = new double[n]; Out = new double[n]; Z = new double[n + 1]; V = new int[n];
+            }
+        }
+
+        /// <summary>
+        /// Квадрат расстояния (в ячейках) от каждой ячейки окна [x0..x1]×[y0..y1] до ближайшей
+        /// ячейки окна с inside == 0 — в s.Win, построчно по окну. Растр inside — шириной stride.
+        ///
+        /// Фон за краем окна не виден. Поэтому точен ответ, только если ближайший фон лежит внутри
+        /// окна: окно = зона ⊕ потолок даёт точные значения в зоне ниже потолка (их фон ближе
+        /// потолка, значит, в окне), а значения выше потолка всё равно зажимаются в потолок.
+        /// </summary>
+        public static void SquaredInWindow(byte[] inside, int stride, int x0, int y0, int x1, int y1, Scratch s)
+        {
+            int w = x1 - x0 + 1, h = y1 - y0 + 1;
+            var win = s.Win;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) win[y * w + x] = inside[(y0 + y) * stride + x0 + x] != 0 ? Inf : 0.0;
+            for (int x = 0; x < w; x++)
+            {
+                for (int y = 0; y < h; y++) s.F[y] = win[y * w + x];
+                Transform1D(s.F, s.Out, s.V, s.Z, h);
+                for (int y = 0; y < h; y++) win[y * w + x] = s.Out[y];
+            }
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++) s.F[x] = win[y * w + x];
+                Transform1D(s.F, s.Out, s.V, s.Z, w);
+                for (int x = 0; x < w; x++) win[y * w + x] = s.Out[x];
+            }
+        }
+
         /// <summary>Одномерное преобразование: нижняя огибающая парабол f(q) + (x−q)².</summary>
         static void Transform1D(double[] f, double[] outp, int[] v, double[] z, int len)
         {

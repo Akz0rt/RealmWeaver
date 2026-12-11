@@ -32,9 +32,9 @@ namespace WorldGen.Generation.Mountains
 
         // ── растр (ячейки по 2 ед., начало — целые ячейки мира) ──
         int W, H, ox, oy;
-        int[] cellOf;          // растр → номер клетки карты, −1 — ничья
-        int[] cellOf2;         // второй хозяин: точка ровно на вертикальном шве принадлежит обеим клеткам (как в FillPolygon)
-        int[] cellRect;        // по клетке: x0, y0, x1, y1 в растре
+        int[] cellOf;          // из CellRaster: растр → номер клетки карты, −1 — ничья
+        int[] cellOf2;         // из CellRaster: второй хозяин точки на вертикальном шве
+        int[] cellRect;        // из CellRaster: по клетке x0, y0, x1, y1 в растре
         int cellCount;
         bool[] prevInput, prevWater;
         byte[] raw, mask;
@@ -99,48 +99,17 @@ namespace WorldGen.Generation.Mountains
         /// </summary>
         public void Reset(IReadOnlyList<IReadOnlyList<Vector2>> worldPolygons, float mapHeight)
         {
-            float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
-            float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
-            for (int c = 0; c < worldPolygons.Count; c++)
-            {
-                var poly = worldPolygons[c];
-                if (poly == null) continue;
-                for (int k = 0; k < poly.Count; k++)
-                {
-                    float x = poly[k].X, y = -poly[k].Y;
-                    if (x < minX) minX = x; if (x > maxX) maxX = x;
-                    if (y < minY) minY = y; if (y > maxY) maxY = y;
-                }
-            }
-            if (float.IsInfinity(minX)) { minX = 0; maxX = 1; minY = -mapHeight; maxY = 0; }
+            var raster = CellRaster.Build(worldPolygons, Math.Max(MountainMask.PadCells, smooth + 2), mapHeight);
+            Allocate(raster.W, raster.H, raster.Ox, raster.Oy, 0f, mapHeight);
 
-            int pad = Math.Max(MountainMask.PadCells, smooth + 2);
-            float c2 = (float)cell;
-            int ix0 = (int)Math.Floor(minX / c2) - pad, iy0 = (int)Math.Floor(minY / c2) - pad;
-            int w = (int)Math.Ceiling(maxX / c2) + pad - ix0 + 1, h = (int)Math.Ceiling(maxY / c2) + pad - iy0 + 1;
-            Allocate(w, h, ix0, iy0, 0f, mapHeight);
-
-            cellCount = worldPolygons.Count;
-            cellOf = new int[W * H];
-            cellOf2 = new int[W * H];
-            for (int k = 0; k < cellOf.Length; k++) { cellOf[k] = -1; cellOf2[k] = -1; }
-            cellRect = new int[cellCount * 4];
+            cellCount = raster.CellCount;
+            cellOf = raster.CellOf;
+            cellOf2 = raster.CellOf2;
+            cellRect = raster.CellRect;
             Input = new bool[cellCount];
             prevInput = new bool[cellCount];
             WaterInput = new bool[cellCount];
             prevWater = new bool[cellCount];
-            var xs = new List<float>(16);
-            var flipped = new List<Vector2>(16);
-            for (int c = 0; c < cellCount; c++)
-            {
-                var poly = worldPolygons[c];
-                cellRect[c * 4] = int.MaxValue; cellRect[c * 4 + 1] = int.MaxValue;
-                cellRect[c * 4 + 2] = -1; cellRect[c * 4 + 3] = -1;
-                if (poly == null || poly.Count < 3) continue;
-                flipped.Clear();
-                for (int k = 0; k < poly.Count; k++) flipped.Add(new Vector2(poly[k].X, -poly[k].Y));
-                FillCell(flipped, c, xs);
-            }
             for (int k = 0; k < land.Length; k++) land[k] = true;
             needFull = true;
         }
@@ -223,46 +192,6 @@ namespace WorldGen.Generation.Mountains
 
         int TileX(int i) => (int)Math.Floor((i + 0.5) * g / TileSize);
         int TileY(int j) => (int)Math.Floor((j + 0.5) * g / TileSize);
-
-        /// <summary>Заливка клетки в растр — правило MountainMask.FillPolygon (центр ячейки,
-        /// полуоткрытые рёбра), только пишется номер клетки.</summary>
-        void FillCell(List<Vector2> poly, int id, List<float> xs)
-        {
-            float Ox = (float)(ox * cell), Oy = (float)(oy * cell), Cell = (float)cell;
-            float lo = float.PositiveInfinity, hi = float.NegativeInfinity;
-            foreach (var q in poly) { if (q.Y < lo) lo = q.Y; if (q.Y > hi) hi = q.Y; }
-            int gy0 = Math.Max(0, (int)Math.Ceiling((lo - Oy) / Cell - 0.5f));
-            int gy1 = Math.Min(H - 1, (int)Math.Floor((hi - Oy) / Cell - 0.5f));
-            for (int gy = gy0; gy <= gy1; gy++)
-            {
-                float py = Oy + (gy + 0.5f) * Cell;
-                xs.Clear();
-                for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
-                {
-                    Vector2 a = poly[j], b = poly[i];
-                    if ((a.Y <= py) == (b.Y <= py)) continue;
-                    float t = (py - a.Y) / (b.Y - a.Y);
-                    xs.Add(a.X + t * (b.X - a.X));
-                }
-                if (xs.Count < 2) continue;
-                xs.Sort();
-                for (int k = 0; k + 1 < xs.Count; k += 2)
-                {
-                    int gx0 = Math.Max(0, (int)Math.Ceiling((xs[k] - Ox) / Cell - 0.5f));
-                    int gx1 = Math.Min(W - 1, (int)Math.Floor((xs[k + 1] - Ox) / Cell - 0.5f));
-                    for (int gx = gx0; gx <= gx1; gx++)
-                    {
-                        int pix = gy * W + gx;
-                        if (cellOf[pix] >= 0 && cellOf[pix] != id) cellOf2[pix] = id; else cellOf[pix] = id;
-                        int r = id * 4;
-                        if (gx < cellRect[r]) cellRect[r] = gx;
-                        if (gy < cellRect[r + 1]) cellRect[r + 1] = gy;
-                        if (gx > cellRect[r + 2]) cellRect[r + 2] = gx;
-                        if (gy > cellRect[r + 3]) cellRect[r + 3] = gy;
-                    }
-                }
-            }
-        }
 
         // ════════════════════════ пересчёт (без выделения памяти) ══════════════════════════════
 
