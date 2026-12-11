@@ -42,7 +42,7 @@ namespace WorldGen.Rendering.RegionLabels
                 {
                     Polygon = SquarePolygon(site),
                     Biome = Biome.Forest,
-                    IsOcean = false,
+                    Terrain = CellTerrain.Land,
                 };
                 if (i > 0) cell.NeighborIds.Add(i - 1);
                 if (i < 6) cell.NeighborIds.Add(i + 1);
@@ -59,7 +59,7 @@ namespace WorldGen.Rendering.RegionLabels
                 {
                     Polygon = SquarePolygon(site),
                     Biome = Biome.Grassland,
-                    IsOcean = false,
+                    Terrain = CellTerrain.Land,
                 };
                 if (i > 0) cell.NeighborIds.Add(id - 1);
                 if (i < 6) cell.NeighborIds.Add(id + 1);
@@ -73,7 +73,7 @@ namespace WorldGen.Rendering.RegionLabels
             {
                 Polygon = SquarePolygon(loneSite),
                 Biome = Biome.Snow,
-                IsOcean = false,
+                Terrain = CellTerrain.Land,
             };
             cells.Add(loneCell);
 

@@ -66,9 +66,8 @@ namespace WorldGen.Generation
 
             // Оставшаяся вода (в waterCellIds, но не ставшая океаном) - настоящие внутренние озёра.
             // Помечаем их Biome.Lake ЗДЕСЬ, у источника water-статуса. Идентичность озера
-            // (VoronoiCell.EffectiveIsLake читает Biome==Lake) должна быть задана ДО классификации
-            // биома, которая теперь идёт отдельным поздним проходом (CellOverrideService.ClassifyAll,
-            // после температуры). Без этого озёра классифицировались бы как суша.
+            // (CellTerrainRules.FinalizeGenerated читает метку Biome==Lake) должна быть задана ДО
+            // итогового прохода рельефа и биома (после температуры). Без этого озёра стали бы сушей.
             MarkLakes(cells, waterCellIds);
         }
 
@@ -127,7 +126,7 @@ namespace WorldGen.Generation
             // Seed: водные клетки, чей полигон касается границы карты (открытое море всегда у краёв).
             foreach (var cell in cells)
             {
-                if (!(cell.EffectiveIsOcean || cell.EffectiveIsLake)) continue;
+                if (!cell.IsWater) continue;
                 if (!TouchesMapEdge(cell, mapWidth, mapHeight, edgeMargin)) continue;
                 if (reached.Add(cell.Id)) queue.Enqueue(cell.Id);
             }
@@ -146,7 +145,7 @@ namespace WorldGen.Generation
                 {
                     if (reached.Contains(neighborId)) continue;
                     if (!cellById.TryGetValue(neighborId, out var neighbor)) continue;
-                    if (!(neighbor.EffectiveIsOcean || neighbor.EffectiveIsLake)) continue; // суша — стена
+                    if (!neighbor.IsWater) continue; // суша — стена
                     reached.Add(neighborId);
                     queue.Enqueue(neighborId);
                 }
@@ -157,8 +156,8 @@ namespace WorldGen.Generation
             foreach (var cell in cells)
             {
                 bool edgeConnected = reached.Contains(cell.Id);
-                if (cell.EffectiveIsLake && edgeConnected) toOcean.Add(cell);        // озеро дошло до края → море
-                else if (cell.EffectiveIsOcean && !edgeConnected) toLake.Add(cell);  // море отрезано → озеро
+                if (cell.Terrain == CellTerrain.Lake && edgeConnected) toOcean.Add(cell);        // озеро дошло до края → море
+                else if (cell.Terrain == CellTerrain.Sea && !edgeConnected) toLake.Add(cell);  // море отрезано → озеро
             }
             return (toOcean, toLake);
         }

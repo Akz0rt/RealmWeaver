@@ -299,12 +299,12 @@ namespace WorldGen.Generation
         {
             bool ok = true;
             var undo = new BrushUndoManager();
-            var cell = new VoronoiCell(1, new Vector2(0, 0)) { Height = 0.5f, Humidity = 0.5f, Temperature = 0.5f };
+            var cell = new VoronoiCell(1, new Vector2(0, 0)) { Terrain = CellTerrain.Land, Biome = Biome.Forest };
 
-            // Мазок 1 — клеточный: поднимаем высоту.
+            // Мазок 1 — клеточный: поднимаем гору.
             undo.BeginStroke();
             undo.RecordBeforeChange(cell);
-            CellOverrideService.AdjustElevation(cell, +0.3f, 0f);
+            CellEdit.SetMountain(cell, true);
             undo.EndStroke();
 
             // Мазок 2 — река: клеток не трогает вообще, живёт в списке рек.
@@ -321,11 +321,11 @@ namespace WorldGen.Generation
             undo.Undo();
             if (rivers.Count != 0)
             { Debug.LogError("FAIL undo: первый Ctrl+Z обязан снять ПОСЛЕДНИЙ мазок — нарисованную реку"); ok = false; }
-            if (!cell.ElevationOverride.HasValue)
+            if (cell.Terrain != CellTerrain.Mountain)
             { Debug.LogError("FAIL undo: отмена реки не должна трогать клеточный мазок, сделанный до неё"); ok = false; }
 
             undo.Undo();
-            if (cell.ElevationOverride.HasValue)
+            if (cell.Terrain != CellTerrain.Land)
             { Debug.LogError("FAIL undo: второй Ctrl+Z обязан вернуть клетку к состоянию до её мазка"); ok = false; }
 
             Debug.Log(ok ? "Self-Test River Undo: PASS" : "Self-Test River Undo: FAIL");

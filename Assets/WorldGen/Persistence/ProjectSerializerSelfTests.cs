@@ -82,22 +82,14 @@ namespace WorldGen.Persistence
             {
                 Polygon = new List<System.Numerics.Vector2> { new(0, 0), new(1, 0), new(1, 1) },
                 NeighborIds = new List<int> { 1 },
-                Height = 0.6f,
-                IsOcean = false,
-                Temperature = 0.4f,
-                Humidity = 0.7f,
-                TemperatureOverride = 0.9f,
-                MoistureOverride = 0.15f,
-                ElevationOverride = 0.8f,
-                WaterOverride = WaterOverrideType.ForceLake,
+                Terrain = CellTerrain.Mountain,
                 Biome = Biome.Tundra
             };
             var cellB = new VoronoiCell(1, new System.Numerics.Vector2(3f, 4f))
             {
                 Polygon = new List<System.Numerics.Vector2> { new(1, 0), new(2, 0), new(2, 1) },
                 NeighborIds = new List<int> { 0 },
-                Height = 0.2f,
-                IsOcean = true,
+                Terrain = CellTerrain.Sea,
                 Biome = Biome.Ocean
             };
             var cells = new List<VoronoiCell> { cellA, cellB };
@@ -144,15 +136,13 @@ namespace WorldGen.Persistence
 
             var loadedA = result.Cells.FirstOrDefault(c => c.Id == 0);
             ok &= loadedA != null
-                && loadedA.TemperatureOverride == 0.9f
-                && loadedA.MoistureOverride == 0.15f
-                && loadedA.ElevationOverride == 0.8f
-                && loadedA.WaterOverride == WaterOverrideType.ForceLake
+                && loadedA.Terrain == CellTerrain.Mountain
+                && loadedA.Biome == Biome.Tundra
                 && loadedA.NeighborIds.Count == 1 && loadedA.NeighborIds[0] == 1
                 && loadedA.Polygon.Count == 3;
 
             var loadedB = result.Cells.FirstOrDefault(c => c.Id == 1);
-            ok &= loadedB != null && loadedB.TemperatureOverride == null && loadedB.IsOcean;
+            ok &= loadedB != null && loadedB.Terrain == CellTerrain.Sea && loadedB.Biome == Biome.Ocean;
 
             ok &= result.Pois.Count == 2;
             var loadedPoiIcon = result.Pois.FirstOrDefault(p => p.Name == "Городок");
@@ -342,14 +332,9 @@ namespace WorldGen.Persistence
             File.WriteAllText(path, json);
 
             var res = ProjectSerializer.Load(path);
-            var rep = BiomeMatrix.RepresentativeClimate(Biome.Savanna).Value;
             var c = res.Cells[0];
-            bool ok = res.Success
-                   && Mathf.Approximately(c.TemperatureOverride ?? -1f, BiomeMatrix.LevelCenter(rep.t))
-                   && Mathf.Approximately(c.MoistureOverride ?? -1f, BiomeMatrix.LevelCenter(rep.m));
-            // After a classify pass the derived biome is Savanna.
-            CellOverrideService.ClassifyAll(res.Cells, 0f);
-            ok &= c.Biome == Biome.Savanna;
+            // v1 BiomeOverride → правка климата → при переносе в формат 20 — биом Саванна на суше.
+            bool ok = res.Success && c.Biome == Biome.Savanna && c.Terrain == CellTerrain.Land;
             Debug.Log(ok ? "Self-Test Legacy Migration: PASS" : "Self-Test Legacy Migration: FAIL");
         }
 

@@ -2,24 +2,10 @@ using UnityEngine;
 
 namespace WorldGen.Generation
 {
-    /// <summary>Editor-only [ContextMenu] self-tests for the biome catalog, matrix, cooling and
-    /// landform. Attach to any GameObject and run each item from the component's context menu.
+    /// <summary>Editor-only [ContextMenu] self-tests for the biome catalog, matrix and cooling. Attach to any GameObject and run each item from the component's context menu.
     /// (Project convention: no CLI test runner — self-tests Debug.Log PASS/FAIL.)</summary>
     public class BiomeSelfTests : MonoBehaviour
     {
-        [ContextMenu("Self-Test: Landform")]
-        public void SelfTestLandform()
-        {
-            bool ok = true;
-            ok &= LandformClassifier.Of(0.00f) == Landform.Plain;
-            ok &= LandformClassifier.Of(0.10f) == Landform.Plain;
-            ok &= LandformClassifier.Of(0.30f) == Landform.Hills;
-            ok &= LandformClassifier.Of(0.60f) == Landform.Mountains;
-            ok &= LandformClassifier.Of(0.90f) == Landform.Peaks;
-            ok &= LandformClassifier.Of(1.00f) == Landform.Peaks; // clamp at the top band
-            Debug.Log(ok ? "Self-Test Landform: PASS" : "Self-Test Landform: FAIL");
-        }
-
         [ContextMenu("Self-Test: Biome Matrix")]
         public void SelfTestBiomeMatrix()
         {
@@ -77,8 +63,9 @@ namespace WorldGen.Generation
                    && ocean.Biome != Biome.Lake         // ocean is not marked a lake
                    && land.Biome != Biome.Lake;         // land not in waterCellIds → untouched
 
-            // Classification must PRESERVE the lake (the regression reclassified it to land).
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
+            // Finalization must PRESERVE the lake (the regression reclassified it to land).
+            CellTerrainRules.FinalizeGenerated(cells);
+            ok &= lake.Terrain == CellTerrain.Lake && ocean.Terrain == CellTerrain.Sea;
             ok &= lake.Biome == Biome.Lake;              // still a lake after classification
             ok &= ocean.Biome == Biome.Ocean;           // ocean stays ocean
             ok &= land.Biome != Biome.Lake && land.Biome != Biome.Ocean; // land got a real land biome
@@ -86,17 +73,19 @@ namespace WorldGen.Generation
             Debug.Log(ok ? "Self-Test Lake Preserved: PASS" : "Self-Test Lake Preserved: FAIL");
         }
 
-        [ContextMenu("Self-Test: ClassifyAll + Override")]
+        [ContextMenu("Self-Test: Finalize Generated")]
         public void SelfTestClassifyAll()
         {
             var hot  = new VoronoiCell(1, new System.Numerics.Vector2(0, 0)) { Height = 0.2f, Humidity = 0.5f, Temperature = 0.9f };
             var peak = new VoronoiCell(2, new System.Numerics.Vector2(0, 0)) { Height = 1.0f, Humidity = 0.5f, Temperature = 0.9f };
             var cells = new System.Collections.Generic.List<VoronoiCell> { hot, peak };
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            // Same climate, different height → SAME biome (a reintroduced cooling term breaks this).
-            bool ok = hot.Biome == Biome.Savanna && peak.Biome == Biome.Savanna;
-            // Editing biome via canonical climate yields the target on flat land.
-            CellOverrideService.SetClimateLevels(hot, 0, 0, 0f);
+            CellTerrainRules.FinalizeGenerated(cells);
+            // Same climate, different height → SAME biome (a reintroduced cooling term breaks this);
+            // the peak becomes a Mountain, the lowland stays Land.
+            bool ok = hot.Biome == Biome.Savanna && peak.Biome == Biome.Savanna
+                      && hot.Terrain == CellTerrain.Land && peak.Terrain == CellTerrain.Mountain;
+            // Painting a biome writes it as is.
+            CellEdit.SetBiome(hot, Biome.IceWaste);
             ok &= hot.Biome == Biome.IceWaste;
             Debug.Log(ok ? "Self-Test ClassifyAll: PASS" : "Self-Test ClassifyAll: FAIL");
         }
@@ -162,19 +151,16 @@ namespace WorldGen.Generation
             if (!(low.Temperature > peak.Temperature + 0.3f))
             { Debug.LogError($"FAIL cooling: низина {low.Temperature:F2}, пик {peak.Temperature:F2} — генерация обязана остужать высоту в САМОЙ температуре клетки"); ok = false; }
 
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
+            CellTerrainRules.FinalizeGenerated(cells);
             if (low.Biome != Biome.Savanna || peak.Biome != Biome.Forest)
             { Debug.LogError($"FAIL cooling: сгенерировалось {low.Biome} внизу и {peak.Biome} на пике, ждали Savanna и Forest (пик на два уровня холоднее)"); ok = false; }
 
             // А теперь ПРАВКА: красим пик пустыней. Высота 1.0 не должна ей мешать.
-            CellOverrideService.SetClimateLevels(peak, 4, 0, 0f);
+            CellEdit.SetBiome(peak, Biome.Desert);
             if (peak.Biome != Biome.Desert)
             { Debug.LogError($"FAIL cooling: кисть дала {peak.Biome} вместо Desert — высота не смеет править нарисованный биом"); ok = false; }
 
-            // И переживает переклассификацию — тот самый проход, что идёт при открытии проекта.
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            if (peak.Biome != Biome.Desert)
-            { Debug.LogError($"FAIL cooling: после переклассификации нарисованный биом стал {peak.Biome} — ровно та поломка, из-за которой охлаждение и убрали из классификатора"); ok = false; }
+            // Открытие проекта биом больше не пересчитывает (формат 20 хранит его) — проверять нечего.
 
             Debug.Log(ok ? "Self-Test Elevation Cooling: PASS" : "Self-Test Elevation Cooling: FAIL");
         }
@@ -193,20 +179,6 @@ namespace WorldGen.Generation
                 ok &= rep.HasValue && BiomeMatrix.Get(rep.Value.t, rep.Value.m) == b;
             }
             Debug.Log(ok ? "Self-Test Level Helpers: PASS" : "Self-Test Level Helpers: FAIL");
-        }
-
-        [ContextMenu("Self-Test: Climate Step")]
-        public void SelfTestClimateStep()
-        {
-            var c = new VoronoiCell(1, new System.Numerics.Vector2(0, 0)) { Height = 0.2f, Humidity = 0.5f, Temperature = 0.5f };
-            bool ok = true;
-            for (int i = 0; i < 10; i++) CellOverrideService.StepTemperatureLevel(c, +1, 0f);
-            ok &= BiomeMatrix.Level5(c.EffectiveTemperature) == 4;          // clamps at hottest
-            for (int i = 0; i < 10; i++) CellOverrideService.StepTemperatureLevel(c, -1, 0f);
-            ok &= BiomeMatrix.Level5(c.EffectiveTemperature) == 0;          // clamps at coldest
-            CellOverrideService.SetClimateLevels(c, 4, 0, 0f);              // hot + dry, lowland → Desert
-            ok &= c.Biome == Biome.Desert;
-            Debug.Log(ok ? "Self-Test Climate Step: PASS" : "Self-Test Climate Step: FAIL");
         }
 
         [ContextMenu("Self-Test: Biome Colors")]

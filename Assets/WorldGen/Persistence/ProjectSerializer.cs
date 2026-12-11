@@ -30,7 +30,7 @@ namespace WorldGen.Persistence
     /// </summary>
     public static class ProjectSerializer
     {
-        public const int CurrentFormatVersion = 19;  // 19: политические регионы (страны с именем,
+        public const int CurrentFormatVersion = 20;  // 20: клетка = рельеф + биом (высота, климат и правки сняты; старые файлы переносит MigrateLegacyCells). 19: политические регионы (страны с именем,
                                                      // цветом и принадлежностью клеток) убраны целиком
                                                      // по решению ДМ 21 августа 2026. Миграции нет и
                                                      // быть не может: данные не переносятся куда-то
@@ -340,45 +340,51 @@ namespace WorldGen.Persistence
             if (data.FormatVersion > CurrentFormatVersion)
                 result.WarningMessage = "Файл сохранён более новой версией инструмента — часть данных может не загрузиться.";
 
-            // Legacy migration (v1 ONLY): cells stored a per-cell BiomeOverride, removed in v2. Convert any
-            // land-biome override to the canonical climate levels that produce it; water/invalid values are
-            // ignored (the cell reclassifies from its stored climate). Best-effort — never fail the load
-            // over migration.
-            //
-            // Guard on the literal 2, NOT CurrentFormatVersion: every line inside this block targets a field
-            // that has not existed since v2, so gating it on "older than today's format" makes EVERY v(N-1)
-            // file re-run a full second JObject.Parse of the whole (possibly multi-megabyte) save on every
-            // load, for a migration that then finds no BiomeOverride key and does nothing. That is exactly
-            // what happened once CurrentFormatVersion reached 8: every v7 file (i.e. every project any user
-            // had) paid the cost on every open. Do not "simplify" this back to CurrentFormatVersion — the
-            // cost returns the next time the format version is bumped.
-            if (data.FormatVersion < 2)
-            {
-                try
-                {
-                    var cellsToken = JObject.Parse(json)["Cells"] as JArray;
-                    if (cellsToken != null)
-                    {
-                        for (int i = 0; i < cellsToken.Count && i < result.Cells.Count; i++)
-                        {
-                            var bo = cellsToken[i]?["BiomeOverride"];
-                            if (bo == null || bo.Type == JTokenType.Null) continue;
-                            var rep = BiomeMatrix.RepresentativeClimate((Biome)bo.Value<int>());
-                            if (rep.HasValue)
-                            {
-                                result.Cells[i].TemperatureOverride = BiomeMatrix.LevelCenter(rep.Value.t);
-                                result.Cells[i].MoistureOverride    = BiomeMatrix.LevelCenter(rep.Value.m);
-                            }
-                        }
-                    }
-                }
-                catch { /* migration is best-effort */ }
-            }
+            // Формат 20 (арка «упрощение свойств клеток», шаг 4): клетка хранит только рельеф и биом.
+            // Старые файлы хранили высоту, признак океана, климат и правки — переводим их в рельеф и
+            // биом по тем же правилам, по которым программа их выводила (CellTerrainRules.FromLegacy),
+            // так что старый проект выглядит как раньше. Самих старых полей в классе больше нет, поэтому
+            // читаем их из JSON. Гейт на 20 оплачивает разбор файла ровно один раз: после сохранения
+            // проект уже в формате 20. v1 хранил ещё BiomeOverride — он становится правкой климата.
+            if (data.FormatVersion < 20) MigrateLegacyCells(json, result.Cells, data.FormatVersion);
 
             // Здесь стояла миграция политических регионов из файлов до версии 3 — она достраивала
             // им имена и цвета. Регионы убраны целиком в версии 19, восстанавливать нечего.
 
             return result;
+        }
+
+        static void MigrateLegacyCells(string json, List<VoronoiCell> cells, int formatVersion)
+        {
+            JArray tokens;
+            try { tokens = JObject.Parse(json)["Cells"] as JArray; }
+            catch { return; }
+            if (tokens == null) return;
+            for (int i = 0; i < tokens.Count && i < cells.Count; i++)
+            {
+                if (!(tokens[i] is JObject t)) continue;
+                float? tOv = F(t["TemperatureOverride"]), mOv = F(t["MoistureOverride"]);
+                if (formatVersion < 2)
+                {
+                    var bo = t["BiomeOverride"];
+                    if (bo != null && bo.Type == JTokenType.Integer)
+                    {
+                        var rep = BiomeMatrix.RepresentativeClimate((Biome)bo.Value<int>());
+                        if (rep.HasValue) { tOv = BiomeMatrix.LevelCenter(rep.Value.t); mOv = BiomeMatrix.LevelCenter(rep.Value.m); }
+                    }
+                }
+                var wo = t["WaterOverride"];
+                int waterOverride = wo != null && wo.Type == JTokenType.Integer ? wo.Value<int>() : 0;
+                var (terrain, biome) = CellTerrainRules.FromLegacy(
+                    F(t["Height"]) ?? 0f, t["IsOcean"]?.Type == JTokenType.Boolean && t["IsOcean"].Value<bool>(),
+                    F(t["Temperature"]) ?? 0f, F(t["Humidity"]) ?? 0f,
+                    F(t["ElevationOverride"]), waterOverride, tOv, mOv, cells[i].Biome);
+                cells[i].Terrain = terrain;
+                cells[i].Biome = biome;
+            }
+
+            static float? F(JToken v) =>
+                v == null || (v.Type != JTokenType.Float && v.Type != JTokenType.Integer) ? (float?)null : v.Value<float>();
         }
     }
 }

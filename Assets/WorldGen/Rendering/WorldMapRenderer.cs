@@ -86,8 +86,6 @@ namespace WorldGen.Rendering
         public Color riverColor = new Color(0.2f, 0.4f, 0.8f);
 
         [Header("Биом")]
-        [Tooltip("Порог elevation, ниже которого клетка считается пляжем.")]
-        public float beachElevationThreshold = 0.1f;
         [Tooltip("Насколько высота остужает температуру ПРИ ГЕНЕРАЦИИ мира. 0.4 ≈ два температурных уровня из пяти на пике. На кисть не влияет: нарисованный биом всегда тот, что выбран.")]
         public float elevationTempDrop = 0.4f;
 
@@ -315,11 +313,8 @@ namespace WorldGen.Rendering
             cells = loadedCells;
             corners = CornerGraphBuilder.Build(cells);
 
-            // Биомы всегда пересчитываются из сохранённого климата (temperature/moisture + их
-            // override'ы), а не берутся из загруженного cell.Biome напрямую. Старый per-cell
-            // BiomeOverride (снят в Task 5) уже сконвертирован ProjectSerializer'ом в
-            // TemperatureOverride/MoistureOverride на этапе Load — здесь он не нужен.
-            WorldGen.Generation.CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
+            // Рельеф и биом клетки хранятся (формат 20) — читаются как сохранены, без пересчёта.
+            // Старые файлы перенёс ProjectSerializer (CellTerrainRules.FromLegacy).
             rivers = new List<River>();
             // Реки открываемого проекта поставит LoadPaintedRivers (ProjectMenuBar, сразу после
             // загрузки); здесь важно снять реки ПРЕДЫДУЩЕГО проекта — иначе они бы остались висеть
@@ -470,31 +465,6 @@ namespace WorldGen.Rendering
             if (mr != null && mr.sharedMaterial != null) Destroy(mr.sharedMaterial);
         }
 
-        /// <summary>
-        /// Перегенерирует ТОЛЬКО температуру (новые случайные эпицентры), не трогая
-        /// elevation/moisture/регионы (биом пересчитывается под новую температуру). Требует, чтобы карта уже была сгенерирована
-        /// хотя бы раз (GenerateAndRender).
-        /// </summary>
-        [ContextMenu("Regenerate Temperature Only")]
-        public void RegenerateTemperatureOnly()
-        {
-            if (cells == null)
-            {
-                Debug.LogWarning("WorldMapRenderer: нельзя перегенерировать температуру - карта ещё не сгенерирована. Сначала вызови Generate World.");
-                return;
-            }
-
-            var genParams = BuildGenerationParams();
-            epicenters = WorldGenerator.GenerateRandomEpicenters(genParams);
-            WorldGenerator.RegenerateTemperature(cells, genParams, epicenters);
-            // Температура влияет на биом → переклассифицируем (было "не трогая biome").
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
-            lastGenParams = genParams;
-
-            RefreshAfterCellDataChange(); // только перекрашиваем - геометрия не менялась
-            OnDisplayChanged?.Invoke();
-        }
-
         /// <summary>Точное выделение: ставит выбранным клеткам суши этот биом (CellEdit.SetBiome).
         /// Без отмены кисти — правка выделения не мазок.</summary>
         public void SetBiome(IEnumerable<VoronoiCell> targetCells, Biome biome)
@@ -570,17 +540,13 @@ namespace WorldGen.Rendering
         }
 
         /// <summary>Кисть суша↔вода (через CellEdit). makeLand=false — водоём: море, если касается
-        /// моря, иначе озеро. makeLand=true — суша с ВАРЬИРОВАННОЙ высотой из шума (рельефная, а
-        /// не плато), ниже гор; биом — самый частый у соседей-суши. Пишет «досмазковый» снимок.</summary>
+        /// моря, иначе озеро. makeLand=true — суша; биом — самый частый у соседей-суши. Пишет
+        /// «досмазковый» снимок.</summary>
         public void BrushSetWater(VoronoiCell cell, bool makeLand)
         {
             if (cells == null) return;
             brushUndo.RecordBeforeChange(cell);
-            if (makeLand)
-            {
-                float n = WorldGen.Rendering.MapRaster.Noise.Fbm(cell.Site.X * 0.045f, cell.Site.Y * 0.045f, seed, 4);
-                CellEdit.SetLandFromWater(cell, beachElevationThreshold + 0.08f + n * 0.55f, GetCellById);
-            }
+            if (makeLand) CellEdit.SetLandFromWater(cell, GetCellById);
             else CellEdit.SetWater(cell, GetCellById);
         }
 
@@ -767,14 +733,6 @@ namespace WorldGen.Rendering
         bool[] landProbeGrid;   // запасной путь BuildLandProbe: снимок суши в своей сетке
 
 
-        /// <summary>Высота, в которую кисть гор поднимает клетку. Внутри полосы «горы» (0.5…0.75),
-        /// но не в «вершинах»: вершины пусть остаются тем, что ДМ поднял отдельно кистью рельефа.</summary>
-        const float mountainPaintElevation = 0.7f;
-
-        /// <summary>Высота, в которую опускает стирающая кисть: ниже порога гор, но заметно выше
-        /// пляжа — стёртая гора становится равниной, а не берегом.</summary>
-        const float mountainErasedElevation = 0.45f;
-
         /// <summary>Слой гор на этом же объекте. null, если слой не повешен — кисть тогда молчит.</summary>
         public Mountains.MountainLayer MountainLayer
             => mountainLayer != null ? mountainLayer : (mountainLayer = GetComponent<Mountains.MountainLayer>());
@@ -815,30 +773,16 @@ namespace WorldGen.Rendering
             ForestLayer?.Changed();
         }
 
-        /// <summary>
-        /// Кисть гор правит ВЫСОТУ клетки — той же дорогой, что кисть рельефа, и с той же отменой.
-        ///
-        /// make = true поднимает клетку в горную полосу, false опускает обратно в равнину. Обе
-        /// правки односторонние (max и min), а не «поставить число»: иначе рисующая кисть срезала бы
-        /// уже стоящие вершины до своего уровня, а стирающая поднимала бы низину до своего.
-        ///
-        /// Стирающая ставит высоту ЯВНО ниже порога, а не снимает override: под мазком мог лежать
-        /// сгенерированный хребет, и «вернуть как было» вернуло бы гору.
-        ///
-        /// Возвращает НЕ «поменялась ли высота», а «поменялся ли РИСУНОК»: клетка вошла в горную
-        /// полосу или вышла из неё. Разница существенная — слою гор высота сама по себе не видна,
-        /// он читает с клетки ровно одно «дотянула ли до MountainElevation». Проведя кистью по уже
-        /// нарисованному хребту, ДМ поднимет высоту с 0.6 до 0.7, но рисунок от этого тот же, и
-        /// затевать ради него пересчёт незачем — а показ под кистью иначе считал бы вхолостую всё
-        /// время, пока кисть идёт по своему же следу.
-        /// </summary>
+        /// <summary>Кисть гор: make — рельеф «Горы», false — «Суша» (CellEdit.SetMountain), с отменой.
+        /// Возвращает «поменялся ли рельеф» — по нему решают, пересчитывать ли рисунок гор: кисть,
+        /// идущая по уже нарисованному хребту, пересчёта не затевает.</summary>
         public bool BrushSetMountain(VoronoiCell cell, bool make)
         {
             if (cells == null || cell == null) return false;
             if (cell.IsWater) return false;   // горы идут только по суше
 
             brushUndo.RecordBeforeChange(cell);
-            return CellEdit.SetMountain(cell, make, mountainPaintElevation, mountainErasedElevation);
+            return CellEdit.SetMountain(cell, make);
         }
 
         /// <summary>
@@ -1012,13 +956,13 @@ namespace WorldGen.Rendering
             bool ok = true;
 
             // 1) Обе клетки суша -> берега нет.
-            a.IsOcean = false; b.IsOcean = false;
+            a.Terrain = CellTerrain.Land; b.Terrain = CellTerrain.Land;
             a.Biome = Biome.Grassland; b.Biome = Biome.Grassland;
             MapBorderBuilder.ClassifyBorderEdges(fixture, out var cEdges);
             ok &= cEdges.Count == 0;
 
             // 2) Одна клетка океан -> один берег.
-            a.IsOcean = false; b.IsOcean = true;
+            a.Terrain = CellTerrain.Land; b.Terrain = CellTerrain.Sea;
             a.Biome = Biome.Grassland; b.Biome = Biome.Ocean;
             MapBorderBuilder.ClassifyBorderEdges(fixture, out cEdges);
             ok &= cEdges.Count == 1;
@@ -1026,7 +970,7 @@ namespace WorldGen.Rendering
             // 3) Суша <-> ВНУТРЕННЕЕ ОЗЕРО -> берега НЕТ. Ради этого случая проверка и живёт:
             //    берег - это граница именно с ОКЕАНОМ. Если правило подменить на «граница с водой»,
             //    случаи 1 и 2 останутся зелёными, а этот покраснеет.
-            a.IsOcean = false; b.IsOcean = false;
+            a.Terrain = CellTerrain.Land; b.Terrain = CellTerrain.Lake;
             a.Biome = Biome.Grassland; b.Biome = Biome.Lake;
             MapBorderBuilder.ClassifyBorderEdges(fixture, out cEdges);
             ok &= cEdges.Count == 0;
@@ -1143,11 +1087,11 @@ namespace WorldGen.Rendering
                 new System.Numerics.Vector2(cx - 0.5f, cy - 0.5f), new System.Numerics.Vector2(cx + 0.5f, cy - 0.5f),
                 new System.Numerics.Vector2(cx + 0.5f, cy + 0.5f), new System.Numerics.Vector2(cx - 0.5f, cy + 0.5f),
             };
-            var c0 = new VoronoiCell(0, new System.Numerics.Vector2(0.3f, 5f)) { IsOcean = true,  Biome = Biome.Ocean, Polygon = poly(0.3f, 5f) };
-            var c1 = new VoronoiCell(1, new System.Numerics.Vector2(3f, 5f))   { IsOcean = false, Biome = Biome.Lake,  Polygon = poly(3f, 5f) };
-            var c2 = new VoronoiCell(2, new System.Numerics.Vector2(5f, 5f))   { IsOcean = false, Biome = Biome.Lake,  Polygon = poly(5f, 5f) };
-            var c3 = new VoronoiCell(3, new System.Numerics.Vector2(5f, 6f))   { IsOcean = false, Biome = Biome.Lake,  Polygon = poly(5f, 6f) };
-            var c4 = new VoronoiCell(4, new System.Numerics.Vector2(7f, 3f))   { IsOcean = true,  Biome = Biome.Ocean, Polygon = poly(7f, 3f) };
+            var c0 = new VoronoiCell(0, new System.Numerics.Vector2(0.3f, 5f)) { Terrain = CellTerrain.Sea,  Biome = Biome.Ocean, Polygon = poly(0.3f, 5f) };
+            var c1 = new VoronoiCell(1, new System.Numerics.Vector2(3f, 5f))   { Terrain = CellTerrain.Lake, Biome = Biome.Lake,  Polygon = poly(3f, 5f) };
+            var c2 = new VoronoiCell(2, new System.Numerics.Vector2(5f, 5f))   { Terrain = CellTerrain.Lake, Biome = Biome.Lake,  Polygon = poly(5f, 5f) };
+            var c3 = new VoronoiCell(3, new System.Numerics.Vector2(5f, 6f))   { Terrain = CellTerrain.Lake, Biome = Biome.Lake,  Polygon = poly(5f, 6f) };
+            var c4 = new VoronoiCell(4, new System.Numerics.Vector2(7f, 3f))   { Terrain = CellTerrain.Sea,  Biome = Biome.Ocean, Polygon = poly(7f, 3f) };
 
             c0.NeighborIds.Add(1); c1.NeighborIds.Add(0);
             c1.NeighborIds.Add(2); c2.NeighborIds.Add(1);
@@ -1253,9 +1197,9 @@ namespace WorldGen.Rendering
         {
             // Биомы РАЗНЫЕ намеренно: проверка утверждает, что пиксель взял цвет ближайшей клетки,
             // а с одинаковым биомом она прошла бы и при выборе не той клетки.
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(2.5f, 5f)) { Biome = Biome.Grassland, IsOcean = false };
+            var a = new VoronoiCell(0, new System.Numerics.Vector2(2.5f, 5f)) { Biome = Biome.Grassland, Terrain = CellTerrain.Land };
             a.Polygon = SquarePolygon(a.Site);
-            var b = new VoronoiCell(1, new System.Numerics.Vector2(7.5f, 5f)) { Biome = Biome.Desert, IsOcean = false };
+            var b = new VoronoiCell(1, new System.Numerics.Vector2(7.5f, 5f)) { Biome = Biome.Desert, Terrain = CellTerrain.Land };
             b.Polygon = SquarePolygon(b.Site);
             var fixtureCells = new List<VoronoiCell> { a, b };
             var fixtureById = new Dictionary<int, VoronoiCell> { [0] = a, [1] = b };
@@ -1335,12 +1279,12 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Degenerate Cell Excluded From Raster Lookup")]
         public void SelfTestDegenerateCellExcludedFromLookup()
         {
-            var good = new VoronoiCell(0, new System.Numerics.Vector2(5f, 5f)) { Biome = Biome.Grassland, IsOcean = false };
+            var good = new VoronoiCell(0, new System.Numerics.Vector2(5f, 5f)) { Biome = Biome.Grassland, Terrain = CellTerrain.Land };
             good.Polygon = SquarePolygon(good.Site);
             // "Клетка-призрак": Polygon не заполнен (Count == 0 меньше 3), Biome остаётся на
-            // C#-дефолте (Ocean), IsOcean = false - именно так выглядит клетка, которую
+            // C#-дефолте (Ocean), Terrain = CellTerrain.Land - именно так выглядит клетка, которую
             // CellClimateAverager.ApplyToCells пропустил при классификации.
-            var ghost = new VoronoiCell(1, new System.Numerics.Vector2(5.3f, 5f)) { IsOcean = false };
+            var ghost = new VoronoiCell(1, new System.Numerics.Vector2(5.3f, 5f)) { Terrain = CellTerrain.Land };
             var fixtureCells = new List<VoronoiCell> { good, ghost };
             var fixtureById = new Dictionary<int, VoronoiCell> { [0] = good, [1] = ghost };
 
@@ -1400,9 +1344,9 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Chunked Bake Continuity")]
         public void SelfTestChunkedBakeContinuity()
         {
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(3f, 5f)) { Biome = Biome.Grassland, Height = 0.2f, Temperature = 0.5f, IsOcean = false };
+            var a = new VoronoiCell(0, new System.Numerics.Vector2(3f, 5f)) { Biome = Biome.Grassland, Height = 0.2f, Temperature = 0.5f, Terrain = CellTerrain.Land };
             a.Polygon = SquarePolygon(a.Site);
-            var b = new VoronoiCell(1, new System.Numerics.Vector2(7f, 5f)) { Biome = Biome.Grassland, Height = 0.8f, Temperature = 0.5f, IsOcean = false };
+            var b = new VoronoiCell(1, new System.Numerics.Vector2(7f, 5f)) { Biome = Biome.Grassland, Height = 0.8f, Temperature = 0.5f, Terrain = CellTerrain.Land };
             b.Polygon = SquarePolygon(b.Site);
             var fixtureCells = new List<VoronoiCell> { a, b };
             var fixtureById = new Dictionary<int, VoronoiCell> { [0] = a, [1] = b };
@@ -1495,7 +1439,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(nextId++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = isCenter ? Biome.Grassland : Biome.Ocean,
-                        IsOcean = !isCenter,
+                        Terrain = isCenter ? CellTerrain.Land : CellTerrain.Sea,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     fixtureCells.Add(cell);
@@ -1548,7 +1492,7 @@ namespace WorldGen.Rendering
                     bool land = (c == 1 && r == 0);   // нижний-центр: нижнее ребро на y=0 (край карты)
                     // Сайты сдвинуты на +0.5 → полигон клетки = [c..c+1]x[r..r+1], карта ровно [0..3]x[0..3].
                     var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c + 0.5f, r + 0.5f))
-                    { Biome = land ? Biome.Grassland : Biome.Ocean, IsOcean = !land };
+                    { Biome = land ? Biome.Grassland : Biome.Ocean, Terrain = land ? CellTerrain.Land : CellTerrain.Sea };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     cells.Add(cell);
                 }
@@ -1581,8 +1525,8 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Open Coastline Chain Closes Into Loop")]
         public void SelfTestOpenCoastlineChainClosesIntoLoop()
         {
-            var L = new VoronoiCell(0, new System.Numerics.Vector2(1, 1)) { IsOcean = false, Biome = Biome.Grassland };
-            var W = new VoronoiCell(1, new System.Numerics.Vector2(1, -1)) { IsOcean = true, Biome = Biome.Ocean };
+            var L = new VoronoiCell(0, new System.Numerics.Vector2(1, 1)) { Terrain = CellTerrain.Land, Biome = Biome.Grassland };
+            var W = new VoronoiCell(1, new System.Numerics.Vector2(1, -1)) { Terrain = CellTerrain.Sea, Biome = Biome.Ocean };
             var byId = new Dictionary<int, VoronoiCell> { { 0, L }, { 1, W } };
 
             WorldGen.Generation.Corner MkCorner(int id, float x, float y, int[] nbrs)
@@ -1668,7 +1612,7 @@ namespace WorldGen.Rendering
                     {
                         bool land = isLand(c, r);
                         var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c, r))
-                        { Biome = land ? Biome.Grassland : Biome.Ocean, IsOcean = !land };
+                        { Biome = land ? Biome.Grassland : Biome.Ocean, Terrain = land ? CellTerrain.Land : CellTerrain.Sea };
                         cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                         cells.Add(cell);
                     }
@@ -1742,7 +1686,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = !land ? Biome.Ocean : (snow ? Biome.Snow : Biome.Grassland),
-                        IsOcean = !land,
+                        Terrain = land ? CellTerrain.Land : CellTerrain.Sea,
                         Height = snow ? 0.9f : 0.1f,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
@@ -1806,7 +1750,7 @@ namespace WorldGen.Rendering
                 {
                     bool land = c >= 1 && c <= 3 && r >= 1 && r <= 3;
                     var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c, r))
-                    { Biome = land ? Biome.Grassland : Biome.Ocean, IsOcean = !land, Height = 0.5f };
+                    { Biome = land ? Biome.Grassland : Biome.Ocean, Terrain = land ? CellTerrain.Land : CellTerrain.Sea, Height = 0.5f };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     cells.Add(cell);
                 }
@@ -1826,7 +1770,7 @@ namespace WorldGen.Rendering
             bool wasLandBefore = labelTexBefore != null && labelTexBefore.GetPixels32()[idx].b == 255;
 
             var midCell = cells.First(cc => cc.Site.X == 2 && cc.Site.Y == 2);
-            midCell.WaterOverride = WorldGen.Generation.WaterOverrideType.ForceOcean; // имитация water-кисти
+            midCell.Terrain = CellTerrain.Sea; // имитация water-кисти
             gpu.UpdateCells(new List<VoronoiCell> { midCell }); // намеренно БЕЗ FinalizeLabels
 
             var labelTexAfter = gpu.Material.GetTexture("_LabelTex") as Texture2D;
@@ -1864,9 +1808,9 @@ namespace WorldGen.Rendering
         public void SelfTestGpuAttributeTexture()
         {
             var a = new VoronoiCell(0, new System.Numerics.Vector2(1, 1))
-                { Biome = Biome.Grassland, Height = 0.4f, Temperature = 0.6f, IsOcean = false };
+                { Biome = Biome.Grassland, Height = 0.4f, Temperature = 0.6f, Terrain = CellTerrain.Land };
             var b = new VoronoiCell(1, new System.Numerics.Vector2(2, 2))
-                { Biome = Biome.Ocean, Height = 0.0f, Temperature = 0.2f, IsOcean = true };
+                { Biome = Biome.Ocean, Height = 0.0f, Temperature = 0.2f, Terrain = CellTerrain.Sea };
             var attr = new WorldGen.Rendering.GpuMap.CellAttributeTexture(
                 new System.Collections.Generic.List<VoronoiCell> { a, b });
 
@@ -1926,7 +1870,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = !land ? Biome.Ocean : (snow ? Biome.Snow : Biome.Grassland),
-                        IsOcean = !land,
+                        Terrain = land ? CellTerrain.Land : CellTerrain.Sea,
                         Height = snow ? 0.9f : 0.1f,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
@@ -1977,7 +1921,7 @@ namespace WorldGen.Rendering
                 {
                     bool land = c >= 1 && c <= 3 && r >= 1 && r <= 3;
                     var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c, r))
-                    { Biome = land ? Biome.Grassland : Biome.Ocean, IsOcean = !land, Height = 0.5f };
+                    { Biome = land ? Biome.Grassland : Biome.Ocean, Terrain = land ? CellTerrain.Land : CellTerrain.Sea, Height = 0.5f };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     cells.Add(cell);
                 }
@@ -2031,7 +1975,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(id++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = !land ? Biome.Ocean : (snow ? Biome.Snow : Biome.Grassland),
-                        IsOcean = !land, Height = snow ? 0.9f : 0.1f,
+                        Terrain = land ? CellTerrain.Land : CellTerrain.Sea, Height = snow ? 0.9f : 0.1f,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     cells.Add(cell);
@@ -2089,7 +2033,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(nextId++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = isCenter ? Biome.Grassland : Biome.Ocean,
-                        IsOcean = !isCenter,
+                        Terrain = isCenter ? CellTerrain.Land : CellTerrain.Sea,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     fixtureCells.Add(cell);
@@ -2153,7 +2097,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(nextId++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = isCenter ? Biome.Grassland : Biome.Ocean,
-                        IsOcean = !isCenter,
+                        Terrain = isCenter ? CellTerrain.Land : CellTerrain.Sea,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     fixtureCells.Add(cell);
@@ -2181,10 +2125,10 @@ namespace WorldGen.Rendering
             const int px = 22, py = 10; // мир (2.25, 1.05) - внутри клетки (2,1), до правки - океан
             bool wasLandBefore = buffers.IsLand[py * 30 + px];
 
-            // "Мазок кисти": превращаем соседнюю клетку в сушу (как WaterOverride=ForceLand в
+            // "Мазок кисти": превращаем соседнюю клетку в сушу (как кисть «Суша» в
             // редакторе), затем перезапекаем ТОЛЬКО небольшой dirty rect вокруг неё - тем же
             // экземпляром corners, без пересборки графа (см. summary метода).
-            edited.WaterOverride = WaterOverrideType.ForceLand;
+            edited.Terrain = CellTerrain.Land;
             WorldGen.Rendering.MapRaster.MapRasterizer.RebakeRegion(fixtureCells, fixtureById, lookup, corners, MapDisplayMode.Combined, config, tex, buffers, 20, 5, 10, 10);
 
             bool isLandAfter = buffers.IsLand[py * 30 + px];
@@ -2213,7 +2157,7 @@ namespace WorldGen.Rendering
                 for (int c = 0; c < G; c++)
                 {
                     var cell = new VoronoiCell(nextId++, new System.Numerics.Vector2(c, r))
-                    { Biome = Biome.Ocean, IsOcean = true };
+                    { Biome = Biome.Ocean, Terrain = CellTerrain.Sea };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     cells.Add(cell);
                     if (c == 3 && r == 3) island = cell;
@@ -2236,8 +2180,8 @@ namespace WorldGen.Rendering
             WorldGen.Rendering.MapRaster.RegionLabelBaker.BakeRect(byId, corners, cellIdArray, fam, isLand,
                 texW, texH, mapW, mapH, smoothing: 2, decimation: 2f, 0, 0, texW, texH);
 
-            // Мазок кисти «Суша»: клетка стала сушей (ровно как BrushSetWater → ForceLand).
-            island.WaterOverride = WaterOverrideType.ForceLand;
+            // Мазок кисти «Суша»: клетка стала сушей (ровно как BrushSetWater → суша).
+            island.Terrain = CellTerrain.Land;
 
             // Фаза 2 — отпускание ЛКМ: перезапек СГЛАЖЕННОЙ маски в padded-rect вокруг клетки-острова.
             // Пиксельный bbox клетки (site (3,3), half 0.5 → world 2.5..3.5 → px 25..35), пад как в FinalizeLabels.
@@ -2338,7 +2282,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(nextId++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = isCenter ? Biome.Grassland : Biome.Ocean,
-                        IsOcean = !isCenter,
+                        Terrain = isCenter ? CellTerrain.Land : CellTerrain.Sea,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     fixtureCells.Add(cell);
@@ -2400,7 +2344,7 @@ namespace WorldGen.Rendering
                     var cell = new VoronoiCell(nextId++, new System.Numerics.Vector2(c, r))
                     {
                         Biome = isCenter ? Biome.Grassland : Biome.Ocean,
-                        IsOcean = !isCenter,
+                        Terrain = isCenter ? CellTerrain.Land : CellTerrain.Sea,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     fixtureCells.Add(cell);
@@ -2452,11 +2396,11 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Flat Fill Merges Same-Biome Zones")]
         public void SelfTestFlatFillMergesZones()
         {
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { Biome = Biome.Grassland, Height = 0.5f, IsOcean = false };
+            var a = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { Biome = Biome.Grassland, Height = 0.5f, Terrain = CellTerrain.Land };
             a.Polygon = SquarePolygon(a.Site, 1f);
-            var b = new VoronoiCell(1, new System.Numerics.Vector2(3f, 1f)) { Biome = Biome.Grassland, Height = 0.5f, IsOcean = false };
+            var b = new VoronoiCell(1, new System.Numerics.Vector2(3f, 1f)) { Biome = Biome.Grassland, Height = 0.5f, Terrain = CellTerrain.Land };
             b.Polygon = SquarePolygon(b.Site, 1f);
-            var c = new VoronoiCell(2, new System.Numerics.Vector2(5f, 1f)) { Biome = Biome.Snow, Height = 0.5f, IsOcean = false };
+            var c = new VoronoiCell(2, new System.Numerics.Vector2(5f, 1f)) { Biome = Biome.Snow, Height = 0.5f, Terrain = CellTerrain.Land };
             c.Polygon = SquarePolygon(c.Site, 1f);
             var fixtureCells = new List<VoronoiCell> { a, b, c };
             var fixtureById = fixtureCells.ToDictionary(cc => cc.Id);
@@ -2499,9 +2443,9 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Flat Fill Toggle Vs Blend")]
         public void SelfTestFlatFillToggleVsBlend()
         {
-            var a = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { Biome = Biome.Grassland, Height = 0.5f, Temperature = 0.5f, IsOcean = false };
+            var a = new VoronoiCell(0, new System.Numerics.Vector2(1f, 1f)) { Biome = Biome.Grassland, Height = 0.5f, Temperature = 0.5f, Terrain = CellTerrain.Land };
             a.Polygon = SquarePolygon(a.Site, 1f);
-            var b = new VoronoiCell(1, new System.Numerics.Vector2(3f, 1f)) { Biome = Biome.Snow, Height = 0.5f, Temperature = 0.5f, IsOcean = false };
+            var b = new VoronoiCell(1, new System.Numerics.Vector2(3f, 1f)) { Biome = Biome.Snow, Height = 0.5f, Temperature = 0.5f, Terrain = CellTerrain.Land };
             b.Polygon = SquarePolygon(b.Site, 1f);
             var fixtureCells = new List<VoronoiCell> { a, b };
             var fixtureById = fixtureCells.ToDictionary(cc => cc.Id);
@@ -2560,7 +2504,7 @@ namespace WorldGen.Rendering
                     {
                         Biome = isCenter ? Biome.Lake : Biome.Grassland,
                         Height = isCenter ? 0f : 0.5f,
-                        IsOcean = false,
+                        Terrain = CellTerrain.Land,
                     };
                     cell.Polygon = SquarePolygon(cell.Site, 0.5f);
                     fixtureCells.Add(cell);
@@ -2600,8 +2544,8 @@ namespace WorldGen.Rendering
         [ContextMenu("Self-Test: Region Categories")]
         public void SelfTestRegionCategories()
         {
-            var land = new VoronoiCell(0, new System.Numerics.Vector2(0,0)) { IsOcean = false, Biome = Biome.Grassland, Height = 0.42f };
-            var sea  = new VoronoiCell(1, new System.Numerics.Vector2(1,0)) { IsOcean = true,  Biome = Biome.Ocean };
+            var land = new VoronoiCell(0, new System.Numerics.Vector2(0,0)) { Terrain = CellTerrain.Land, Biome = Biome.Grassland, Height = 0.42f };
+            var sea  = new VoronoiCell(1, new System.Numerics.Vector2(1,0)) { Terrain = CellTerrain.Sea,  Biome = Biome.Ocean };
             var RC = typeof(WorldGen.Rendering.MapRaster.RegionCategories);
             bool ok =
                 WorldGen.Rendering.MapRaster.RegionCategories.IsLandCell(land) &&
@@ -3195,19 +3139,6 @@ namespace WorldGen.Rendering
                 }
             }
 
-            // Визуализация клеток с активным climate override - жёлтый маркер над каждой
-            // переопределённой клеткой, чтобы было видно, где применён override, независимо
-            // от текущего displayMode (полезно при отладке/использовании ApplyClimateOverride).
-            if (cells != null)
-            {
-                Gizmos.color = Color.yellow;
-                foreach (var cell in cells)
-                {
-                    if (!cell.TemperatureOverride.HasValue && !cell.MoistureOverride.HasValue) continue;
-                    Vector3 worldPos = transform.position + new Vector3(cell.Site.X, 15f, cell.Site.Y);
-                    Gizmos.DrawSphere(worldPos, 3f);
-                }
-            }
         }
 
         /// <summary>Возвращает клетку под курсором/прицелом по физическому рейкасту в коллайдер карты -

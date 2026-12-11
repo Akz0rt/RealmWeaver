@@ -192,7 +192,7 @@ namespace WorldGen.Generation
             RegenerateTemperature(cells, p, temperatureEpicenters);
 
             // --- Классификация биома из температура×влажность, затем пляжи (последними) ---
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
+            CellTerrainRules.FinalizeGenerated(cells);
 
             return cells;
         }
@@ -264,7 +264,7 @@ namespace WorldGen.Generation
             onProgress?.Invoke("Расчёт биомов", 3f / 5f);
             CellClimateAverager.ApplyToCells(cells, corners, p.ElevationContrast);
             RegenerateTemperature(cells, p, temperatureEpicenters);            // температура ДО классификации
-            CellOverrideService.ClassifyAll(cells, beachElevationThreshold: 0f);
+            CellTerrainRules.FinalizeGenerated(cells);
             yield return null;
 
             onComplete?.Invoke(cells, temperatureEpicenters, moistureEpicenters, rivers);

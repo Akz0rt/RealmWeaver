@@ -93,19 +93,19 @@ namespace MountainHarness
             Check("лес: таблица «биом → лес» как решил ДМ (лесотундра без леса)", wrong.Count == 0, string.Join("; ", wrong));
         }
 
-        /// <summary>Клетка с лесным биомом, но под водой — без леса; та же клетка, принудительно
-        /// сушей, — с лесом. Мутанты: «вода не проверяется» (первые две строки), «любое
+        /// <summary>Клетка с лесным биомом, но под водой — без леса; та же клетка на суше или
+        /// горе — с лесом. Мутанты: «вода не проверяется» (первые две строки), «любое
         /// переопределение воды гасит лес» (третья).</summary>
         static void ForestNeverOnWater()
         {
-            VoronoiCell Cell(WaterOverrideType water) => new VoronoiCell { Biome = Biome.Forest, WaterOverride = water, IsOcean = false };
-            var lake = ForestBiomes.Of(Cell(WaterOverrideType.ForceLake));
-            var ocean = ForestBiomes.Of(Cell(WaterOverrideType.ForceOcean));
-            var land = ForestBiomes.Of(Cell(WaterOverrideType.ForceLand));
-            var plain = ForestBiomes.Of(Cell(WaterOverrideType.None));
+            VoronoiCell Cell(CellTerrain t) => new VoronoiCell { Biome = Biome.Forest, Terrain = t };
+            var lake = ForestBiomes.Of(Cell(CellTerrain.Lake));
+            var ocean = ForestBiomes.Of(Cell(CellTerrain.Sea));
+            var land = ForestBiomes.Of(Cell(CellTerrain.Land));
+            var plain = ForestBiomes.Of(Cell(CellTerrain.Mountain));
             Check("лес: на воде леса нет даже при лесном биоме, на суше — есть",
                   lake == ForestKind.None && ocean == ForestKind.None && land == ForestKind.Leaf && plain == ForestKind.Leaf,
-                  $"озеро {lake}, море {ocean}, суша {land}, без правки {plain}");
+                  $"озеро {lake}, море {ocean}, суша {land}, гора {plain}");
         }
 
         /// <summary>Номер типа уходит в канал текстуры, и шейдер узнаёт тип по нему — номера обязаны
@@ -909,33 +909,41 @@ namespace MountainHarness
             Console.WriteLine($"    (мазок: медиана {times[times.Count / 2]:0.00} мс, макс {times[^1]:0.00}; полный пересчёт {fullMs:0.0} мс)");
         }
     
-        /// <summary>Рельеф клетки = прежние разбросанные правила: вода — «океан или озеро» с учётом
-        /// правки воды, гора — суша с высотой ≥ 0,5 (с учётом правки высоты), иначе суша; бездны
-        /// пока нет. Перебор всех сочетаний. Мутанты: «озеро как море», «гора с &gt; 0,5»,
-        /// «гора важнее воды».</summary>
+        /// <summary>Перенос старых сохранений (формат ≤ 19 → 20): рельеф и биом из старых полей —
+        /// ровно прежние правила шага 1, записанные здесь заново, независимо от CellTerrainRules.
+        /// Перебор всех сочетаний. Мутанты: «озеро при переносе стало морем», «гора с &gt; 0,5»,
+        /// «гора важнее воды», «нарисованный биом (правка климата) потерян при переносе».</summary>
         static void CellTerrainMatchesOldRules()
         {
             int bad = 0, n = 0;
             var seen = new HashSet<CellTerrain>();
-            foreach (WaterOverrideType wo in Enum.GetValues(typeof(WaterOverrideType)))
+            foreach (int wo in new[] { 0, 1, 2, 3 })
                 foreach (bool ocean in new[] { false, true })
-                    foreach (var biome in new[] { Biome.Lake, Biome.Grassland, Biome.Ocean })
+                    foreach (var stored in new[] { Biome.Lake, Biome.Grassland, Biome.Ocean, Biome.Beach })
                         foreach (float? eo in new float?[] { null, 0.2f, 0.5f, 0.8f })
                             foreach (float h in new[] { 0f, 0.49f, 0.5f, 0.9f })
-                            {
-                                var c = new VoronoiCell(0, new Vector2(0, 0)) { WaterOverride = wo, IsOcean = ocean, Biome = biome, ElevationOverride = eo, Height = h };
-                                bool water = c.EffectiveIsOcean || c.EffectiveIsLake;
-                                var want = c.EffectiveIsOcean ? CellTerrain.Sea : c.EffectiveIsLake ? CellTerrain.Lake
-                                         : c.EffectiveElevation >= 0.5f ? CellTerrain.Mountain : CellTerrain.Land;
-                                if (c.Terrain != want || c.IsWater != water) bad++;
-                                seen.Add(c.Terrain); n++;
-                            }
-            Check("клетка: рельеф = прежние правила (вода, гора ≥ 0,5 на суше, суша); бездны нет",
-                  bad == 0 && seen.Count == 4 && !seen.Contains(CellTerrain.Abyss), $"не так в {bad} из {n}, видов {seen.Count}");
+                                foreach (float? tOv in new float?[] { null, 0.9f })
+                                {
+                                    float temp = 0.1f, hum = 0.1f, mOv = 0.1f;
+                                    var (t, b) = CellTerrainRules.FromLegacy(h, ocean, temp, hum, eo, wo, tOv, tOv.HasValue ? mOv : (float?)null, stored);
+                                    bool isO = wo == 3 || (wo == 0 && ocean);
+                                    bool isL = wo == 2 || (wo == 0 && !ocean && stored == Biome.Lake);
+                                    var want = isO ? CellTerrain.Sea : isL ? CellTerrain.Lake
+                                             : (eo ?? h) >= 0.5f ? CellTerrain.Mountain : CellTerrain.Land;
+                                    var wantB = isO ? Biome.Ocean : isL ? Biome.Lake
+                                              : BiomeMatrix.Get(BiomeMatrix.Level5(tOv ?? temp), BiomeMatrix.Level5(tOv.HasValue ? mOv : hum));
+                                    if (t != want || b != wantB) bad++;
+                                    seen.Add(t); n++;
+                                }
+            // Нарисованная пустыня (правка климата жарко+сухо) на холодной клетке переносится пустыней.
+            var (_, painted) = CellTerrainRules.FromLegacy(0.3f, false, 0.05f, 0.9f, null, 0, 0.9f, 0.1f, Biome.Tundra);
+            Check("клетка: перенос старых сохранений — рельеф и биом по прежним правилам; нарисованное цело",
+                  bad == 0 && seen.Count == 4 && painted == Biome.Desert, $"не так в {bad} из {n}, видов {seen.Count}, нарисованное → {painted}");
         }
-    
-        static VoronoiCell Cell(int id, float h, bool ocean = false, Biome b = Biome.Grassland, float t = 0.1f, float m = 0.1f)
-            => new VoronoiCell(id, new Vector2(id, 0)) { Height = h, IsOcean = ocean, Biome = ocean ? Biome.Ocean : b, Temperature = t, Humidity = m };
+
+        static VoronoiCell Cell(int id, CellTerrain t = CellTerrain.Land, Biome b = Biome.Grassland)
+            => new VoronoiCell(id, new Vector2(id, 0))
+               { Terrain = t, Biome = t == CellTerrain.Sea ? Biome.Ocean : t == CellTerrain.Lake ? Biome.Lake : b };
 
         static Func<int, VoronoiCell> Lookup(params VoronoiCell[] cs)
         {
@@ -945,87 +953,93 @@ namespace MountainHarness
 
         static void Link(VoronoiCell a, VoronoiCell b) { a.NeighborIds.Add(b.Id); b.NeighborIds.Add(a.Id); }
 
-        /// <summary>Каждый биом списка встаёт на низину у моря и на гору ровно как выбран — и
-        /// остаётся им после «открытия проекта» (биом пересчитывается из климата). Свой климат
-        /// клетки (ледяной и сухой) ведёт к другому биому. Мутанты: «писать Biome напрямую»
-        /// (пропадёт после ClassifyAll), «на горе не красить».</summary>
+        /// <summary>Каждый биом списка встаёт на сушу и на гору ровно как выбран, рельеф не меняется;
+        /// вода и не-списочные биомы («Побережье», «Океан») не красятся. Мутанты: «на горе не
+        /// красить», «вода красится».</summary>
         static void CellEditPaintsBiomeAnywhere()
         {
             int bad = 0;
             foreach (var b in CellEdit.PaintableBiomes)
-                foreach (float h in new[] { 0.02f, 0.3f, 0.8f })
+                foreach (var t in new[] { CellTerrain.Land, CellTerrain.Mountain })
                 {
-                    var c = Cell(1, h); var sea = Cell(2, 0f, ocean: true); Link(c, sea);
-                    CellOverrideService.RecomputeBiome(c, 0f);
-                    var terrain = c.Terrain;
+                    var c = Cell(1, t, Biome.IceWaste);
                     CellEdit.SetBiome(c, b);
-                    CellOverrideService.ClassifyAll(new[] { c, sea }, 0f);   // как при открытии проекта
-                    if (c.Biome != b || c.Terrain != terrain || sea.Biome != Biome.Ocean) bad++;
+                    if (c.Biome != b || c.Terrain != t) bad++;
                 }
-            var w = Cell(3, 0f, ocean: true);
-            CellEdit.SetBiome(w, Biome.Desert);
-            CellOverrideService.ClassifyAll(new[] { w }, 0f);
-            Check("клетка: каждый биом встаёт на любую сушу (низина у моря, гора) и переживает открытие; вода не красится",
-                  bad == 0 && w.Biome == Biome.Ocean && CellEdit.PaintableBiomes.Length == 18
-                  && !CellEdit.PaintableBiomes.Contains(Biome.Beach), $"не так в {bad}");
+            var w = Cell(3, CellTerrain.Sea); CellEdit.SetBiome(w, Biome.Desert);
+            var l = Cell(4); CellEdit.SetBiome(l, Biome.Beach); CellEdit.SetBiome(l, Biome.Ocean);
+            Check("клетка: каждый биом встаёт на сушу и гору как выбран; вода и «Побережье» — нет",
+                  bad == 0 && w.Biome == Biome.Ocean && l.Biome == Biome.Grassland && CellEdit.PaintableBiomes.Length == 18
+                  && !CellEdit.PaintableBiomes.Contains(Biome.Beach), $"не так в {bad}, вода={w.Biome}, суша={l.Biome}");
         }
 
-        /// <summary>Правка воды рядом с нарисованным биомом его не трогает: сушу превратили в море,
-        /// потом сшивка сделала его озером — сосед остался пустыней. Мутант: «Побережье вокруг правки».</summary>
+        /// <summary>Правка воды рядом с нарисованным биомом его не трогает: сушу превратили в воду
+        /// у моря (стала морем), сшивка сделала её озером — сосед остался пустыней. Мутант:
+        /// «Побережье вокруг правки».</summary>
         static void CellEditWaterKeepsBiome()
         {
-            var a = Cell(1, 0.2f); var b = Cell(2, 0.2f); var sea = Cell(3, 0f, ocean: true);
+            var a = Cell(1); var b = Cell(2); var sea = Cell(3, CellTerrain.Sea);
             Link(a, b); Link(b, sea); Link(a, sea);
             var look = Lookup(a, b, sea);
             CellEdit.SetBiome(a, Biome.Desert);
             CellEdit.SetWater(b, look);
-            bool wasSea = b.Terrain == CellTerrain.Sea;
+            bool wasSea = b.Terrain == CellTerrain.Sea && b.Biome == Biome.Ocean;
             CellEdit.SetSeaOrLake(b, sea: false);
-            bool nowLake = b.Terrain == CellTerrain.Lake;
-            CellOverrideService.ClassifyAll(new[] { a, b, sea }, 0f);
-            Check("клетка: правка воды рядом не меняет нарисованный биом; вода у моря — море, сшивка — озеро",
-                  a.Biome == Biome.Desert && wasSea && nowLake, $"a={a.Biome} море={wasSea} озеро={nowLake}");
+            bool nowLake = b.Terrain == CellTerrain.Lake && b.Biome == Biome.Lake;
+            var lone = Cell(5); CellEdit.SetWater(lone, Lookup(lone));
+            Check("клетка: правка воды рядом не меняет нарисованный биом; вода у моря — море, без моря — озеро",
+                  a.Biome == Biome.Desert && wasSea && nowLake && lone.Terrain == CellTerrain.Lake,
+                  $"a={a.Biome} море={wasSea} озеро={nowLake} одинокая={lone.Terrain}");
         }
 
         /// <summary>Новая суша на месте воды берёт САМЫЙ ЧАСТЫЙ биом соседей-суши — не первого
-        /// соседа (тайга) и не свой климат (ледяной → не пустыня). Нет соседей-суши — прежнее правило
-        /// (климат). Высота — не выше потолка, клетка — суша, не гора. Мутанты: «первый сосед»,
-        /// «климат вместо соседей», «без потолка».</summary>
+        /// соседа (тайга); нет соседей-суши — луга, а не пустой биом «Океан». Сушу не трогает.
+        /// Мутанты: «первый сосед», «без соседей — пустой биом».</summary>
         static void CellEditNewLandTakesNeighbors()
         {
-            var w = Cell(1, 0f, b: Biome.Lake, t: 0.1f, m: 0.1f);
-            var l1 = Cell(2, 0.3f); var l2 = Cell(3, 0.3f); var l3 = Cell(4, 0.3f); var s = Cell(5, 0f, ocean: true);
+            var w = Cell(1, CellTerrain.Lake);
+            var l1 = Cell(2); var l2 = Cell(3); var l3 = Cell(4); var s = Cell(5, CellTerrain.Sea);
             Link(w, l1); Link(w, l2); Link(w, l3); Link(w, s);
             CellEdit.SetBiome(l1, Biome.Taiga); CellEdit.SetBiome(l2, Biome.Desert); CellEdit.SetBiome(l3, Biome.Desert);
-            CellEdit.SetWater(w, Lookup(w, l1, l2, l3, s));
-            CellEdit.SetLandFromWater(w, 0.9f, Lookup(w, l1, l2, l3, s));
-            CellOverrideService.ClassifyAll(new[] { w }, 0f);
-            bool takes = w.Biome == Biome.Desert && w.Terrain == CellTerrain.Land && w.EffectiveElevation <= CellEdit.LandCeiling;
+            CellEdit.SetLandFromWater(w, Lookup(w, l1, l2, l3, s));
+            bool takes = w.Biome == Biome.Desert && w.Terrain == CellTerrain.Land;
 
-            var lone = Cell(6, 0f, ocean: true, t: 0.1f, m: 0.1f); var s2 = Cell(7, 0f, ocean: true); Link(lone, s2);
-            CellEdit.SetLandFromWater(lone, 0.2f, Lookup(lone, s2));
-            var want = BiomeClassifier.Classify(0.1f, 0.1f, 0f, false, false);
-            Check("клетка: новая суша берёт самый частый биом соседей-суши (нет их — по климату), ниже гор",
-                  takes && lone.Biome == want && lone.Terrain == CellTerrain.Land,
-                  $"w={w.Biome}/{w.Terrain}/{w.EffectiveElevation:F2} одинокая={lone.Biome} (ждём {want})");
+            var lone = Cell(6, CellTerrain.Sea); var s2 = Cell(7, CellTerrain.Sea); Link(lone, s2);
+            CellEdit.SetLandFromWater(lone, Lookup(lone, s2));
+            var dry = Cell(8, CellTerrain.Mountain, Biome.Savanna); CellEdit.SetLandFromWater(dry, Lookup(dry));
+            Check("клетка: новая суша берёт самый частый биом соседей-суши (нет их — луга); суша не трогается",
+                  takes && lone.Biome == CellEdit.FallbackLandBiome && lone.Terrain == CellTerrain.Land
+                  && dry.Terrain == CellTerrain.Mountain && dry.Biome == Biome.Savanna,
+                  $"w={w.Biome}/{w.Terrain} одинокая={lone.Biome} гора={dry.Terrain}/{dry.Biome}");
         }
 
-        /// <summary>Горы: поднять — клетка стала горой и сказала «поменялось», повтор или подъём горы
-        /// ещё выше — «нет» (рисунок тот же; мутант «всегда да»),
-        /// стереть — снова суша; биом при этом не меняется; на воде — ничего.</summary>
+        /// <summary>Горы: поднять — «Горы» и «поменялось», повтор — «нет», стереть — «Суша»; биом
+        /// остаётся; на воде — ничего. Отмена возвращает рельеф и биом. Мутанты: «всегда
+        /// поменялось», «отмена не вернула рельеф».</summary>
         static void CellEditMountain()
         {
-            var c = Cell(1, 0.3f); CellEdit.SetBiome(c, Biome.Savanna);
-            bool up = CellEdit.SetMountain(c, true, 0.7f, 0.35f) && c.Terrain == CellTerrain.Mountain;
-            bool again = !CellEdit.SetMountain(c, true, 0.7f, 0.35f)
-                         && !CellEdit.SetMountain(c, true, 0.9f, 0.35f) && c.EffectiveElevation > 0.85f;   // выше, но всё ещё гора
-            bool down = CellEdit.SetMountain(c, false, 0.7f, 0.35f) && c.Terrain == CellTerrain.Land;
-            var w = Cell(2, 0f, ocean: true);
-            bool water = !CellEdit.SetMountain(w, true, 0.7f, 0.35f) && w.Terrain == CellTerrain.Sea;
-            Check("клетка: горы поднимаются и стираются, биом остаётся, вода не трогается",
-                  up && again && down && water && c.Biome == Biome.Savanna, $"{up} {again} {down} {water} {c.Biome}");
+            var c = Cell(1); CellEdit.SetBiome(c, Biome.Savanna);
+            var undo = new BrushUndoManagerProbe(c);
+            bool up = CellEdit.SetMountain(c, true) && c.Terrain == CellTerrain.Mountain;
+            bool again = !CellEdit.SetMountain(c, true);
+            bool down = CellEdit.SetMountain(c, false) && c.Terrain == CellTerrain.Land;
+            CellEdit.SetMountain(c, true); CellEdit.SetBiome(c, Biome.Desert);
+            undo.Restore();
+            bool restored = c.Terrain == CellTerrain.Land && c.Biome == Biome.Savanna;
+            var w = Cell(2, CellTerrain.Sea);
+            bool water = !CellEdit.SetMountain(w, true) && w.Terrain == CellTerrain.Sea;
+            Check("клетка: горы ставятся и стираются, биом остаётся, вода не трогается, отмена возвращает",
+                  up && again && down && water && restored, $"{up} {again} {down} {water} отмена={restored}");
         }
-    
+
+        /// <summary>Отмена мазка — тот же снимок, что у BrushUndoManager (CellSnapshot).</summary>
+        sealed class BrushUndoManagerProbe
+        {
+            readonly VoronoiCell cell; readonly CellSnapshot snap;
+            public BrushUndoManagerProbe(VoronoiCell c) { cell = c; snap = CellSnapshot.Capture(c); }
+            public void Restore() => snap.RestoreOverridesTo(cell);
+        }
+
         // ── Пятна тона: копия vn/mottle из ForestCanopy.shader (тот же хэш hsh/h01) ──
         static uint Hsh(int cx, int cy, uint s)
         {

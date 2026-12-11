@@ -48,7 +48,7 @@ namespace WorldGen.Generation
                 cell.Height = avgElevation;   // переиспользуем поле Height для elevation
                 cell.Humidity = avgMoisture;  // переиспользуем поле Humidity для moisture
                 // Биом больше НЕ классифицируется здесь - температура ещё не готова.
-                // Классификация выполняется отдельным проходом (CellOverrideService.ClassifyAll)
+                // Классификация выполняется отдельным проходом (CellTerrainRules.FinalizeGenerated)
                 // ПОСЛЕ TemperatureField (см. WorldGenerator).
             }
         }

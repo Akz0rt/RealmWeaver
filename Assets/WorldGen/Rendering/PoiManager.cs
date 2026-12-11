@@ -115,7 +115,7 @@ namespace WorldGen.Rendering
             if (mapRenderer?.Cells == null) return;
 
             var candidates = mapRenderer.Cells
-                .Where(c => !c.IsOcean)
+                .Where(c => c.Terrain != CellTerrain.Sea)
                 .OrderBy(_ => Guid.NewGuid())
                 .Take(count)
                 .ToList();
@@ -137,7 +137,7 @@ namespace WorldGen.Rendering
 
             var occupied = new HashSet<int>(pois.Select(p => p.OwnerCellId));
             var candidates = mapRenderer.Cells
-                .Where(c => !c.IsOcean && !occupied.Contains(c.Id))
+                .Where(c => c.Terrain != CellTerrain.Sea && !occupied.Contains(c.Id))
                 .ToList();
 
             if (candidates.Count == 0) return;
@@ -318,7 +318,7 @@ namespace WorldGen.Rendering
             float bestSq = float.MaxValue;
             foreach (var c in mapRenderer.Cells)
             {
-                if (c.IsOcean) continue;
+                if (c.Terrain == CellTerrain.Sea) continue;
                 float dx = c.Site.X - pos.X, dy = c.Site.Y - pos.Y;
                 float d = dx * dx + dy * dy;
                 if (d < bestSq) { bestSq = d; best = c; }
@@ -403,7 +403,7 @@ namespace WorldGen.Rendering
             var fixtureCells = new List<VoronoiCell>();
             for (int i = 0; i < 5; i++)
                 fixtureCells.Add(new VoronoiCell(i, new System.Numerics.Vector2(i * 10f, 0f))
-                    { IsOcean = false });
+                    { Terrain = CellTerrain.Land });
 
             // Directly exercise the placement logic (without WorldMapRenderer).
             const int wantCount = 3;

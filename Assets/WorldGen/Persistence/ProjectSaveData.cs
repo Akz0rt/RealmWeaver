@@ -30,7 +30,7 @@ namespace WorldGen.Persistence
         /// это читается как «рек не рисовали».</summary>
         public List<PaintedRiver> Rivers = new List<PaintedRiver>();
         // Мазков гор здесь НЕТ и не будет: по решению ДМ 2026-08-14 источник гор — рельеф, а он
-        // лежит в клетках (VoronoiCell.ElevationOverride) и сохраняется вместе с ними. Ключ
+        // лежит в клетках (VoronoiCell.Terrain == Горы) и сохраняется вместе с ними. Ключ
         // Mountains существовал один день в формате 19 и снят вместе с ним — см. ProjectSerializer.
     }
 }

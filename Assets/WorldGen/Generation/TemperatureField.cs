@@ -34,9 +34,7 @@ namespace WorldGen.Generation
             foreach (var cell in cells)
             {
                 float baseTemp = ComputeBaseTemperature(cell.Site, epicenters, baseTemperature);
-                // EffectiveElevation, а не Height: если ДМ поднял гору кистью и ПОСЛЕ этого просит
-                // перегенерировать температуру, охлаждать надо по той высоте, что он видит.
-                float cooled = baseTemp - elevationTempDrop * cell.EffectiveElevation;
+                float cooled = baseTemp - elevationTempDrop * cell.Height;
                 cell.Temperature = Math.Clamp(cooled, 0f, 1f);
             }
         }
