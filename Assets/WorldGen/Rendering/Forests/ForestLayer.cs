@@ -72,7 +72,11 @@ namespace WorldGen.Rendering.Forests
         }
 
         /// <summary>Кисть отпущена: берег допечён сглаженным — полный пересчёт с перечитанной сушей.</summary>
-        public void StrokeEnded()
+        public void StrokeEnded() => RebuildFull();
+
+        /// <summary>Полный пересчёт с перечитанной сушей (≈6 мс в фоне на «стране»): новая карта,
+        /// отмена, отпускание кисти — всё, где суша могла смениться без смены воды клеток (река).</summary>
+        public void RebuildFull()
         {
             wantFull = true;
             Changed();

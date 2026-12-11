@@ -957,7 +957,10 @@ namespace WorldGen.Rendering
         {
             landProbeGrid = null;
             MountainLayer?.RebuildSoon();
-            ForestLayer?.Changed();
+            // Лесу — ПОЛНЫЙ пересчёт: сюда приходят и отмена, и «Отменить всё», а отменённая река
+            // меняет сушу (для леса река — вода), не меняя ни одной клетки. Локальный счёт видит
+            // только клетки со сменой воды и просеку бы не заметил.
+            ForestLayer?.RebuildFull();
         }
 
         /// <summary>
@@ -3294,11 +3297,12 @@ namespace WorldGen.Rendering
         {
             // GPU: правка = обновить атрибуты изменённых клеток (перезалить крошечную текстуру) -
             // бесплатно при любом размере кисти. CPU: частичный перезапек rect (фолбэк).
+            if (useGpuRenderer && gpuRenderer != null) gpuRenderer.UpdateCells(touchedCells);
+            else RebakeRegion(touchedCells);
             // Лес — производное от биома (и от воды), а сюда приходит каждый штамп любой кисти.
-            // Слой считает в фоне один счёт за раз, частые просьбы схлопываются сами.
+            // ПОСЛЕ заливки клеток: она пишет заплатку суши мазка воды, и снимок суши для леса
+            // должен её уже видеть. Слой считает в фоне один счёт за раз — просьбы схлопываются.
             ForestLayer?.Changed();
-            if (useGpuRenderer && gpuRenderer != null) { gpuRenderer.UpdateCells(touchedCells); return; }
-            RebakeRegion(touchedCells);
         }
 
         /// <summary>Обновить отрисовку после изменения ДАННЫХ клеток без смены геометрии (undo,
