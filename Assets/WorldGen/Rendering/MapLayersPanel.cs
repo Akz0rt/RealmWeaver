@@ -83,6 +83,9 @@ namespace WorldGen.Rendering
             AddLayerToggleRow(t, "Горы", mapRenderer == null || mapRenderer.MountainLayer == null
                                          || mapRenderer.MountainLayer.visible,
                 on => mapRenderer?.SetShowMountains(on));
+            AddLayerToggleRow(t, "Лес", mapRenderer == null || mapRenderer.ForestLayer == null
+                                        || mapRenderer.ForestLayer.visible,
+                on => mapRenderer?.SetShowForest(on));
 
             BuildSpine(canvasTransform);
             Apply();

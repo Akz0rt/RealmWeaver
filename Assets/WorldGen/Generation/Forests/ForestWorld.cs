@@ -35,6 +35,14 @@ namespace WorldGen.Generation.Forests
         /// <summary>Потолок D, единиц: в текстуре G = D·4 упирается в 255 на 63,75.</summary>
         public const float DCap = 64f;
 
+        /// <summary>Тайл рисования полога, в ячейках растра (64 ед.).</summary>
+        public const int TileCells = 32;
+
+        /// <summary>Как далеко от пикселя шейдер полога ищет лес, в ячейках растра: верх полога
+        /// смотрит на высоту полога южнее, кроны выходят за край на свой радиус, тень на земле — на
+        /// 1,5 севернее. Тайл рисуется, если лес есть в нём самом или ближе этого.</summary>
+        int tileReach;
+
         /// <summary>Сколько ячеек растра вокруг клетки со сменившейся водой перечитывать сушу: маска
         /// берега сглажена и заходит за край клетки (то же число, что у гор).</summary>
         const int LandMargin = 6;
@@ -79,6 +87,14 @@ namespace WorldGen.Generation.Forests
         public int DirtyX0, DirtyY0, DirtyX1 = -1, DirtyY1 = -1;
         public bool LastWasLocal { get; private set; }
 
+        /// <summary>Тайлы полога: рисовать ли тайл (tx, ty) — индекс ty·TilesX + tx; тайл покрывает
+        /// ячейки растра [tx·TileCells, (tx+1)·TileCells).</summary>
+        public bool[] TileActive { get; private set; }
+        public int TilesX { get; private set; }
+        public int TilesY { get; private set; }
+        /// <summary>Набор рисуемых тайлов поменялся за последний Update.</summary>
+        public bool TilesChanged { get; private set; }
+
         // Для стенда.
         public byte[] Forest => forest;
         public float[] D => d;
@@ -96,6 +112,7 @@ namespace WorldGen.Generation.Forests
             dwCap = (float)(capW * c);
             capD = (int)Math.Ceiling(DCap / c);
             capB = (int)Math.Ceiling(p.BiomeBlendWidth / c);
+            tileReach = (int)Math.Ceiling((p.CanopyHeight + 2 * p.CrownSize + 2) / c) + 1;
         }
 
         // ════════════════════════ подготовка (раз на карту) ════════════════════════════════════
@@ -121,6 +138,9 @@ namespace WorldGen.Generation.Forests
             for (int t = 1; t < KindSlots; t++) dt[t] = new float[n];
             scratch = new DistanceField.Scratch(W, H);
             Tex = new byte[n * 4];
+            TilesX = (W + TileCells - 1) / TileCells;
+            TilesY = (H + TileCells - 1) / TileCells;
+            TileActive = new bool[TilesX * TilesY];
             needFull = true;
         }
 
@@ -146,6 +166,7 @@ namespace WorldGen.Generation.Forests
         public void Update(bool forceFull, Func<Vector2, bool> worldIsLand = null)
         {
             DirtyX1 = DirtyY1 = -1;
+            TilesChanged = false;
             if (raster == null) return;
             if (forceFull && worldIsLand != null) SetLand(worldIsLand);
 
@@ -254,7 +275,36 @@ namespace WorldGen.Generation.Forests
                     Tex[o + 3] = (byte)(water[k] != 0 ? 255 : 0);
                 }
             DirtyX0 = ux0; DirtyY0 = uy0; DirtyX1 = ux1; DirtyY1 = uy1;
+
+            // 7. Тайлы полога — те, до которых дотягивается изменившийся лес.
+            if (fx1 >= 0)
+            {
+                int tx0 = Math.Max(0, (fx0 - tileReach) / TileCells), ty0 = Math.Max(0, (fy0 - tileReach) / TileCells);
+                int tx1 = Math.Min(TilesX - 1, (fx1 + tileReach) / TileCells), ty1 = Math.Min(TilesY - 1, (fy1 + tileReach) / TileCells);
+                for (int ty = ty0; ty <= ty1; ty++)
+                    for (int tx = tx0; tx <= tx1; tx++)
+                    {
+                        bool on = AnyForest(tx * TileCells - tileReach, ty * TileCells - tileReach,
+                                            (tx + 1) * TileCells - 1 + tileReach, (ty + 1) * TileCells - 1 + tileReach);
+                        int t = ty * TilesX + tx;
+                        if (TileActive[t] == on) continue;
+                        TileActive[t] = on;
+                        TilesChanged = true;
+                    }
+            }
         }
+
+        bool AnyForest(int x0, int y0, int x1, int y1)
+        {
+            x0 = Math.Max(0, x0); y0 = Math.Max(0, y0); x1 = Math.Min(W - 1, x1); y1 = Math.Min(H - 1, y1);
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    if (forest[y * W + x] != 0) return true;
+            return false;
+        }
+
+        /// <summary>Сколько ячеек растра от пикселя шейдер ищет лес (для стенда).</summary>
+        public int TileReach => tileReach;
 
         /// <summary>Переход биомов в точке (прототип, computeFields): ближайший чужой тип ob; если
         /// он ближе ширины перехода — m = 0,5·(1 − d/ширина). При равенстве берётся меньший номер.</summary>

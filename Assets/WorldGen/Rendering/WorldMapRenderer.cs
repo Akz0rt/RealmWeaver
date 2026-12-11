@@ -596,6 +596,7 @@ namespace WorldGen.Rendering
             // Горы под кистью подрезались по угловатой заплатке суши; теперь берег сглажен —
             // пересчитать их целиком по нему, не дожидаясь паузы.
             MountainLayer?.StrokeEnded();
+            ForestLayer?.StrokeEnded();
             OnDisplayChanged?.Invoke();
         }
 
@@ -914,6 +915,25 @@ namespace WorldGen.Rendering
         // (ReliefChangedLive и ReliefChanged соответственно).
 
         Mountains.MountainLayer mountainLayer;
+        Forests.ForestLayer forestLayer;
+
+        /// <summary>Слой леса. В сцене его нет: заводится сам, при первой просьбе, и в сцену не
+        /// пишется (DontSave) — так он не требует ручной привязки в редакторе.</summary>
+        public Forests.ForestLayer ForestLayer
+        {
+            get
+            {
+                if (forestLayer != null) return forestLayer;
+                forestLayer = GetComponent<Forests.ForestLayer>();
+                if (forestLayer == null)
+                {
+                    forestLayer = gameObject.AddComponent<Forests.ForestLayer>();
+                    forestLayer.hideFlags = HideFlags.DontSave;
+                }
+                forestLayer.Bind(this);
+                return forestLayer;
+            }
+        }
         bool[] landProbeGrid;   // запасной путь BuildLandProbe: снимок суши в своей сетке
 
 
@@ -937,6 +957,7 @@ namespace WorldGen.Rendering
         {
             landProbeGrid = null;
             MountainLayer?.RebuildSoon();
+            ForestLayer?.Changed();
         }
 
         /// <summary>
@@ -958,6 +979,7 @@ namespace WorldGen.Rendering
         public void ReliefChangedLive()
         {
             MountainLayer?.Rebuild();
+            ForestLayer?.Changed();
         }
 
         /// <summary>
@@ -1020,14 +1042,16 @@ namespace WorldGen.Rendering
             MountainLayer?.RebuildSoon();
         }
 
-        public System.Func<System.Numerics.Vector2, bool> BuildLandProbe()
+        /// <param name="riversAreLand">Горам река — земля (иначе прорубила бы в хребте просеку);
+        /// лесу — вода: полог обрывается у реки.</param>
+        public System.Func<System.Numerics.Vector2, bool> BuildLandProbe(bool riversAreLand = true)
         {
 
             if (useGpuRenderer && gpuRenderer != null
                 && gpuRenderer.TryLandMaskSnapshot(out var mask, out var rivers, out int texW, out int texH,
                                                    out float mw, out float mh))
             {
-                bool riversAreLand = rivers != null && rivers.Length >= texW * texH;
+                riversAreLand = riversAreLand && rivers != null && rivers.Length >= texW * texH;
                 return p =>
                 {
                     int x = (int)(p.X / mw * texW);
@@ -3211,6 +3235,13 @@ namespace WorldGen.Rendering
             MountainLayer?.SetVisible(on);
         }
 
+        /// <summary>Показ слоя леса из панели «Слои». Прячет только полог: биом под ним остаётся
+        /// лесным, и карта красит его по-прежнему.</summary>
+        public void SetShowForest(bool on)
+        {
+            ForestLayer?.SetVisible(on);
+        }
+
         void RebakeAll()
         {
             if (cells == null) return;
@@ -3263,6 +3294,9 @@ namespace WorldGen.Rendering
         {
             // GPU: правка = обновить атрибуты изменённых клеток (перезалить крошечную текстуру) -
             // бесплатно при любом размере кисти. CPU: частичный перезапек rect (фолбэк).
+            // Лес — производное от биома (и от воды), а сюда приходит каждый штамп любой кисти.
+            // Слой считает в фоне один счёт за раз, частые просьбы схлопываются сами.
+            ForestLayer?.Changed();
             if (useGpuRenderer && gpuRenderer != null) { gpuRenderer.UpdateCells(touchedCells); return; }
             RebakeRegion(touchedCells);
         }

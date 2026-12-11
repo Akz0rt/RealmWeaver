@@ -28,6 +28,9 @@ namespace MountainHarness
             ForestTextureBytes();
             ForestStrokeLocalEqualsFull();
             ForestStrokeIsFastAndClean();
+
+            Console.WriteLine("Леса, шаг 2б — тайлы полога:");
+            ForestTilesCoverReach();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -307,12 +310,18 @@ namespace MountainHarness
                 var full = FreshForest(map, kind, water, land);
                 int diff = 0;
                 for (int k = 0; k < full.Tex.Length; k++) if (full.Tex[k] != w.Tex[k]) diff++;
+                for (int t = 0; t < full.TileActive.Length; t++) if (full.TileActive[t] != w.TileActive[t]) diff++;
                 worst = Math.Max(worst, diff);
             }
             Stroke(new Vector2(230, 200), 40, ForestKind.Pine); Step();     // лиственный → хвойный у стыка
             Stroke(new Vector2(300, 300), 30, ForestKind.None); Step();     // вырубка посреди хвойного
             Stroke(new Vector2(100, 100), 45, ForestKind.Jungle); Step();   // джунгли в лиственном
             Stroke(new Vector2(300, 300), 20, ForestKind.Leaf); Step();     // лиственный в вырубке
+            // Вырубка справа сверху, потом одна клетка леса у самого края тайла (x = 390…405, тайл
+            // слева кончается на x = 380): левый тайл обязан включиться только за счёт досягаемости.
+            for (int c = 0; c < kind.Length; c++) if (c % CellsPerSide >= 18 && c / CellsPerSide <= 10) kind[c] = 0;
+            Step();
+            kind[4 * CellsPerSide + 26] = (byte)ForestKind.Leaf; Step();
             // Озеро выросло: клетки стали водой, берег сдвинулся.
             land = LakeLand(new Vector2(120, 360), 80);
             for (int c = 0; c < kind.Length; c++)
@@ -321,7 +330,7 @@ namespace MountainHarness
                 if (!land(center)) { water[c] = true; kind[c] = 0; }
             }
             Step();
-            Check("лес: мазок под кистью = полный пересчёт, изменения — в рамке Dirty",
+            Check("лес: мазок под кистью = полный пересчёт (и текстура, и тайлы), изменения — в рамке Dirty",
                   worst == 0 && outside == 0 && notLocal == 0, $"байт расходится {worst}, вне рамки {outside}, не локальных {notLocal}");
         }
 
@@ -361,6 +370,32 @@ namespace MountainHarness
             double med = times[times.Count / 2];
             Check("лес: мазок по «стране» ≤ 4 мс и без мусора", local == times.Count && med <= 4.0 && bytes == 0,
                   $"медиана {med:F2} мс (макс {times[^1]:F2}), мусор {bytes} байт, локальных {local}/{times.Count}");
+        }
+    
+        /// <summary>Тайл рисуется ровно тогда, когда лес есть в нём или ближе TileReach (столько
+        /// шейдер видит от пикселя), и такие тайлы есть, и пустые — тоже. Мутанты: «запас 0» (у
+        /// края тайла опушка соседнего обрезалась бы), «рисовать все тайлы».</summary>
+        static void ForestTilesCoverReach()
+        {
+            var (map, kind, water, land) = ForestFixture();
+            // Пустая полоса справа: тайлы там должны выключиться.
+            for (int c = 0; c < kind.Length; c++) if (c % CellsPerSide >= 26) kind[c] = 0;
+            var w = FreshForest(map, kind, water, land);
+            int n = ForestWorld.TileCells, m = w.TileReach, bad = 0, on = 0, off = 0;
+            for (int ty = 0; ty < w.TilesY; ty++)
+                for (int tx = 0; tx < w.TilesX; tx++)
+                {
+                    bool any = false;
+                    for (int y = Math.Max(0, ty * n - m); y <= Math.Min(w.H - 1, (ty + 1) * n - 1 + m) && !any; y++)
+                        for (int x = Math.Max(0, tx * n - m); x <= Math.Min(w.W - 1, (tx + 1) * n - 1 + m); x++)
+                            if (w.Forest[y * w.W + x] != 0) { any = true; break; }
+                    bool got = w.TileActive[ty * w.TilesX + tx];
+                    if (got != any) bad++;
+                    if (got) on++; else off++;
+                }
+            bool reachOk = m * w.Cell >= ForestParams.Default.CanopyHeight + ForestParams.Default.CrownSize;
+            Check("лес: тайл рисуется, если лес в нём или ближе досягаемости шейдера",
+                  bad == 0 && on > 0 && off > 0 && reachOk, $"не тех тайлов {bad}, рисуется {on}, пустых {off}, досягаемость {m * w.Cell} ед.");
         }
     }
 }
