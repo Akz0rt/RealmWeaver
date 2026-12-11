@@ -1736,7 +1736,7 @@ namespace WorldGen.Rendering
         /// ожидания FinalizeLabels - через GpuMapRenderer.UpdateCells → PatchCellLabelFaceted (Task 6).
         /// Фикстура: сетка 5x5 (как в других само-тестах), рамка - океан, внутренний 3x3 - Grassland.
         /// Строит настоящий GpuMapRenderer (BuildAll), затем переводит центральную клетку (c=2,r=2) в
-        /// ForceOcean (как реальная water-кисть - см. CellOverrideService.ApplyWaterOverride) и вызывает
+        /// море (как реальная water-кисть - см. CellEdit.SetWater) и вызывает
         /// UpdateCells БЕЗ FinalizeLabels - глубинный пиксель этой клетки в _LabelTex должен немедленно
         /// показать isLand=false (B=0), что подтверждает реальный вызов PatchCellLabelFaceted и
         /// rect-загрузку на GPU-текстуру (не просто то, что категория пересчитывается где-то в памяти).</summary>
@@ -2077,11 +2077,11 @@ namespace WorldGen.Rendering
                 : "Self-Test Coastline Mask Matches Hard Categorization At Zero Smoothness: FAIL (IsLand mask disagrees with nearest-cell test somewhere on the grid)");
         }
 
-        /// <summary>Симулирует мазок кисти, меняющий WaterOverride соседней клетки (как
+        /// <summary>Симулирует мазок кисти, меняющий рельеф соседней клетки (как
         /// BrushSetWater/"Сила: вода" в редакторе), и перезапекает ТОЛЬКО маленький прямоугольник
         /// вокруг нее - как реальный RebakeAffectedCells. Проверяет, что IsLand-маска внутри этого
         /// прямоугольника отражает новое состояние без пересборки графа Corner (топология графа не
-        /// меняется от WaterOverride - меняется только то, какие клетки считаются водой при
+        /// меняется от рельефа - меняется только то, какие клетки считаются водой при
         /// трассировке, см. CoastlineContour.TraceSmoothedLoops) и без полного RebakeAll.</summary>
         [ContextMenu("Self-Test: Coastline Mask Updates Within Brush Dirty Rect")]
         public void SelfTestCoastlineMaskUpdatesWithBrushDirtyRect()
@@ -2975,7 +2975,7 @@ namespace WorldGen.Rendering
 
         /// <summary>
         /// Multi-source BFS по клеткам от берега (не-океанских клеток) вглубь океана - чисто
-        /// визуальное расстояние "как далеко от суши", НЕ elevation. EffectiveElevation у океанских
+        /// визуальное расстояние "как далеко от суши", НЕ elevation. Высота у океанских
         /// клеток почти всегда 0 (см. ElevationField.ApplyElevation), поэтому она не подходит для
         /// имитации "чем дальше от берега - тем глубже"; это расстояние - отдельная метрика для рендера.
         /// </summary>
@@ -3043,7 +3043,6 @@ namespace WorldGen.Rendering
             switch (displayMode)
             {
                 case MapDisplayMode.Biome:
-                    // cell.Biome уже пересчитан через CellOverrideService.RecomputeBiome при любом override.
                     return RegionColorPalette.GetBiomeColor(cell.Biome);
 
                 case MapDisplayMode.Combined:
