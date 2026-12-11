@@ -316,6 +316,7 @@ namespace WorldGen.Rendering.Forests
             material.SetFloat("_Shade", (float)p.ShadeHatching);
             material.SetFloat("_Crev", (float)p.CrownInk);
             material.SetFloat("_Var", (float)p.HueVariation);
+            material.SetFloat("_Mottle", (float)p.ForestMottle);
             material.SetFloat("_InkPx", (float)p.SilhouetteInkPx);
             material.SetFloat("_Fir", (float)p.PineFirShare);
             material.SetFloat("_Seed", p.WorldSeed);

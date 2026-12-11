@@ -36,7 +36,7 @@ Shader "WorldGen/ForestCanopy"
 
             Texture2D _ForestMap;
             float4 _MapOrigin;      // x, y — начало растра в ячейках мира; z, w — ширина и высота растра
-            float _Hc, _Cw, _Amp, _In, _Shade, _Crev, _Var, _InkPx, _Fir;
+            float _Hc, _Cw, _Amp, _In, _Shade, _Crev, _Var, _InkPx, _Fir, _Mottle;
             float _Seed;
             float _DepthLow, _DepthHigh, _MapZ;     // общая шкала глубины: MountainQuads.Depth(z, 0, _MapZ)
             float4 _Col[6];         // заливка по типу, sRGB
@@ -66,6 +66,24 @@ Shader "WorldGen/ForestCanopy"
                 return x;
             }
             float h01(int2 c, uint s) { return float(hsh(c, s)) / 4294967295.0; }
+
+            // Value noise на том же хэше, что кроны.
+            float vn(float2 p, uint s)
+            {
+                float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f); int2 a = int2(i);
+                return lerp(lerp(h01(a, s), h01(a + int2(1, 0), s), f.x),
+                            lerp(h01(a + int2(0, 1), s), h01(a + int2(1, 1), s), f.x), f.y);
+            }
+
+            // Пятна тона внутри массы леса (спека, дополнение 2026-12-11): крупные тёмные и светлые
+            // участки. g — точка ЗЕМЛИ, поэтому пятна не плывут при прокрутке и зуме. _Mottle = 0 — как раньше.
+            float3 mottle(float3 base, float3 shade, float2 g, uint seed)
+            {
+                float m = vn(g / 34.0, seed + 70u) * 0.65 + vn(g / 13.0, seed + 71u) * 0.35;
+                base = lerp(base, lerp(base, shade, 0.55), smoothstep(0.54, 0.70, m) * _Mottle);
+                base = lerp(base, base * 1.16 + float3(0.015, 0.025, 0.0), smoothstep(0.44, 0.28, m) * _Mottle);
+                return base;
+            }
 
             float4 fc(int2 i)
             {
@@ -188,7 +206,7 @@ Shader "WorldGen/ForestCanopy"
                 float3 col;
                 if (top > 0.0 && t > 0)
                 {
-                    float3 base = _Col[t].rgb * (1.0 + (h01(cid, seed + 7u) - 0.5) * _Var);
+                    float3 base = mottle(_Col[t].rgb * (1.0 + (h01(cid, seed + 7u) - 0.5) * _Var), _Dark[t].rgb, g, seed);
                     float3 c2 = base;
                     if (fnd == 1)
                     {
@@ -232,7 +250,7 @@ Shader "WorldGen/ForestCanopy"
                     }
                     if (fir == 1)
                     {
-                        float3 fb = _Col[2].rgb * 0.92;
+                        float3 fb = mottle(_Col[2].rgb * 0.92, _Dark[2].rgb, w + float2(0, hit), seed);
                         c2 = lerp(fb, _Dark[2].rgb, hatchL * step(0.0, bdx) * _Shade * 0.9);   // тень справа — штрихом
                         float epx = (1.0 - best) * bhh / px;
                         c2 = lerp(c2, ink, (1.0 - smoothstep(0.5, 1.4, epx)) * 0.85);        // контур ели

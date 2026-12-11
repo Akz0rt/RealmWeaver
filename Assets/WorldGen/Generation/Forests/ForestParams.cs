@@ -37,6 +37,7 @@ namespace WorldGen.Generation.Forests
         public double ShadeHatching = 0.7;
         public double CrownInk = 0.7;
         public double HueVariation = 0.1;
+        public double ForestMottle = 0.85;       // пятна тона внутри массы леса; 0 — ровный цвет
         public double SilhouetteInkPx = 1.6;
         public double ShoreMargin = 1.5;         // ближе к воде лес не растёт
         public double BiomeBlendWidth = 16;      // ширина перехода между типами леса

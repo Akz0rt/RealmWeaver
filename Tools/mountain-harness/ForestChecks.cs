@@ -36,6 +36,10 @@ namespace MountainHarness
             ForestTilesCoverReach();
 
             Console.WriteLine("Клетка — рельеф (упрощение свойств, шаг 1):");
+            Console.WriteLine("Лес — пятна тона:");
+            MottlePatches();
+            MottleShaderWiring();
+
             CellTerrainMatchesOldRules();
             CellEditPaintsBiomeAnywhere();
             CellEditWaterKeepsBiome();
@@ -1019,6 +1023,94 @@ namespace MountainHarness
             bool water = !CellEdit.SetMountain(w, true, 0.7f, 0.35f) && w.Terrain == CellTerrain.Sea;
             Check("клетка: горы поднимаются и стираются, биом остаётся, вода не трогается",
                   up && again && down && water && c.Biome == Biome.Savanna, $"{up} {again} {down} {water} {c.Biome}");
+        }
+    
+        // ── Пятна тона: копия vn/mottle из ForestCanopy.shader (тот же хэш hsh/h01) ──
+        static uint Hsh(int cx, int cy, uint s)
+        {
+            uint x = unchecked((uint)cx * 374761393u + (uint)cy * 668265263u + s * 1274126177u);
+            x = unchecked((x ^ (x >> 13)) * 1274126177u); x ^= x >> 16; x = unchecked(x * 2246822519u); x ^= x >> 13;
+            return x;
+        }
+        static float H01(int cx, int cy, uint s) => (float)(Hsh(cx, cy, s) / 4294967295.0);
+        static float Lerp(float a, float b, float t) => a + (b - a) * t;
+        static float Vn(float px, float py, uint s)
+        {
+            float ix = MathF.Floor(px), iy = MathF.Floor(py), fx = px - ix, fy = py - iy;
+            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); int ax = (int)ix, ay = (int)iy;
+            return Lerp(Lerp(H01(ax, ay, s), H01(ax + 1, ay, s), fx), Lerp(H01(ax, ay + 1, s), H01(ax + 1, ay + 1, s), fx), fy);
+        }
+        static float MottleM(float gx, float gy, uint seed) => Vn(gx / 34f, gy / 34f, seed + 70) * 0.65f + Vn(gx / 13f, gy / 13f, seed + 71) * 0.35f;
+        static float Smooth(float e0, float e1, float x) { float t = Math.Clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
+        static Vector3 Mottle(Vector3 b, Vector3 shade, float m, float k)
+        {
+            b = Vector3.Lerp(b, Vector3.Lerp(b, shade, 0.55f), Smooth(0.54f, 0.70f, m) * k);
+            b = Vector3.Lerp(b, b * 1.16f + new Vector3(0.015f, 0.025f, 0f), Smooth(0.44f, 0.28f, m) * k);
+            return b;
+        }
+
+        /// <summary>Лес 150×100 клеток: крупных (≥ 60 клеток) тёмных участков в среднем по 8 сидам
+        /// 3–6, и светлых тоже 3–6; при силе 0 цвет тот же бит в бит; пятна заметны
+        /// (тёмное ≥ 10 % темнее, светлое ≥ 8 % светлее). Мутанты: масштаб 34 → 8 (рябь вместо
+        /// пятен — участков много и мелких), «пятна выключены».</summary>
+        static void MottlePatches()
+        {
+            const int W = 150, Hh = 100;
+            var counts = new List<int>(); var dk = new List<int>(); var lt = new List<int>();
+            foreach (uint seed in new uint[] { 1, 7, 42, 99, 123, 777, 2024, 31337 })
+            {
+                var m = new float[W * Hh];
+                for (int y = 0; y < Hh; y++) for (int x = 0; x < W; x++) m[y * W + x] = MottleM(x + 0.5f + seed % 97, y + 0.5f, seed);
+                int big = 0;
+                foreach (bool dark in new[] { true, false })
+                {
+                    int before = big;
+                    var seen = new bool[W * Hh];
+                    for (int i = 0; i < W * Hh; i++)
+                    {
+                        if (seen[i] || !(dark ? m[i] > 0.62f : m[i] < 0.36f)) continue;
+                        int area = 0; var st = new Stack<int>(); st.Push(i); seen[i] = true;
+                        while (st.Count > 0)
+                        {
+                            int c = st.Pop(); area++; int cx = c % W, cy = c / W;
+                            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                            {
+                                int nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= Hh) continue;
+                                int n = ny * W + nx; if (seen[n] || !(dark ? m[n] > 0.62f : m[n] < 0.36f)) continue;
+                                seen[n] = true; st.Push(n);
+                            }
+                        }
+                        if (area >= 60) big++;
+                    }
+                    (dark ? dk : lt).Add(big - before);
+                }
+                counts.Add(big);
+            }
+            double avg = counts.Average(), avgD = dk.Average(), avgL = lt.Average();
+            var fill = new Vector3(0.36f, 0.42f, 0.25f); var shade = new Vector3(0.18f, 0.22f, 0.14f);
+            bool zero = true;
+            for (float mm = 0; mm <= 1; mm += 0.01f) zero &= Mottle(fill, shade, mm, 0f) == fill;
+            float darkL = Mottle(fill, shade, 0.75f, 0.85f).X / fill.X, lightL = Mottle(fill, shade, 0.2f, 0.85f).X / fill.X;
+            Check("лес: пятна тона — по 3–6 крупных тёмных и светлых участков на лес 150×100, при 0 цвет прежний, пятна заметны",
+                  avgD >= 3 && avgD <= 6 && avgL >= 3 && avgL <= 6 && zero && darkL <= 0.9f && lightL >= 1.08f,
+                  $"тёмных {avgD:F1} [{string.Join(",", dk)}], светлых {avgL:F1} [{string.Join(",", lt)}], ноль={zero}, тёмн={darkL:F2} светл={lightL:F2}");
+        }
+
+        /// <summary>Шейдер: пятна от ЗЕМЛИ (g у полога, w+(0,hit) у елей), а не от экрана, и ДО
+        /// штриховки — штрих и тушь поверх. Мутанты: «mottle от i.pos», «mottle после штриховки»,
+        /// «_Mottle не передаётся».</summary>
+        static void MottleShaderWiring()
+        {
+            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+            string sh = File.ReadAllText(Path.Combine(root, "Assets/WorldGen/Rendering/Forests/ForestCanopy.shader"));
+            string layer = File.ReadAllText(Path.Combine(root, "Assets/WorldGen/Rendering/Forests/ForestLayer.cs"));
+            int top = sh.IndexOf("_Dark[t].rgb, g, seed);"), topHatch = sh.IndexOf("hatchL * smoothstep(0.15, 0.45, sh)");
+            int fir = sh.IndexOf("_Dark[2].rgb, w + float2(0, hit), seed);"), firHatch = sh.IndexOf("hatchL * step(0.0, bdx)");
+            bool ok = top > 0 && topHatch > top && fir > 0 && firHatch > fir
+                      && sh.Contains("float m = vn(g / 34.0, seed + 70u) * 0.65 + vn(g / 13.0, seed + 71u) * 0.35;")
+                      && layer.Contains("SetFloat(\"_Mottle\", (float)p.ForestMottle)") && new ForestParams().ForestMottle == 0.85;
+            Check("лес: пятна в шейдере — от земли, до штриховки, сила 0,85 передаётся", ok,
+                  $"полог {top}/{topHatch}, ели {fir}/{firHatch}");
         }
     }
 }
