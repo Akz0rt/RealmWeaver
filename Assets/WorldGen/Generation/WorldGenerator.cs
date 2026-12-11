@@ -208,8 +208,12 @@ namespace WorldGen.Generation
         public static IEnumerator GenerateWorldStepped(
             GenerationParams p,
             Action<string, float> onProgress,
-            Action<List<VoronoiCell>, List<TemperatureEpicenter>, List<MoistureEpicenter>, List<River>> onComplete)
+            Action<List<VoronoiCell>, List<TemperatureEpicenter>, List<MoistureEpicenter>, List<River>> onComplete,
+            Action<Showcase.ShowcaseSnapshot> onStage = null,
+            Func<bool> cancelled = null)
         {
+            // onStage — снимки для показа на экране загрузки; cancelled — «Отмена» (генератор может идти
+            // в фоновом потоке: проверяем между этапами и выходим без onComplete).
             // --- Step 1/6: Генерация высот ---
             onProgress?.Invoke("Генерация высот", 0f / 5f);
             var points = PoissonDiskSampling.Generate(p.Width, p.Height, p.MinPointDistance, p.Seed);
@@ -231,7 +235,16 @@ namespace WorldGen.Generation
                                                           coastRoughness: p.CoastRoughness, coastRoughnessFrequency: p.CoastRoughnessFrequency,
                                                           continentCenterJitter: p.ContinentCenterJitter, borderWaterMargin: p.BorderWaterMargin);
             IslandShapeAssigner.AssignWaterCorners(corners, islandShapeGen, p.SeaLevel);
+            if (onStage != null)
+            {
+                var first = Showcase.ShowcaseSnapshot.Capture(Showcase.ShowcaseStage.Land, cells, corners, null, p.BaseTemperature);
+                first.RasterW = Showcase.ShowcaseSnapshot.SheetRasterWidth;
+                first.RasterH = Math.Max(1, (int)Math.Round(first.RasterW * p.Height / p.Width));
+                first.Raster = Showcase.ShowcaseFrames.RasterCellIds(cells, p.Width, p.Height, first.RasterW, first.RasterH);
+                onStage(first);
+            }
             yield return null;
+            if (cancelled?.Invoke() == true) yield break;
 
             // --- Step 2/6: Океаны и озёра ---
             onProgress?.Invoke("Океаны и озёра", 1f / 5f);
@@ -243,7 +256,9 @@ namespace WorldGen.Generation
             ElevationField.ApplyElevation(corners, p.ElevationCoastWeight, p.ElevationNoiseWeight,
                                             p.Seed, p.ElevationNoiseFrequency, p.ElevationNoiseOctaves);
             ValueRedistributor.RedistributeElevation(corners);
+            onStage?.Invoke(Showcase.ShowcaseSnapshot.Capture(Showcase.ShowcaseStage.Water, cells, corners, null, p.BaseTemperature));
             yield return null;
+            if (cancelled?.Invoke() == true) yield break;
 
             // --- Step 3/6: Температура и влажность ---
             onProgress?.Invoke("Температура и влажность", 2f / 5f);
@@ -258,14 +273,18 @@ namespace WorldGen.Generation
             // Temperature moved up from its original end-of-pipeline position in GenerateWorld --
             // safe reordering, see method doc comment above.
             var temperatureEpicenters = GenerateRandomEpicenters(p);
+            onStage?.Invoke(Showcase.ShowcaseSnapshot.Capture(Showcase.ShowcaseStage.Climate, cells, corners, temperatureEpicenters, p.BaseTemperature));
             yield return null;
+            if (cancelled?.Invoke() == true) yield break;
 
             // --- Step 4/6: Расчёт биомов ---
             onProgress?.Invoke("Расчёт биомов", 3f / 5f);
             CellClimateAverager.ApplyToCells(cells, corners, p.ElevationContrast);
             RegenerateTemperature(cells, p, temperatureEpicenters);            // температура ДО классификации
             CellTerrainRules.FinalizeGenerated(cells);
+            onStage?.Invoke(Showcase.ShowcaseSnapshot.Capture(Showcase.ShowcaseStage.Biomes, cells, corners, null, p.BaseTemperature));
             yield return null;
+            if (cancelled?.Invoke() == true) yield break;
 
             onComplete?.Invoke(cells, temperatureEpicenters, moistureEpicenters, rivers);
         }

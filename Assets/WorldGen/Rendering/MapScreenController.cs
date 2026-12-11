@@ -65,6 +65,17 @@ namespace WorldGen.Rendering
         public BattleGridScreen battleGridScreen;
 
         Coroutine activeGeneration;
+        GenerationRun currentRun;
+
+        /// <summary>Один запуск создания мира: очередь действий из потока генератора в главный и флаг
+        /// отмены. Отменённый запуск никто больше не разбирает — его поздние снимки пропадают вместе с ним.</summary>
+        sealed class GenerationRun
+        {
+            public readonly System.Collections.Concurrent.ConcurrentQueue<System.Action> Queue =
+                new System.Collections.Concurrent.ConcurrentQueue<System.Action>();
+            public volatile bool Cancelled;
+            public void Drain() { while (Queue.TryDequeue(out var a)) a(); }
+        }
         PoiData editingPoi;
         InteriorData editingDungeon;
         // Ц2: the TOWN interior a currently-open BUILDING interior was drilled into from, or null when
@@ -1318,13 +1329,60 @@ namespace WorldGen.Rendering
         {
             RefreshScreenStateForGenerating();
 
+            // Генератор — чистый C#: считаем его в фоновом потоке, а главный поток каждый кадр рисует
+            // лист экрана загрузки (показ стадий). Из потока — только в очередь: ни одного объекта Unity.
+            var run = new GenerationRun();
+            currentRun = run;
+            var sheet = progressScreen != null ? progressScreen.Sheet : null;
+            var pacer = new WorldGen.Generation.Showcase.ShowcasePacer();
+            WorldGen.Generation.Showcase.ShowcaseSnapshot last = null;
             List<VoronoiCell> generatedCells = null;
-            yield return WorldGenerator.GenerateWorldStepped(genParams,
-                (label, frac) => progressScreen.SetStep(label, frac),
-                (cells, tempEpicenters, moistureEpicenters, rivers) => generatedCells = cells);
+            var theme = mapRenderer.paletteTheme;
+
+            var task = System.Threading.Tasks.Task.Run(() =>
+            {
+                var e = WorldGenerator.GenerateWorldStepped(genParams,
+                    (label, frac) => run.Queue.Enqueue(() => progressScreen.SetStep(label, frac)),
+                    (cells, tempEpicenters, moistureEpicenters, rivers) => run.Queue.Enqueue(() => generatedCells = cells),
+                    snap => run.Queue.Enqueue(() =>
+                    {
+                        if (snap.Raster != null) sheet?.Begin(snap.Raster, snap.RasterW, snap.RasterH, theme);
+                        pacer.Arrive(snap, Time.unscaledTime);
+                        last = snap;
+                    }),
+                    () => run.Cancelled);
+                while (e.MoveNext()) { }
+            });
+
+            while (!task.IsCompleted) { run.Drain(); sheet?.Tick(pacer, Time.unscaledTime); yield return null; }
+            run.Drain();
+
+            if (task.IsFaulted || generatedCells == null)
+            {
+                // ошибка в потоке: не зависаем на экране загрузки — выходим, как при отмене
+                if (task.Exception != null) Debug.LogException(task.Exception);
+                sheet?.Clear();
+                currentRun = null;
+                activeGeneration = null;
+                RefreshScreenState();
+                yield break;
+            }
+
+            // Последний этап «берег» рисуется, пока идёт отрисовка карты (она в главном потоке, кусками).
+            if (last != null) pacer.Arrive(last.As(WorldGen.Generation.Showcase.ShowcaseStage.Coast), Time.unscaledTime);
 
             mapRenderer.PrepareLoadFromCells(generatedCells, genParams);
-            yield return mapRenderer.RebakeAllStepped(bakeFrac => progressScreen.SetStep("Отрисовка карты", (5f + bakeFrac) / 6f));
+            yield return mapRenderer.RebakeAllStepped(bakeFrac =>
+            {
+                progressScreen.SetStep("Отрисовка карты", (5f + bakeFrac) / 6f);
+                sheet?.Tick(pacer, Time.unscaledTime);
+            });
+
+            // Экран не закрывается, пока показ не доиграл (каждый этап — не меньше секунды).
+            pacer.MarkFinished(Time.unscaledTime);
+            while (last != null && !pacer.Done(Time.unscaledTime)) { sheet?.Tick(pacer, Time.unscaledTime); yield return null; }
+            sheet?.Clear();
+            currentRun = null;
 
             // THE OTHER DOOR INTO STEP 4'S COLLISION, and it is the one ProjectMenuBar's bracket cannot
             // reach. The next line raises OnWorldRegenerated, which reaches this class's own handler and
@@ -1400,6 +1458,9 @@ namespace WorldGen.Rendering
         void CancelGeneration()
         {
             if (activeGeneration == null) return;
+            if (currentRun != null) currentRun.Cancelled = true;   // поток выйдет на ближайшей границе этапа
+            currentRun = null;
+            progressScreen?.Sheet?.Clear();
             StopCoroutine(activeGeneration);
             activeGeneration = null;
             RefreshScreenState();

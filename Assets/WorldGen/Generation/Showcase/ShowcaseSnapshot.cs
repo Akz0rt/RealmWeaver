@@ -25,6 +25,18 @@ namespace WorldGen.Generation.Showcase
         /// <summary>Фактура холмов (ReliefDecor.HeightOf).</summary>
         public float[] Relief;
 
+        /// <summary>Растр листа «пиксель → cell.Id» (строка 0 = низ карты) — только в первом снимке,
+        /// считается в потоке генератора, чтобы не грузить главный поток.</summary>
+        public int[] Raster;
+        public int RasterW, RasterH;
+        public const int SheetRasterWidth = 512;
+
+        /// <summary>Копия снимка с другим этапом (данные общие — снимки не меняются после создания).</summary>
+        public ShowcaseSnapshot As(ShowcaseStage stage) => new ShowcaseSnapshot
+        {
+            Stage = stage, Water = Water, Reveal = Reveal, Warmth = Warmth, Moisture = Moisture, Biome = Biome, Relief = Relief
+        };
+
         public static ShowcaseSnapshot Capture(ShowcaseStage stage, IReadOnlyList<VoronoiCell> cells, IReadOnlyList<Corner> corners,
             IReadOnlyList<TemperatureEpicenter> tempEpicenters, float baseTemperature)
         {
