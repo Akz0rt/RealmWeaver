@@ -26,14 +26,10 @@ namespace WorldGen.Rendering.Mountains
     /// который ДМ прислал: у него 4.9 % пикселей темнее 110, и столько же выходит при жирности
     /// 0,55·R и черноте 0,95. Совпадение проверено и картинкой, и числом.
     ///
-    /// ТРИ МЕСТА, ГДЕ СЛОЙ МОГ БЫ ЗАВИСНУТЬ, и что с ними сделано.
-    /// 1. Счёт геометрии — в фоне, как и раньше.
-    /// 2. Сборка меша была НА ГЛАВНОМ потоке. Теперь массивы вершин собираются там же, в фоне, а
-    ///    на главном остаётся одна заливка в Mesh: обращаться к живому движку из фона нельзя, а
-    ///    складывать Vector3 в список — можно.
-    /// 3. Отмена пересчитывала ВСЕ массивы заново. Теперь посчитанное лежит в кэше по массивам:
-    ///    ключ — набор клеток куска, и пересчитывается только тот кусок, чей набор изменился. Отмена
-    ///    мазка трогает один-два массива из десятков.
+    /// Горы v2 (docs/mountains-v2-spec.txt): одна маска на весь мир, расстановка по полю
+    /// расстояний, каждая гора — прямоугольник из атласа (MountainWorld → MountainQuads). Под кистью
+    /// считается только окрестность мазка, в фоне и без мусора; когда рука замерла — полный пересчёт.
+    /// Меш поделён на тайлы 64×64, и в видеокарту уходят только тайлы с изменившимися горами.
     /// </summary>
     public class MountainLayer : MonoBehaviour
     {
@@ -42,8 +38,6 @@ namespace WorldGen.Rendering.Mountains
         public WorldMapRenderer mapRenderer;
 
         [Header("Слой")]
-        [Tooltip("Высота слоя над плоскостью карты. Берег 0.3, превью реки 0.45.")]
-        public float layerY = 0.6f;
         [Tooltip("Показывать ли слой.")]
         public bool visible = true;
         [Tooltip("Горы только по суше (решение ДМ). Снять — можно рисовать и по воде.")]
@@ -69,11 +63,6 @@ namespace WorldGen.Rendering.Mountains
         /// и «что нарисовано» не разъехались.</summary>
         public const float MountainElevation = 0.5f;
 
-        /// <summary>Временный переключатель шага 3: true — прежние горы (контуры, заливка, линия),
-        /// false — горы v2 (расстановка по полю расстояний + атлас). Ставит его пункт меню
-        /// редактора «RealmWeaver → Горы: старый путь»; в сборке всегда v2. Уходит на шаге 4.</summary>
-        public static bool LegacyPath;
-
         const string AtlasShader = "WorldGen/MountainAtlas";
         const string AtlasResource = "Mountains/mountain-atlas";
 
@@ -81,97 +70,16 @@ namespace WorldGen.Rendering.Mountains
         Texture2D atlasTexture;
 
         Transform container;
-        Material material;
-        MeshFilter body;
 
-        List<MountainShape> lastShapes;      // последний рисунок — чтобы пересобирать меш без счёта
-        readonly MountainMeshData meshData = new MountainMeshData();
         Task<Batch> pending;
         bool queued;                 // правка пришла, пока считали: пересчитать сразу после
-        MapPaletteTheme computingTheme;   // палитра, с которой ушёл в фон текущий счёт
         float rebuildAt = -1f;
 
-        // Кэш посчитанных массивов: ключ — набор клеток куска. Пересчитывается только изменившееся.
-        readonly Dictionary<ulong, List<MountainShape>> cache = new Dictionary<ulong, List<MountainShape>>();
-        string cacheSignature;
-
-        /// <summary>Итог одного пересчёта: и геометрия, и готовые массивы меша.</summary>
+        /// <summary>Итог одного пересчёта. Сам ответ лежит в движке (MountainWorld.DirtyTiles);
+        /// Reset — растр построен заново (новая карта), тайлы надо завести с нуля.</summary>
         sealed class Batch
         {
-            // Горы v2: сам ответ лежит в движке (MountainWorld.DirtyTiles); Reset — новая карта.
-            public bool V2;
             public bool Reset;
-
-            public List<MountainShape> Shapes;
-            public MountainMeshData Data;
-            public Dictionary<ulong, List<MountainShape>> Cache;
-        }
-
-        /// <summary>Один связный кусок гор: набор многоугольников клеток и ключ этого набора.</summary>
-        struct Massif
-        {
-            public ulong Key;
-            public List<IReadOnlyList<Vec2>> Polygons;
-        }
-
-        // ── что рисовать: массивы из клеток карты ───────────────────────────────────────────────
-
-        /// <summary>
-        /// Снимок массивов на главном потоке: список многоугольников клеток по каждому связному
-        /// куску. Именно снимок, а не ссылки на клетки, — считать будут в фоне, а клетки правит
-        /// кисть.
-        ///
-        /// Заодно считается КЛЮЧ куска — свёртка номеров его клеток, не зависящая от порядка. По
-        /// нему кусок узнаётся в кэше: отмена мазка меняет набор клеток одного-двух кусков, а
-        /// остальные достаются готовыми. Раньше отмена пересчитывала всё и на большой карте
-        /// подвисала.
-        /// </summary>
-        List<Massif> SnapshotMassifs()
-        {
-            var result = new List<Massif>();
-            var renderer = Renderer();
-            var cells = renderer != null ? renderer.Cells : null;
-            if (cells == null || cells.Count == 0) return result;
-
-            // Карту «номер → клетка» НЕ строим свою: она уже есть у рендера и живёт ровно столько
-            // же (cellById пересчитывается вместе с клетками). Свой словарь на двадцать тысяч
-            // клеток заводился на КАЖДЫЙ счёт, а под кистью счёт идёт непрерывно — это был чистый
-            // мусор на главном потоке, то есть заминки.
-            var mountainIds = scratchMountainIds;
-            mountainIds.Clear();
-            foreach (var cell in cells)
-            {
-                if (cell.EffectiveIsOcean || cell.EffectiveIsLake) continue;
-                if (cell.EffectiveElevation < MountainElevation) continue;
-                if (cell.Polygon == null || cell.Polygon.Count < 3) continue;
-                mountainIds.Add(cell.Id);
-            }
-            if (mountainIds.Count == 0) return result;
-
-            foreach (var piece in ReliefMassifs.Split(mountainIds, id => renderer.GetCellById(id)?.NeighborIds))
-            {
-                var polygons = new List<IReadOnlyList<Vec2>>(piece.Count);
-                ulong key = 1469598103934665603ul;
-                foreach (int id in piece)
-                {
-                    var cell = renderer.GetCellById(id);
-                    if (cell == null) continue;
-                    polygons.Add(cell.Polygon);
-                    key ^= Mix((ulong)id);   // XOR — свёртка не зависит от порядка обхода
-                }
-                if (polygons.Count > 0) result.Add(new Massif { Key = key, Polygons = polygons });
-            }
-            return result;
-        }
-
-        static ulong Mix(ulong v)
-        {
-            unchecked
-            {
-                v ^= v >> 33; v *= 0xff51afd7ed558ccdul;
-                v ^= v >> 33; v *= 0xc4ceb9fe1a85ec53ul;
-                return v ^ (v >> 33);
-            }
         }
 
         public void SetVisible(bool value)
@@ -209,60 +117,7 @@ namespace WorldGen.Rendering.Mountains
             StartCompute();
         }
 
-        void StartCompute()
-        {
-            if (!LegacyPath) { StartComputeV2(); return; }
-            var snapshot = SnapshotMassifs();
-            var settings = BuildSettings();
-            var style = Style();
-            // Какой палитрой красим ИМЕННО этот счёт. Нужно потому, что краски уезжают в фон вместе
-            // со стилем, а палитру ДМ волен сменить, пока считается: без этого слой доложил бы, что
-            // покрашен новой палитрой, будучи покрашен старой (см. Apply).
-            computingTheme = Theme();
-            string signature = GeometrySignature();
-            if (signature != cacheSignature) { cache.Clear(); cacheSignature = signature; }
-            var known = new Dictionary<ulong, List<MountainShape>>(cache);
-
-            if (!Application.isPlaying)
-            {
-                pending = null;
-                Apply(Compute(snapshot, settings, style, known, NextBuffer()));
-                return;
-            }
-
-            var buffer = NextBuffer();
-            pending = Task.Run(() => Compute(snapshot, settings, style, known, buffer));
-        }
-
-        /// <summary>
-        /// Буфер под массивы меша для очередного счёта. Их ДВА, и они чередуются.
-        ///
-        /// Раньше здесь стояло `new MountainMeshData()` на каждый счёт — и это сводило на нет всю
-        /// бережливость самого класса («Clear вместо new», см. его же комментарий). Списки у большой
-        /// карты вырастают в десятки мегабайт, а за один мазок счётов набегают десятки: получалась
-        /// прямая дорога к сборке мусора посреди мазка, то есть к тем самым заминкам. Замер на
-        /// стране 480×480: пять раскладок в переиспользуемые списки — 180 мс и ни одной сборки
-        /// мусора, в свежие — 305 мс и три сборки нулевого поколения.
-        ///
-        /// Почему два, а не один. Один был бы безопасен и сегодня: заливка в меш идёт синхронно
-        /// внутри Apply, и следующий счёт стартует уже после неё. Но это совпадение, а не правило, —
-        /// сделай кто-нибудь заливку отложенной, и общий список порвался бы посередине. Второй
-        /// буфер стоит ничего и снимает вопрос.
-        /// </summary>
-        MountainMeshData NextBuffer()
-        {
-            bufferFlip = !bufferFlip;
-            var buffer = bufferFlip ? bufferA : bufferB;
-            return buffer;
-        }
-
-        readonly MountainMeshData bufferA = new MountainMeshData();
-        readonly MountainMeshData bufferB = new MountainMeshData();
-        bool bufferFlip;
-
-        /// <summary>Список горных клеток. Переиспользуется по той же причине, что и буферы меша:
-        /// он живёт ровно до конца снимка, а заводился на каждый счёт.</summary>
-        readonly List<int> scratchMountainIds = new List<int>();
+        void StartCompute() => StartComputeV2();
 
         /// <summary>Просит пересчёт «попозже». Нужен ползункам: ДМ ведёт ползунок, значение меняется
         /// на каждый пиксель, а полный пересчёт стоит десятки миллисекунд — считать столько раз
@@ -283,7 +138,7 @@ namespace WorldGen.Rendering.Mountains
                 Rebuild();
             }
 
-            if (fullAt > 0f && pending == null && !queued && !LegacyPath && Time.realtimeSinceStartup >= fullAt)
+            if (fullAt > 0f && pending == null && !queued && Time.realtimeSinceStartup >= fullAt)
             {
                 fullAt = -1f;
                 StartComputeV2(forceFull: true);
@@ -305,99 +160,19 @@ namespace WorldGen.Rendering.Mountains
             // сделанному честно, и отстать может самое большее на одну правку — а следом за ним тут
             // же стартует счёт по свежему снимку (queued ниже). Показ, отставший на мазок-другой,
             // глазу незаметен; показ, которого нет вовсе, — это и была болезнь.
-            //
-            // И ещё: именно Apply кладёт в кэш посчитанные массивы. Выброшенный ответ уносил кэш с
-            // собой, и следующий счёт начинал с нуля — то есть выброс стоил не только показа, но и
-            // вчетверо-впятеро большей цены каждого следующего счёта.
             if (!finished.IsCanceled) Apply(finished.Result);
 
             // Правки, пришедшие пока считали, ждали своей очереди — теперь их черёд.
             if (queued) { queued = false; StartCompute(); }
         }
 
-        /// <summary>
-        /// Считается ЦЕЛИКОМ без обращений к живому движку — за этим и держится чистый слой, и
-        /// поэтому же это можно звать из фона. Vector3 и Color32 здесь только складываются в
-        /// списки: они обычные структуры.
-        /// </summary>
-        static Batch Compute(List<Massif> massifs, MountainSettings settings, MountainPaintStyle style,
-                             Dictionary<ulong, List<MountainShape>> known, MountainMeshData buffer)
-        {
-            var shapes = new List<MountainShape>();
-            var fresh = new Dictionary<ulong, List<MountainShape>>(massifs.Count);
-
-            foreach (var massif in massifs)
-            {
-                if (fresh.ContainsKey(massif.Key)) continue;   // два куска с одним набором клеток — один и тот же
-
-                if (!known.TryGetValue(massif.Key, out var piece))
-                {
-                    piece = new List<MountainShape>();
-                    // Шаг сетки берётся по горе: кисти, по чьей ширине его раньше подбирали, у
-                    // массива из клеток нет вовсе.
-                    float cell = MountainMask.ChooseCell(settings.Radius, settings.Radius);
-                    var mask = MountainMask.FromPolygons(massif.Polygons, cell);
-                    if (mask != null)
-                    {
-                        mask.Smooth(Mathf.RoundToInt(MountainSettings.MaskSmoothing / mask.Cell));
-                        // Подрезка по суше — ПОСЛЕ сглаживания: иначе сглаживание вернуло бы массу
-                        // за кромку воды, и хребет снова полез бы в море.
-                        if (settings.IsLand != null) mask.ClipToLand(settings.IsLand);
-                        piece.AddRange(MountainGeometry.BuildFromMask(mask, settings, out _));
-                    }
-                }
-                fresh[massif.Key] = piece;
-                shapes.AddRange(piece);
-            }
-
-            // Порядок маляра — ОБЩИЙ: гора южного массива обязана закрывать гору северного, даже
-            // если они разные. Поэтому сортировка идёт после склейки всех кусков, а не внутри.
-            MountainGeometry.SortForPainting(shapes);
-            MountainMeshBuilder.BuildData(buffer, shapes, style, settings.Profile(), settings.Radius);
-            return new Batch { Shapes = shapes, Data = buffer, Cache = fresh };
-        }
-
         void Apply(Batch batch)
         {
-            if (batch == null) return;
-            if (batch.V2) { ApplyV2(batch); return; }
-            if (!LegacyPath) return;   // опоздавший ответ прежнего пути после переключения
-            lastShapes = batch.Shapes;
-            if (batch.Cache != null)
-            {
-                cache.Clear();
-                foreach (var pair in batch.Cache) cache[pair.Key] = pair.Value;
-            }
-
-            EnsureContainer();
-            if (body == null) return;
-            MountainMeshBuilder.Upload(body.sharedMesh, batch.Data);
-
-            // Пришедший из фона рисунок покрашен палитрой, какая была на СТАРТЕ счёта. Говорим об
-            // этом честно и тут же спрашиваем, не сменилась ли она за это время: смена палитры
-            // перекрашивает по lastShapes, и без этих двух строк ответ, приехавший следом, вернул бы
-            // прежние тона — да ещё и уверил бы слой, что всё в порядке. Окно было и раньше, но
-            // узкое; со счётом под кистью оно открыто почти всё время мазка.
-            paintedWith = computingTheme;
-            RepaintIfPaletteChanged();
+            if (batch != null) ApplyV2(batch);
         }
 
-        /// <summary>
-        /// Перекрасить, НЕ пересчитывая геометрию. Числа туши — дело стиля, а полный счёт большого
-        /// массива стоит четверть секунды: ползунок черноты иначе дёргался бы вместо того, чтобы
-        /// ехать. Сборка массивов меша при этом всё равно нужна, но она в разы дешевле счёта.
-        /// </summary>
-        public void Repaint()
-        {
-            if (!LegacyPath) { PaintAtlasMaterial(); return; }
-            if (lastShapes == null || lastShapes.Count == 0) return;
-            EnsureContainer();
-            if (body == null) return;
-
-            var settings = BuildSettings();
-            MountainMeshBuilder.BuildData(meshData, lastShapes, Style(), settings.Profile(), settings.Radius);
-            MountainMeshBuilder.Upload(body.sharedMesh, meshData);
-        }
+        /// <summary>Перекрасить, НЕ пересчитывая геометрию: краски у гор v2 живут в материале.</summary>
+        public void Repaint() => PaintAtlasMaterial();
 
         /// <summary>Палитра, которой покрашен нынешний рисунок. Чтобы перекрашивать РОВНО при её
         /// смене, а не на каждой перепечке карты.</summary>
@@ -406,13 +181,10 @@ namespace WorldGen.Rendering.Mountains
         /// <summary>
         /// Перекрасить, если ДМ сменил палитру карты, — иначе не делать ничего.
         ///
-        /// Нужно потому, что с 17 августа тело залито тонами ПАЛИТРЫ (MtnL/MtnS), а палитра
-        /// применяется перепечкой карты, до которой слою гор дела нет: высота клеток от неё не
-        /// меняется, пересчёта никто не просит, и горы остались бы в тонах прежней палитры до
-        /// первой правки рельефа. Тушь этой болезнью не болела — у неё своя чернота.
-        ///
-        /// Сравнение с прошлой палитрой здесь не для красоты: перепечка идёт и от смены режима
-        /// показа, и от правок, а перекраска большой карты стоит сборки всех массивов меша.
+        /// Нужно потому, что тело гор залито тонами ПАЛИТРЫ (MtnL/MtnS), а палитра применяется
+        /// перепечкой карты, до которой слою гор дела нет: высота клеток от неё не меняется,
+        /// пересчёта никто не просит, и горы остались бы в тонах прежней палитры до первой правки
+        /// рельефа. Тушь этой болезнью не болела — у неё своя чернота.
         /// </summary>
         public void RepaintIfPaletteChanged()
         {
@@ -423,73 +195,16 @@ namespace WorldGen.Rendering.Mountains
         }
 
         /// <summary>Сколько всего вышло в последнем рисунке — чтобы можно было сказать вслух, во что
-        /// он обошёлся, и заметить, что крошка упёрлась в потолок.</summary>
-        public string LastCost()
-        {
-            if (!LegacyPath) return world == null ? "горы v2: ещё не считались"
-                : $"горы v2: гор {world.MountainCount}, тайлов {world.TileCount}, последний пересчёт {(world.LastWasLocal ? "под кистью" : "полный")}";
-            var data = meshData;
-            return $"гор {data.Mountains}, вершин {data.Verts.Count}, треугольников {data.Tris.Count / 3}, "
-                 + $"крошки {data.GritMarks}{(data.GritCapped ? " (упёрлась в потолок)" : "")}";
-        }
+        /// он обошёлся.</summary>
+        public string LastCost() => world == null ? "горы: ещё не считались"
+            : $"гор {world.MountainCount}, тайлов {world.TileCount}, последний пересчёт {(world.LastWasLocal ? "под кистью" : "полный")}";
 
-        /// <summary>
-        /// Стиль на один пересчёт. Собирается на ГЛАВНОМ потоке, и это существенно: и краски палитры,
-        /// и признак линейного пространства — вопросы к живому движку, а раскладка идёт в фоне.
-        ///
-        /// Заливка берёт горные тона ПАЛИТРЫ КАРТЫ (MtnL светлый, MtnS теневой), поэтому горы
-        /// остаются в тон своей карте на любой из палитр. Тушь, наоборот, от палитры не зависит
-        /// вовсе — у неё своя чернота (см. MountainPaintStyle.DefaultInk).
-        /// </summary>
-        MountainPaintStyle Style() => new MountainPaintStyle
-        {
-            Ink = MountainPaintStyle.ForVertex(MountainPaintStyle.DefaultInk),
-            FillLight = MapPalette.GetSlotColor(Theme(), PaletteSlot.MtnL),
-            FillDark = MapPalette.GetSlotColor(Theme(), PaletteSlot.MtnS),
-            LinearVertex = MountainPaintStyle.IsLinear,
-            OnLand = onlyOnLand ? Renderer()?.BuildLandProbe() : null,
-            TierCount = MountainSettings.Tiers,
-            LayerY = layerY,
-        };
-
-        /// <summary>Настройки для одного пересчёта. Признак суши берётся СНИМКОМ здесь, на главном
-        /// потоке: считать будут в фоне, а спрашивать живую карту оттуда нельзя.</summary>
-        MountainSettings BuildSettings() => new MountainSettings
-        {
-            IsLand = onlyOnLand ? Renderer()?.BuildLandProbe() : null,
-        };
-
-        /// <summary>
-        /// Отпечаток настроек, от которых зависит ГЕОМЕТРИЯ. Кэш массивов держится на нём: сдвинул
-        /// ДМ радиус — весь кэш недействителен, потому что от радиуса зависит и маска, и оси, и
-        /// звенья. Числа туши сюда не входят намеренно: они меняют только краску, и пересчитывать
-        /// ради них нечего.
-        ///
-        /// Признак суши в отпечаток не попадает, и это оговорка, а не недосмотр: правка воды идёт
-        /// через LandChanged, который роняет снимок и просит пересчёт, а вот КЭШ он не роняет.
-        /// Поэтому воду учитываем отдельным номером снимка.
-        /// </summary>
-        string GeometrySignature() => $"{onlyOnLand}|{LandStamp()}";
-
-        /// <summary>Номер снимка суши. Меняется вместе с водой, поэтому кэш массивов от неё зависит
-        /// честно, без сравнения самих снимков.</summary>
+        /// <summary>Номер снимка суши: растёт с каждой правкой воды (WorldMapRenderer.LandChanged).
+        /// Сменился — движок перечитывает сушу целиком.</summary>
         int landStamp;
         public void LandSnapshotChanged() => landStamp++;
-        int LandStamp() => landStamp;
 
         // ── горы v2: весь мир сразу, пересчёт под кистью (MountainWorld) ───────────────────────
-
-        /// <summary>Переключатель «старые / новые горы» сменился: сносим слой целиком и считаем
-        /// заново. Зовёт пункт меню редактора.</summary>
-        public void PathChanged()
-        {
-            if (container != null) KillContainer(container);
-            container = null; body = null;
-            tileFilters = null;
-            cache.Clear(); cacheSignature = null; lastShapes = null;
-            worldCells = null; worldLandSignature = null;
-            Rebuild();
-        }
 
         // Движок трогает только фоновый счёт, а между счётами — Apply на главном потоке: счёт всегда
         // один за раз (pending), поэтому делить его не с кем.
@@ -498,11 +213,12 @@ namespace WorldGen.Rendering.Mountains
         int worldCellCount;
         object worldFirstPolygon, worldLastPolygon;
         float worldMapHeight;
-        string worldLandSignature;
+        int worldLandStamp = -1;
+        bool worldOnlyOnLand;
         bool[] inputSnapshot;       // флаги «клетка — гора»: пишет главный поток, копирует фон
         bool[] waterSnapshot;       // флаги «клетка — вода»: по ним движок замечает отвоёванную сушу
         MeshFilter[] tileFilters;
-        readonly Batch worldBatch = new Batch { V2 = true };
+        readonly Batch worldBatch = new Batch();
         float fullAt = -1f;         // когда рука замерла — полный пересчёт и тихая замена
 
         /// <summary>Сколько ждать после последнего мазка до полного пересчёта.</summary>
@@ -512,7 +228,6 @@ namespace WorldGen.Rendering.Mountains
         /// полный пересчёт гор сразу, с перечитанной сушей, вместо ожидания паузы.</summary>
         public void StrokeEnded()
         {
-            if (LegacyPath) return;
             if (!Application.isPlaying) { Rebuild(); return; }
             fullAt = Time.realtimeSinceStartup;
         }
@@ -543,9 +258,9 @@ namespace WorldGen.Rendering.Mountains
                 waterSnapshot = new bool[cells.Count];
             }
 
-            string landSignature = GeometrySignature();
-            bool landChanged = reset || landSignature != worldLandSignature;
-            worldLandSignature = landSignature;
+            bool landChanged = reset || landStamp != worldLandStamp || onlyOnLand != worldOnlyOnLand;
+            worldLandStamp = landStamp;
+            worldOnlyOnLand = onlyOnLand;
             // Проверка суши — на КАЖДЫЙ пересчёт, а не только по сигналу «суша поменялась»: такого
             // сигнала приложение не шлёт, а кисть гор сама засыпает море сушей. Со снимком,
             // взятым раз навсегда, горы на новой суше срезались как «в воде» (ошибка ДМ
@@ -588,7 +303,6 @@ namespace WorldGen.Rendering.Mountains
 
         void ApplyV2(Batch batch)
         {
-            if (LegacyPath) return;   // опоздавший ответ после переключения на прежний путь
             EnsureContainer();
             if (container == null || !EnsureAtlasMaterial()) return;
 
@@ -672,9 +386,12 @@ namespace WorldGen.Rendering.Mountains
             var theme = Theme();
             atlasMaterial.SetVector("_Light", Srgb(MapPalette.GetSlotColor(theme, PaletteSlot.MtnL)));
             atlasMaterial.SetVector("_Dark", Srgb(MapPalette.GetSlotColor(theme, PaletteSlot.MtnS)));
-            atlasMaterial.SetVector("_Ink", Srgb(MountainPaintStyle.DefaultInk));
+            atlasMaterial.SetVector("_Ink", Srgb(Ink));
             paintedWith = theme;
         }
+
+        /// <summary>Чернота туши. От палитры не зависит: у туши свой цвет на любой карте.</summary>
+        static readonly Color32 Ink = new Color32(26, 22, 18, 255);
 
         static Vector4 Srgb(Color32 c) => new Vector4(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
 
@@ -689,41 +406,23 @@ namespace WorldGen.Rendering.Mountains
 
         void EnsureContainer()
         {
-            if (container != null && (body != null || !LegacyPath)) return;
+            if (container != null) return;
 
-            if (LegacyPath && material == null)
-            {
-                var shader = Shader.Find("WorldGen/MountainPaint");
-                if (shader == null)
-                {
-                    Debug.LogError("[Горы] Шейдер 'WorldGen/MountainPaint' не найден — проверь, что он в Project Settings → Graphics → Always Included Shaders.");
-                    return;
-                }
-                material = new Material(shader) { hideFlags = HideFlags.DontSave };
-            }
+            var renderer = Renderer();
+            Transform parent = renderer != null ? renderer.transform : transform;
 
-            if (container == null)
-            {
-                var renderer = Renderer();
-                Transform parent = renderer != null ? renderer.transform : transform;
+            // Пересборка кода в редакторе обнуляет поля компонента, но объекты сцены переживает.
+            // Не поискав старый слой, мы завели бы второй поверх первого — и «Убрать всё»
+            // чистило бы только новый, а старый так и остался бы висеть на карте.
+            var stale = parent.Find(ContainerName);
+            if (stale != null) KillContainer(stale);
 
-                // Пересборка кода в редакторе обнуляет поля компонента, но объекты сцены переживает.
-                // Не поискав старый слой, мы завели бы второй поверх первого — и «Убрать всё»
-                // чистило бы только новый, а старый так и остался бы висеть на карте.
-                var stale = parent.Find(ContainerName);
-                if (stale != null) KillContainer(stale);
-
-                var go = new GameObject(ContainerName) { hideFlags = HideFlags.DontSave };
-                go.transform.SetParent(parent, false);
-                go.SetActive(visible);
-                container = go.transform;
-                tileFilters = null;   // меши тайлов жили в прежнем слое
-            }
-
-            if (LegacyPath) body = body != null ? body : Part("Горы");
+            var go = new GameObject(ContainerName) { hideFlags = HideFlags.DontSave };
+            go.transform.SetParent(parent, false);
+            go.SetActive(visible);
+            container = go.transform;
+            tileFilters = null;   // меши тайлов жили в прежнем слое
         }
-
-        MeshFilter Part(string name) => Part(name, material);
 
         MeshFilter Part(string name, Material partMaterial)
         {
@@ -756,15 +455,13 @@ namespace WorldGen.Rendering.Mountains
         void OnValidate()
         {
             if (container != null) container.gameObject.SetActive(visible);
-            // Перекраска, а не пересчёт: правку геометрических чисел в инспекторе всё равно надо
-            // подтвердить кнопкой пересчёта, а цвет туши видно сразу и стоит он копейки.
+            // Перекраска, а не пересчёт: краски живут в материале и стоят копейки.
             Repaint();
         }
 
         void OnDestroy()
         {
             if (container != null) KillContainer(container);
-            if (material != null) Kill(material);
             if (atlasMaterial != null) Kill(atlasMaterial);
         }
 

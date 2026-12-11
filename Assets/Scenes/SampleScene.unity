@@ -1673,7 +1673,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorldGen.Rendering.Mountains.MountainLayer
   mapRenderer: {fileID: 0}
-  layerY: 0.6
   visible: 1
   onlyOnLand: 1
 --- !u!1 &1904317179

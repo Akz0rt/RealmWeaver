@@ -11,7 +11,7 @@ namespace WorldGen.Generation.Mountains
     /// Настройки живут отдельно от геометрии по той же причине, по какой отдельно живёт MountainShape:
     /// в задаче 6 их будет крутить ДМ ползунками, а в задаче 10 подобранное станет новыми дефолтами.
     /// </summary>
-    public sealed class MountainSettings
+    public sealed partial class MountainSettings
     {
         // Значения по умолчанию — ВЫБОР ДМ от 14 августа 2026, те же, что стоят полями в
         // MountainLayer. Держать их врозь нельзя: 14 августа стенд рисовал талией 0.55 и
@@ -123,32 +123,5 @@ namespace WorldGen.Generation.Mountains
 
         /// <summary>Толщина слоя массы — тот же слой 2R, которым отбираются кольца (§4).</summary>
         public float TierBand => Math.Max(1e-4f, 2f * Radius);
-
-        /// <summary>Выборка кривой подъёма под нынешнюю остроту. Строится по одной на пересчёт.</summary>
-        public LiftSamples Profile() => new LiftSamples(Sharp, MoundBuilder.ProfileSamples);
-    }
-
-    /// <summary>
-    /// mulberry32 — тот же генератор, что в прототипе, до последнего бита. Не «какой-нибудь
-    /// случайный»: от него зависит, совпадёт ли посчитанное у ДМ с посчитанным на стенде, и не
-    /// перетасуется ли уже нарисованный хребет между запусками.
-    /// </summary>
-    public sealed class Mulberry32
-    {
-        uint state;
-
-        public Mulberry32(uint seed) { state = seed; }
-
-        public float Next()
-        {
-            unchecked
-            {
-                state += 0x6D2B79F5u;
-                uint t = state;
-                t = (t ^ (t >> 15)) * (t | 1u);
-                t ^= t + (t ^ (t >> 7)) * (t | 61u);
-                return (t ^ (t >> 14)) / 4294967296f;
-            }
-        }
     }
 }
