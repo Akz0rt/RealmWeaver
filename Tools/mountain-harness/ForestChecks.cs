@@ -45,6 +45,9 @@ namespace MountainHarness
             Console.WriteLine("Леса, шаг 3б — атлас и прямоугольники деревьев:");
             ForestAtlasIsBaked();
             ForestTreeQuadsFitAtlas();
+
+            Console.WriteLine("Леса, шаг 4 — общая глубина:");
+            TreeDepthSharesMountainScale();
         }
 
         /// <summary>Таблица ДМ: семь лесистых биомов, лесотундра без леса, остальные без леса.
@@ -621,7 +624,7 @@ namespace MountainHarness
                 {
                     double hgt = p.CanopyHeight * p.TreeHeightPerCanopy;
                     var t = new ForestTree { X = 100, Y = 200, Kind = look.Kind, H = (float)hgt, W = (float)(hgt * ForestTreeAtlas.Ratio(look.Tree)), Hv = (float)hv };
-                    var q = ForestTreeAtlas.QuadOf(t, p);
+                    var q = ForestTreeAtlas.QuadOf(t, p, MapSide);
                     double sy = (q.Y1 - q.Y0) / ah, sx = (q.X1 - q.X0) / cs;
                     double baseY = q.Y0 + (bottom + 1) * sy, topY = q.Y0 + top * sy;
                     // Половина туши контура (+ точка сглаживания) — в единицах мира: у ели и кроны
@@ -640,6 +643,27 @@ namespace MountainHarness
             }
             Check("лес: дерево из атласа встаёт на своё место, своего роста и ширины; обрезка между основанием и макушкой",
                   bad == 0, $"не так у {bad}{why}");
+        }
+    
+        /// <summary>Дерево стоит над картой на высоте своего ОСНОВАНИЯ по той же шкале, что гора с
+        /// подошвой там же (MountainQuads.Depth от 0 до высоты карты): южнее — выше, то есть ближе
+        /// к камере. Полог в шейдере пишет ту же функцию — её стенд не видит, но числа шкалы
+        /// (DepthLow/High, высота карты) слой берёт отсюда же. Мутанты: «по макушке», «шкала
+        /// перевёрнута», «своя шкала у деревьев».</summary>
+        static void TreeDepthSharesMountainScale()
+        {
+            var p = ForestParams.Default;
+            int bad = 0;
+            float prev = float.NegativeInfinity;
+            for (double y = 20; y <= MapSide - 20; y += 20)          // с севера на юг
+            {
+                var t = new ForestTree { X = 100, Y = y, Kind = ForestKind.Pine, H = 10.5f, W = 3.15f, Hv = 0.3f };
+                var q = ForestTreeAtlas.QuadOf(t, p, MapSide);
+                float mountain = MountainQuads.Depth((float)(MapSide - y), 0f, MapSide);
+                if (q.Depth != mountain || q.Depth <= prev) bad++;
+                prev = q.Depth;
+            }
+            Check("лес: дерево — на высоте своего основания по шкале гор, южнее — ближе", bad == 0, $"не так в {bad} точках");
         }
     }
 }

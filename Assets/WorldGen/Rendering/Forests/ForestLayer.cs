@@ -27,7 +27,8 @@ namespace WorldGen.Rendering.Forests
         const string TreeShaderName = "WorldGen/ForestTree";
         const string TreeAtlasResource = "Forests/forest-trees";
 
-        /// <summary>Высота слоя над картой: над берегом (0,3), под горами (0,32…0,44).</summary>
+        /// <summary>Высота прямоугольников полога над картой: над берегом (0,3), под горами (0,32…0,44).
+        /// Глубину полог пишет сам, попиксельно (шаг 4), — эта высота только для растеризации.</summary>
         const float LayerY = 0.31f;
 
         public bool visible = true;
@@ -193,6 +194,7 @@ namespace WorldGen.Rendering.Forests
                 mapTex.Apply(false);
             }
             material.SetVector("_MapOrigin", new Vector4(world.Ox, world.Oy, world.W, world.H));
+            material.SetFloat("_MapZ", worldMapHeight);
             if (fresh || world.TilesChanged || tilesShown == null || tilesShown.Length != world.TileActive.Length) RebuildMesh();
             if (treesChanged && EnsureTreeMaterial()) { treesChanged = false; RebuildTrees(); }
         }
@@ -208,12 +210,13 @@ namespace WorldGen.Rendering.Forests
 
             verts.Clear(); tris.Clear(); treeUv.Clear(); treeCut.Clear(); treeBase.Clear();
             var p = Params;
-            float mapH = worldMapHeight, y = LayerY + 0.002f;
+            float mapH = worldMapHeight;
             for (int k = 0; k < n; k++)
             {
                 var t = trees[treeOrder[k]];
                 if (ForestTreeAtlas.CellOf(t.Kind) < 0) continue;
-                var q = ForestTreeAtlas.QuadOf(t, p);
+                var q = ForestTreeAtlas.QuadOf(t, p, mapH);
+                float y = q.Depth;
                 float zTop = mapH - (float)q.Y0, zBot = mapH - (float)q.Y1;
                 int b = verts.Count;
                 verts.Add(new Vector3((float)q.X0, y, zBot)); verts.Add(new Vector3((float)q.X1, y, zBot));
@@ -312,6 +315,8 @@ namespace WorldGen.Rendering.Forests
             material.SetFloat("_InkPx", (float)p.SilhouetteInkPx);
             material.SetFloat("_Fir", (float)p.PineFirShare);
             material.SetFloat("_Seed", p.WorldSeed);
+            material.SetFloat("_DepthLow", WorldGen.Generation.Mountains.MountainQuads.DepthLow);
+            material.SetFloat("_DepthHigh", WorldGen.Generation.Mountains.MountainQuads.DepthHigh);
             for (int t = 0; t < ForestWorld.KindSlots; t++) { Fill[t] = Vector4.zero; Shade[t] = Vector4.zero; Crown[t] = 1f; }
             foreach (var look in p.Looks)
             {

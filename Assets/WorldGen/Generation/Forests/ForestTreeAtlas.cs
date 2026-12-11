@@ -41,13 +41,15 @@ namespace WorldGen.Generation.Forests
         /// <summary>Прямоугольник дерева в осях прототипа (y вниз, y = mapHeight − z):
         /// X0..X1, Y0 (верх, север)..Y1 (низ); U0/U1 — края клетки атласа (зеркало — местами);
         /// Cut — строка, ниже которой дерево закрыто пологом (волна радиуса CutR вокруг X);
-        /// Visible — сколько дерева над пологом, единиц.</summary>
+        /// Visible — сколько дерева над пологом, единиц; Depth — высота над картой по ОСНОВАНИЮ дерева,
+        /// по общей шкале с горами (MountainQuads.Depth): южнее — ближе к камере.</summary>
         public struct Quad
         {
             public double X0, X1, Y0, Y1, U0, U1, Cut, CutR, Visible;
+            public float Depth;
         }
 
-        public static Quad QuadOf(in ForestTree t, ForestParams p)
+        public static Quad QuadOf(in ForestTree t, ForestParams p, float mapHeight)
         {
             var look = p.Look(t.Kind);
             int cell = CellOf(t.Kind);
@@ -66,6 +68,7 @@ namespace WorldGen.Generation.Forests
                 Cut = t.Y - cutDepth,
                 CutR = Math.Max(p.CrownSize * look.CrownScale * 0.45, 0.6),
                 Visible = t.H - cutDepth,
+                Depth = Mountains.MountainQuads.Depth((float)(mapHeight - t.Y), 0f, mapHeight),
             };
             if (t.Hv > 0.5) { double u = q.U0; q.U0 = q.U1; q.U1 = u; }
             return q;

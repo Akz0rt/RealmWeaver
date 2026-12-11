@@ -19,10 +19,11 @@ Shader "WorldGen/ForestCanopy"
     }
     SubShader
     {
-        // До гор (AlphaTest): горы ложатся поверх полога, пока нет общей глубины (шаг 4).
+        // Общая глубина (шаг 4): полог пишет глубину по точке на ЗЕМЛЕ, которую видно в пикселе, —
+        // той же шкалой, что горы и деревья (MountainQuads.Depth). Кто кого закрывает, решает Z-тест.
         Tags { "RenderType"="Transparent" "Queue"="AlphaTest-10" "IgnoreProjector"="True" }
         Cull Off
-        ZWrite Off
+        ZWrite On
         ZTest LEqual
         Blend SrcAlpha OneMinusSrcAlpha
         Pass
@@ -37,6 +38,7 @@ Shader "WorldGen/ForestCanopy"
             float4 _MapOrigin;      // x, y — начало растра в ячейках мира; z, w — ширина и высота растра
             float _Hc, _Cw, _Amp, _In, _Shade, _Crev, _Var, _InkPx, _Fir;
             float _Seed;
+            float _DepthLow, _DepthHigh, _MapZ;     // общая шкала глубины: MountainQuads.Depth(z, 0, _MapZ)
             float4 _Col[6];         // заливка по типу, sRGB
             float4 _Dark[6];        // тень по типу, sRGB
             float _Cs[6];           // множитель кроны по типу
@@ -132,8 +134,19 @@ Shader "WorldGen/ForestCanopy"
                     }
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            struct fout { fixed4 col : SV_Target; float depth : SV_Depth; };
+
+            // Глубина точки экрана, если поставить её на высоту общей шкалы по земле z (южнее — выше).
+            float depthAt(float2 w, float z)
             {
+                float t = saturate((_MapZ - z) / max(_MapZ, 1e-3));
+                float4 c = UnityObjectToClipPos(float4(w.x, lerp(_DepthLow, _DepthHigh, t), -w.y, 1.0));
+                return c.z / c.w;
+            }
+
+            fout frag(v2f i)
+            {
+                fout o;
                 uint seed = uint(_Seed + 0.5);
                 float2 w = i.w;
                 float px = 2.0 * unity_OrthoParams.y / _ScreenParams.y;     // единиц мира на точку экрана
@@ -239,18 +252,26 @@ Shader "WorldGen/ForestCanopy"
                     clip(dn > _In * 0.6 ? 1.0 : -1.0);
                     // ×0,86 в sRGB, как в прототипе. Проект смешивает в линейном пространстве, там
                     // это 0,86^2,2 ≈ 0,72, то есть непрозрачность 0,28.
+                    // Тень лежит на самой карте: глубина — земли (высота 0), чтобы не прятать ничего
+                    // над картой.
+                    float4 gc = UnityObjectToClipPos(float4(w.x, 0.0, -w.y, 1.0));
+                    o.depth = gc.z / gc.w;
                     #ifdef UNITY_COLORSPACE_GAMMA
-                    return fixed4(0, 0, 0, 0.14);
+                    o.col = fixed4(0, 0, 0, 0.14);
                     #else
-                    return fixed4(0, 0, 0, 0.28);
+                    o.col = fixed4(0, 0, 0, 0.28);
                     #endif
+                    return o;
                 }
 
                 col *= 0.965 + 0.05 * h01(int2(i.pos.xy / 1.5), 97u);   // зерно бумаги
                 #ifndef UNITY_COLORSPACE_GAMMA
                 col = GammaToLinearSpace(col);
                 #endif
-                return fixed4(col, 1);
+                o.col = fixed4(col, 1);
+                // Верх полога — земля колонны (g, на hc южнее пикселя); опушка — земля под стенкой.
+                o.depth = depthAt(w, (top > 0.0 && t > 0) ? -g.y : -(w.y + hit));
+                return o;
             }
             ENDCG
         }
