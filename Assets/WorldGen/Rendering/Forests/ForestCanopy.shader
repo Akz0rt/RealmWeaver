@@ -136,12 +136,22 @@ Shader "WorldGen/ForestCanopy"
 
             struct fout { fixed4 col : SV_Target; float depth : SV_Depth; };
 
+            // Глубина из клипа: на D3D/Metal/Vulkan z/w уже 0…1, на OpenGL — −1…1.
+            float ClipDepth(float4 c)
+            {
+                float d = c.z / c.w;
+                #if UNITY_NEAR_CLIP_VALUE < 0
+                d = d * 0.5 + 0.5;
+                #endif
+                return d;
+            }
+
             // Глубина точки экрана, если поставить её на высоту общей шкалы по земле z (южнее — выше).
             float depthAt(float2 w, float z)
             {
                 float t = saturate((_MapZ - z) / max(_MapZ, 1e-3));
                 float4 c = UnityObjectToClipPos(float4(w.x, lerp(_DepthLow, _DepthHigh, t), -w.y, 1.0));
-                return c.z / c.w;
+                return ClipDepth(c);
             }
 
             fout frag(v2f i)
@@ -255,7 +265,7 @@ Shader "WorldGen/ForestCanopy"
                     // Тень лежит на самой карте: глубина — земли (высота 0), чтобы не прятать ничего
                     // над картой.
                     float4 gc = UnityObjectToClipPos(float4(w.x, 0.0, -w.y, 1.0));
-                    o.depth = gc.z / gc.w;
+                    o.depth = ClipDepth(gc);
                     #ifdef UNITY_COLORSPACE_GAMMA
                     o.col = fixed4(0, 0, 0, 0.14);
                     #else
